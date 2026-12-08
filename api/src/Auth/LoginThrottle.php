@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
-use App\Persistence\AdminRepository;
 use App\Persistence\LoginAttemptRepository;
+use App\Persistence\UserRepository;
 use DateTimeImmutable;
 
 /**
- * Connexion au Dashboard, limitée sur WINDOW secondes à MAX_ATTEMPTS échecs par identifiant
+ * Connexion au Dashboard (administrateurs et membres), limitée sur WINDOW secondes à MAX_ATTEMPTS échecs par identifiant
  * depuis une même adresse, et à MAX_ATTEMPTS_PER_IP échecs par adresse, tous identifiants confondus.
  *
  * Le blocage d'un identifiant ne vaut que pour l'adresse qui a échoué : depuis une autre adresse,
@@ -24,8 +24,11 @@ use DateTimeImmutable;
  * depuis cette adresse.
  *
  * Le blocage vaut aussi pour un identifiant qui n'existe pas : la réponse ne permet pas de
- * savoir si un compte existe. Seule exception, « no_admin » : la table mailpit_admins est vide,
- * il n'y a donc aucun compte à protéger, et la page de connexion peut dire d'en créer un.
+ * savoir si un compte existe. Seule exception, « no_admin » : la table mailpit_users n'a aucun
+ * administrateur actif, et la page de connexion peut dire d'en créer un.
+ *
+ * Le bon mot de passe d'un compte pas encore validé (« pending ») donne aussi « ok » : c'est à
+ * l'appelant de refuser la connexion, en le disant (le mot de passe prouve que c'est son compte).
  * La cause exacte d'un échec (identifiant inconnu, mot de passe incorrect, mot de passe
  * enregistré qui n'est pas un haché password_hash()) n'est écrite que dans le log.
  */
@@ -41,7 +44,7 @@ final readonly class LoginThrottle
     private const string DUMMY_HASH = '$2y$12$AIQ8IZrSAt1kAkAo.3bA0Oh7exb4adJ5a3r7pnt616AuaTGW9DERG';
 
     public function __construct(
-        private AdminRepository $admins,
+        private UserRepository $users,
         private LoginAttemptRepository $attempts,
     ) {
     }
@@ -49,9 +52,10 @@ final readonly class LoginThrottle
     /**
      * « limit » dit quelle limite est atteinte (blocked) ou la plus proche (invalid) :
      * « username » pour cet identifiant depuis cette adresse, « ip » pour l'adresse.
-     * « no_admin » (invalid) : aucun administrateur n'existe encore (table mailpit_admins vide).
+     * « no_admin » (invalid) : aucun administrateur actif n'existe encore dans mailpit_users.
+     * « user » (ok) : le compte, avec son haché à jour (mis à niveau si besoin).
      *
-     * @return array{status: 'ok', admin: array{id: int, username: string}}
+     * @return array{status: 'ok', user: array{id: int, username: string, password: string, role: string, status: string, must_change_password: bool}}
      *       | array{status: 'invalid', remaining: int, limit: 'username'|'ip', no_admin: bool}
      *       | array{status: 'blocked', retry_after: int, limit: 'username'|'ip'}
      */
@@ -82,19 +86,19 @@ final readonly class LoginThrottle
             return ['status' => 'blocked', 'retry_after' => $retryAfter, 'limit' => $limit];
         }
 
-        $admin = $key === '' ? null : $this->admins->findByUsername($key);
-        $valid = password_verify($password, $admin['password'] ?? self::DUMMY_HASH) && $admin !== null;
+        $user = $key === '' ? null : $this->users->findByUsername($key);
+        $valid = password_verify($password, $user['password'] ?? self::DUMMY_HASH) && $user !== null;
 
         if (!$valid) {
             $pairRemaining = self::MAX_ATTEMPTS - $recent['pair']['count'];
             $ipRemaining = self::MAX_ATTEMPTS_PER_IP - $recent['ip']['count'];
             // Requête faite à chaque échec, compte trouvé ou non : même temps de réponse dans les deux cas.
-            $noAdmin = !$this->admins->hasAny();
+            $noAdmin = !$this->users->hasAdmin();
             if ($noAdmin) {
-                $reason = 'aucun administrateur dans mailpit_admins, créez-en un (php bin/create-admin.php)';
-            } elseif ($admin === null) {
+                $reason = 'aucun administrateur actif dans mailpit_users, créez-en un (php bin/create-admin.php)';
+            } elseif ($user === null) {
                 $reason = 'identifiant inconnu';
-            } elseif (password_get_info($admin['password'])['algo'] === null) {
+            } elseif (password_get_info($user['password'])['algo'] === null) {
                 // Mot de passe saisi en clair dans phpMyAdmin, haché tronqué ou coupé par un retour à la ligne…
                 $reason = 'mot de passe incorrect, et celui enregistré n\'est pas un haché password_hash() : recréez-le (php bin/create-admin.php)';
             } else {
@@ -117,11 +121,19 @@ final readonly class LoginThrottle
         }
 
         $this->attempts->clear($key, $ipKey);
-        if (password_needs_rehash($admin['password'], PASSWORD_DEFAULT)) {
-            $this->admins->updatePassword($admin['id'], password_hash($password, PASSWORD_DEFAULT));
+        if (password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
+            $user['password'] = password_hash($password, PASSWORD_DEFAULT);
+            $this->users->updatePassword($user['id'], $user['password']);
         }
 
-        return ['status' => 'ok', 'admin' => ['id' => $admin['id'], 'username' => $admin['username']]];
+        return ['status' => 'ok', 'user' => [
+            'id'                   => $user['id'],
+            'username'             => $user['username'],
+            'password'             => $user['password'],
+            'role'                 => $user['role'],
+            'status'               => $user['status'],
+            'must_change_password' => $user['must_change_password'],
+        ]];
     }
 
     /**

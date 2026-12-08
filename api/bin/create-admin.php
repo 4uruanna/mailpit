@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Prépare la création d'un administrateur du Dashboard (table mailpit_admins).
+ * Prépare la création d'un administrateur du Dashboard (table mailpit_users, rôle « admin »).
  *
  * À lancer sur votre ordinateur (PHP 8.4 ou plus, aucune dépendance) :
  *
@@ -11,7 +11,8 @@ declare(strict_types=1);
  *
  * Le script demande l'identifiant et le mot de passe, puis affiche la requête SQL à exécuter
  * dans phpMyAdmin (onglet SQL). Le mot de passe n'y apparaît que haché (password_hash).
- * Si l'identifiant existe déjà, la requête remplace son mot de passe.
+ * Si l'identifiant existe déjà, la requête remplace son mot de passe et en fait un administrateur
+ * actif (un membre est promu, une inscription en attente est validée).
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -45,6 +46,11 @@ if (mb_strlen($password) < 12) {
     fwrite(STDERR, "Mot de passe trop court : 12 caractères minimum.\n");
     exit(1);
 }
+// bcrypt (password_hash par défaut) ignorerait la suite sans le dire, et refuse le caractère nul.
+if (strlen($password) > 72 || preg_match('/[\x00-\x1F\x7F]/', $password) === 1) {
+    fwrite(STDERR, "Mot de passe invalide : 72 octets maximum, sans caractère de contrôle.\n");
+    exit(1);
+}
 if ($prompt('Confirmez le mot de passe : ', true) !== $password) {
     fwrite(STDERR, "Les deux mots de passe sont différents.\n");
     exit(1);
@@ -55,7 +61,9 @@ $hash = password_hash($password, PASSWORD_DEFAULT);
 
 fwrite(STDOUT, PHP_EOL . "Requête à exécuter dans phpMyAdmin (onglet SQL) :" . PHP_EOL . PHP_EOL);
 fwrite(STDOUT, sprintf(
-    "INSERT INTO mailpit_admins (username, password) VALUES (%s, %s) AS new\n    ON DUPLICATE KEY UPDATE password = new.password;\n",
+    "INSERT INTO mailpit_users (username, password, role, status, approved_at) VALUES (%s, %s, 'admin', 'active', NOW(6)) AS new\n"
+    . "    ON DUPLICATE KEY UPDATE password = new.password, role = new.role, status = new.status,\n"
+    . "        must_change_password = 0, approved_at = COALESCE(mailpit_users.approved_at, new.approved_at);\n",
     $quote($username),
     $quote($hash),
 ));

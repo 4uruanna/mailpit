@@ -176,17 +176,19 @@ strict-transport-security: max-age=31536000
 
 ### Étape 1.6 — 💻 Ordinateur : créer un administrateur du Dashboard
 
-Le Dashboard (`https://api.mondomaine.fr/v1/app/signin`) a **ses propres comptes**, dans la table `mailpit_admins`, vide après l'import de `schema.sql`. Les identifiants de l'interface de Mailpit (`admin:MotDePasseSolide`, c'est-à-dire `MP_UI_AUTH`) n'y fonctionnent **pas**. Tant qu'aucun compte n'est créé, personne ne peut se connecter.
+Le Dashboard (`https://api.mondomaine.fr/v1/app/signin`) a **ses propres comptes**, dans la table `mailpit_users`, vide après l'import de `schema.sql`. Les identifiants de l'interface de Mailpit (`admin:MotDePasseSolide`, c'est-à-dire `MP_UI_AUTH`) n'y fonctionnent **pas**. Tant qu'aucun administrateur n'est créé, personne ne peut se connecter, ni valider les inscriptions des membres.
 
 1. 💻 Dans le dossier `api/` (PHP 8.4 ou plus) :
    ```bash
    php bin/create-admin.php
    ```
-   Choisissez un identifiant et un mot de passe (12 caractères minimum). Le script affiche une requête `INSERT INTO mailpit_admins …`, avec le mot de passe **haché**.
+   Choisissez un identifiant et un mot de passe (12 caractères minimum). Le script affiche une requête `INSERT INTO mailpit_users …`, avec le mot de passe **haché**.
 2. ☁️ **phpMyAdmin** → la base de `config.php` → onglet **SQL** : collez la requête, puis **Exécuter**.
 3. 💻 Dans un navigateur, connectez-vous sur `https://api.mondomaine.fr/v1/app/signin` avec cet identifiant et ce mot de passe.
 
 ✅ Attendu : « 1 ligne insérée » dans phpMyAdmin, puis la page **Messages** du Dashboard.
+
+> 💡 Ce premier compte suffit. Les autres personnes s'inscrivent elles-mêmes sur `https://api.mondomaine.fr/v1/app/signup` : vous validez leur compte dans la page **Utilisateurs** du Dashboard, puis elles réservent les adresses de leurs tests (page **Adresses**) et ne voient que les mails de ces adresses. Voir [Administrateurs et membres](../../api/README.md#administrateurs-et-membres).
 
 | Résultat | Signification |
 |---|---|

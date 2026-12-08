@@ -92,8 +92,9 @@ return [
         'storage_dir' => __DIR__ . '/var/messages',
     ],
 
-    // Dashboard des administrateurs (https://api.amnesic.dev/v1/app/signin).
-    // Les comptes sont dans la table mailpit_admins : voir « php bin/create-admin.php » dans le README.
+    // Dashboard des administrateurs et des membres (https://api.amnesic.dev/v1/app/signin).
+    // Les comptes sont dans la table mailpit_users : le premier administrateur se crée avec
+    // « php bin/create-admin.php » (voir le README), les membres s'inscrivent sur /v1/app/signup.
     'app' => [
         // Déconnexion automatique après ce nombre de secondes d'inactivité.
         'session_lifetime' => 2 * 60 * 60,

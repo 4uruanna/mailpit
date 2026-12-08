@@ -19,6 +19,9 @@ use RuntimeException;
  *   $url('/v1/app/…')  URL avec le préfixe base_path
  *   $date($dateTime)   date lisible, dans le fuseau du Dashboard (objet date ou texte ISO 8601)
  *   $bytes($taille)    taille lisible (« 12,4 Ko »)
+ *   $asset('x.css')    URL d'un fichier de templates/assets/, avec sa version (?v=…)
+ *   $icon('inbox')     icône SVG (App\Dashboard\Icons), décorative
+ *   $avatar($label, $key)  pastille ronde avec l'initiale de $label, teinte stable selon $key
  *   $csrf              jeton anti-CSRF, à mettre dans chaque formulaire POST (champ « _csrf »)
  *   $currentUser       identifiant du compte connecté, ou null (aussi sans session démarrée)
  *   $isAdmin           le compte connecté est un administrateur (menus Tokens, Utilisateurs, Statut)
@@ -27,6 +30,13 @@ use RuntimeException;
  */
 final readonly class View
 {
+    /** Types des fichiers statiques servis depuis templates/assets/. */
+    private const array ASSET_TYPES = [
+        'css'   => 'text/css; charset=utf-8',
+        'js'    => 'text/javascript; charset=utf-8',
+        'woff2' => 'font/woff2',
+    ];
+
     public function __construct(
         private string $templateDir,
         private string $basePath,
@@ -52,6 +62,9 @@ final readonly class View
             'url'          => $this->url(...),
             'date'         => $this->date(...),
             'bytes'        => self::bytes(...),
+            'asset'        => $this->assetUrl(...),
+            'icon'         => Icons::svg(...),
+            'avatar'       => self::avatar(...),
             'csrf'         => $session ? $this->session->csrfToken() : '',
             'currentUser'  => $session ? $this->session->username() : null,
             'isAdmin'      => $session && $this->session->isAdmin(),
@@ -69,18 +82,30 @@ final readonly class View
         return $response;
     }
 
-    /** Script statique de templates/ (ex. dashboard.js). */
-    public function script(string $name): ResponseInterface
+    /**
+     * URL d'un fichier statique de templates/assets/ (feuille de style, script, police), suivie de
+     * sa version : les premiers caractères de l'empreinte de son contenu. Le navigateur le garde en
+     * cache un an, et le recharge dès que le fichier change.
+     */
+    public function assetUrl(string $name): string
     {
-        $file = $this->templateDir . '/' . $name;
-        if (!preg_match('/^[a-z-]+\.js$/', $name) || !is_file($file)) {
-            throw new RuntimeException(sprintf('script introuvable : %s', $name));
-        }
+        return $this->url('/v1/app/assets/' . $name) . '?v=' . self::version($this->assetContent($name));
+    }
+
+    /**
+     * Fichier statique de templates/assets/ (route GET /v1/app/assets/{name}). Avec la version
+     * courante (?v=…, celle de assetUrl()), mis en cache un an sans revalidation ; sans version ou
+     * avec une ancienne, 5 minutes seulement.
+     */
+    public function asset(string $name, ?string $version = null): ResponseInterface
+    {
+        $content = $this->assetContent($name);
+        $current = $version !== null && hash_equals(self::version($content), $version);
 
         $response = $this->responseFactory->createResponse(200)
-            ->withHeader('Content-Type', 'text/javascript; charset=utf-8')
-            ->withHeader('Cache-Control', 'private, max-age=300');
-        $response->getBody()->write((string) file_get_contents($file));
+            ->withHeader('Content-Type', self::ASSET_TYPES[pathinfo($name, PATHINFO_EXTENSION)])
+            ->withHeader('Cache-Control', $current ? 'public, max-age=31536000, immutable' : 'private, max-age=300');
+        $response->getBody()->write($content);
 
         return $response;
     }
@@ -111,6 +136,60 @@ final readonly class View
             $size < 1024 ** 2   => number_format($size / 1024, 1, ',', ' ') . ' Ko',
             default             => number_format($size / 1024 ** 2, 1, ',', ' ') . ' Mo',
         };
+    }
+
+    /** Le fichier existe dans templates/assets/ et peut être servi (nom simple, type connu). */
+    public function hasAsset(string $name): bool
+    {
+        return preg_match('/^[a-z0-9-]+\.(?:css|js|woff2)$/', $name) === 1 && is_file($this->templateDir . '/assets/' . $name);
+    }
+
+    /**
+     * Contenu servi d'un fichier statique. Dans une feuille de style, url(police.woff2) devient
+     * l'URL versionnée de la police : quand elle change, la version de la feuille change aussi.
+     */
+    private function assetContent(string $name): string
+    {
+        if (!$this->hasAsset($name)) {
+            throw new RuntimeException(sprintf('fichier statique introuvable : %s', $name));
+        }
+
+        $content = (string) file_get_contents($this->templateDir . '/assets/' . $name);
+        if (str_ends_with($name, '.css')) {
+            $content = (string) preg_replace_callback(
+                '/url\(([a-z0-9-]+\.woff2)\)/',
+                fn (array $match): string => $this->hasAsset($match[1]) ? 'url("' . $this->assetUrl($match[1]) . '")' : $match[0],
+                $content,
+            );
+        }
+
+        return $content;
+    }
+
+    private static function version(string $content): string
+    {
+        return substr(hash('xxh3', $content), 0, 10);
+    }
+
+    /**
+     * Pastille ronde avec l'initiale de $label (expéditeur, compte…) ; sa teinte (tone-0 à tone-5
+     * de dashboard.css) dépend de $key, toujours la même pour une même adresse. $class ajoute des
+     * classes : « lg » (plus grande), « me » (compte connecté, dorée, sans teinte).
+     */
+    public static function avatar(string $label, ?string $key = null, string $class = ''): string
+    {
+        $letters = ltrim(trim($label), '"\'<([');
+        $initial = $letters === '' ? '?' : mb_strtoupper(mb_substr($letters, 0, 1));
+        $classes = preg_split('/\s+/', trim($class), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (!in_array('me', $classes, true)) {
+            $classes[] = 'tone-' . (crc32(mb_strtolower($key ?? $label)) % 6);
+        }
+
+        return sprintf(
+            '<span class="avatar %s" aria-hidden="true">%s</span>',
+            htmlspecialchars(implode(' ', $classes), ENT_QUOTES, 'UTF-8'),
+            htmlspecialchars($initial, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+        );
     }
 
     /** @param array<string, mixed> $vars */

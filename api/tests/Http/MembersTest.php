@@ -155,7 +155,7 @@ final class MembersTest extends AppTestCase
         $this->signIn('alice.dupont');
         $body = (string) $this->get('/v1/app/messages')->getBody();
         self::assertStringContainsString('>Adresses</a>', $body);
-        self::assertStringContainsString('title="Mon compte">alice.dupont</a>', $body);
+        self::assertStringContainsString('<span class="name">alice.dupont</span>', $body);
         self::assertStringNotContainsString('>Tokens</a>', $body);
         self::assertStringNotContainsString('>Utilisateurs', $body);
         self::assertStringNotContainsString('>Statut</a>', $body);
@@ -348,7 +348,7 @@ final class MembersTest extends AppTestCase
         // Le mot de passe provisoire est affiché une seule fois.
         $body = (string) $this->get(sprintf('/v1/app/users/%d', $aliceId))->getBody();
         self::assertStringContainsString('Mot de passe de « alice » réinitialisé : ses sessions ouvertes sont fermées.', html_entity_decode($body, ENT_QUOTES));
-        self::assertSame(1, preg_match('#<code class="code secret">([A-Za-z0-9]{20})</code>#', $body, $match));
+        self::assertSame(1, preg_match('#<code class="code secret" data-copy-source>([A-Za-z0-9]{20})</code>#', $body, $match));
         $provisional = $match[1];
         self::assertStringNotContainsString($provisional, (string) $this->get(sprintf('/v1/app/users/%d', $aliceId))->getBody());
         self::assertStringContainsString('mot de passe provisoire</span>', (string) $this->get('/v1/app/users')->getBody());

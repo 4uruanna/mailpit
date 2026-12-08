@@ -44,7 +44,7 @@ final readonly class DashboardMiddleware implements MiddlewareInterface
             $body = $request->getParsedBody();
             if (!$this->session->checkCsrf(is_array($body) ? ($body['_csrf'] ?? null) : null)) {
                 $this->session->flash('message', ['type' => 'error', 'message' => 'Formulaire expiré : recommencez.']);
-                $response = $this->view->redirect($this->session->adminId() === null ? '/v1/app/signin' : '/v1/app/messages');
+                $response = $this->view->redirect($this->session->userId() === null ? '/v1/app/signin' : '/v1/app/messages');
             }
         }
 

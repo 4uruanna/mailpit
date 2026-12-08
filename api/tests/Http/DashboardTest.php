@@ -29,7 +29,7 @@ final class DashboardTest extends AppTestCase
 
     private function createAdmin(): void
     {
-        $this->pdo->prepare('INSERT INTO mailpit_admins (username, password) VALUES (?, ?)')
+        $this->pdo->prepare("INSERT INTO mailpit_users (username, password, role, status) VALUES (?, ?, 'admin', 'active')")
             ->execute(['admin', password_hash(self::PASSWORD, PASSWORD_BCRYPT, ['cost' => 4])]);
     }
 
@@ -414,7 +414,7 @@ final class DashboardTest extends AppTestCase
 
         self::assertSame(PHP_SESSION_ACTIVE, session_status());
         self::assertStringContainsString('Déconnexion', $body);
-        self::assertStringContainsString('<span>admin</span>', $body);
+        self::assertStringContainsString('title="Mon compte">admin</a>', $body);
     }
 
     public function testWrongMethodShowsAnHtmlErrorPage(): void
@@ -491,7 +491,7 @@ final class DashboardTest extends AppTestCase
     public function testDeletedAdminIsSignedOut(): void
     {
         $this->signIn();
-        $this->pdo->exec('DELETE FROM mailpit_admins');
+        $this->pdo->exec('DELETE FROM mailpit_users');
 
         $response = $this->request('GET', '/v1/app/messages', ip: self::OTHER_IP);
 

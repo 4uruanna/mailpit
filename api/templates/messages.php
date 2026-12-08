@@ -5,7 +5,8 @@
  * @var int $pages
  * @var int $perPage
  * @var App\Dashboard\MessageFilter $filter
- * @var array<string, int> $recipients adresse => nombre de mails
+ * @var array<string, int> $recipients adresse => nombre de mails (pour un membre : ses adresses réservées)
+ * @var list<string>|null $reserved adresses réservées d'un membre ; null pour un administrateur (tous les mails)
  * @var callable $e
  * @var callable $url
  * @var callable $date
@@ -29,6 +30,15 @@ $selected = array_flip($filter->addresses);
 $detailQuery = $filter->query();
 ?>
 <h1>Messages</h1>
+<?php if ($reserved !== null): ?>
+<p class="muted">
+    <?php if ($reserved === []): ?>
+        Vous n'avez réservé aucune adresse : <a href="<?= $e($url('/v1/app/addresses')) ?>">réservez une adresse</a> pour voir ses mails ici.
+    <?php else: ?>
+        Les mails reçus par vos adresses (<a href="<?= $e($url('/v1/app/addresses')) ?>">Mes adresses</a>).
+    <?php endif; ?>
+</p>
+<?php endif; ?>
 
 <form method="get" action="<?= $e($url('/v1/app/messages')) ?>" class="filters">
     <details class="dropdown">

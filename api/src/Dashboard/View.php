@@ -20,7 +20,9 @@ use RuntimeException;
  *   $date($dateTime)   date lisible, dans le fuseau du Dashboard (objet date ou texte ISO 8601)
  *   $bytes($taille)    taille lisible (« 12,4 Ko »)
  *   $csrf              jeton anti-CSRF, à mettre dans chaque formulaire POST (champ « _csrf »)
- *   $admin             identifiant de l'administrateur connecté, ou null (aussi sans session démarrée)
+ *   $currentUser       identifiant du compte connecté, ou null (aussi sans session démarrée)
+ *   $isAdmin           le compte connecté est un administrateur (menus Tokens, Utilisateurs, Statut)
+ *   $pendingUsers      inscriptions en attente de validation (administrateurs seulement, sinon 0)
  *   $flash             message à afficher : ['type' => 'success'|'error', 'message' => '…'] ou null
  */
 final readonly class View
@@ -46,14 +48,16 @@ final readonly class View
         // ni message flash, et rien n'est écrit dans $_SESSION.
         $session = $this->session->isActive();
         $helpers = [
-            'e'     => static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-            'url'   => $this->url(...),
-            'date'  => $this->date(...),
-            'bytes' => self::bytes(...),
-            'csrf'  => $session ? $this->session->csrfToken() : '',
-            'admin' => $session ? $this->session->username() : null,
+            'e'            => static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+            'url'          => $this->url(...),
+            'date'         => $this->date(...),
+            'bytes'        => self::bytes(...),
+            'csrf'         => $session ? $this->session->csrfToken() : '',
+            'currentUser'  => $session ? $this->session->username() : null,
+            'isAdmin'      => $session && $this->session->isAdmin(),
+            'pendingUsers' => $session ? $this->session->pendingUsers() : 0,
             // 'flash' => null dans $vars : aucun message, et celui en attente reste pour la page suivante.
-            'flash' => array_key_exists('flash', $vars) ? $vars['flash'] : ($session ? $this->session->takeFlash('message') : null),
+            'flash'        => array_key_exists('flash', $vars) ? $vars['flash'] : ($session ? $this->session->takeFlash('message') : null),
         ];
 
         $content = $this->include($template, $vars + $helpers);

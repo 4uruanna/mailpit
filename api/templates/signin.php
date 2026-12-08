@@ -21,4 +21,5 @@
         <p><button type="submit">Se connecter</button></p>
     </form>
     <p class="muted">Toutes les 30 minutes : 3 essais par identifiant, et 10 au total depuis votre adresse.</p>
+    <p>Pas encore de compte ? <a href="<?= $e($url('/v1/app/signup')) ?>">Créer un compte</a></p>
 </div>

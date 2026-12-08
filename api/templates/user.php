@@ -1,0 +1,126 @@
+<?php
+/**
+ * Détail d'un compte (administrateurs) : informations, validation, rôle, réinitialisation du mot de
+ * passe, suppression, adresses réservées.
+ *
+ * @var array{id: int, username: string, role: string, status: string, must_change_password: bool, created_at: DateTimeImmutable, approved_at: ?DateTimeImmutable, signup_ip: ?string} $account
+ * @var array<string, int> $addresses adresses réservées => nombre de mails
+ * @var int $me ID de l'administrateur connecté
+ * @var string|null $provisional mot de passe provisoire, seulement juste après la réinitialisation
+ * @var string $csrf
+ * @var callable $e
+ * @var callable $url
+ * @var callable $date
+ */
+
+$base = '/v1/app/users/' . $account['id'];
+$self = $account['id'] === $me;
+$pending = $account['status'] === 'pending';
+$roles = ['admin' => 'Administrateur', 'member' => 'Membre'];
+?>
+<p><a href="<?= $e($url('/v1/app/users')) ?>">← Utilisateurs</a></p>
+<div class="title-row">
+    <h1>
+        <?= $e($account['username']) ?>
+        <?php if ($self): ?><span class="tag">vous</span><?php endif; ?>
+        <?php if ($pending): ?><span class="tag warn">en attente de validation</span><?php endif; ?>
+    </h1>
+    <?php if (!$self): ?>
+    <form method="post" action="<?= $e($url($base . '/delete')) ?>"
+          data-confirm="<?= $e($pending
+              ? sprintf('Refuser l\'inscription de « %s » ? Le compte est supprimé.', $account['username'])
+              : sprintf('Supprimer le compte « %s » ? Ses adresses sont libérées, leurs mails restent.', $account['username'])) ?>">
+        <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
+        <button type="submit" class="danger"><?= $pending ? 'Refuser l\'inscription' : 'Supprimer le compte' ?></button>
+    </form>
+    <?php endif; ?>
+</div>
+
+<?php if ($provisional !== null): ?>
+<div class="card">
+    <strong>Mot de passe provisoire : transmettez-le à « <?= $e($account['username']) ?> ». Il ne sera plus jamais affiché.</strong>
+    <code class="code secret"><?= $e($provisional) ?></code>
+    <span class="muted">À sa prochaine connexion, il devra choisir un nouveau mot de passe avant d'accéder au reste du Dashboard.</span>
+</div>
+<?php endif; ?>
+
+<?php if ($pending): ?>
+<div class="card">
+    <p>Ce compte s'est inscrit le <?= $e($date($account['created_at'])) ?> et attend votre validation pour pouvoir se connecter.</p>
+    <form method="post" action="<?= $e($url($base . '/approve')) ?>">
+        <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
+        <button type="submit">Valider l'inscription</button>
+    </form>
+</div>
+<?php endif; ?>
+
+<h2>Informations</h2>
+<div class="card">
+    <dl class="meta">
+        <dt>Rôle</dt><dd><?= $e($roles[$account['role']] ?? $account['role']) ?></dd>
+        <dt>État</dt><dd><?= $pending ? 'En attente de validation' : 'Actif' ?></dd>
+        <dt>Créé le</dt><dd><?= $e($date($account['created_at'])) ?></dd>
+        <dt>Validé le</dt><dd><?= $e($date($account['approved_at'])) ?></dd>
+        <dt>Inscrit depuis</dt><dd><?= $account['signup_ip'] === null ? '— <span class="muted">(compte créé avec bin/create-admin.php)</span>' : '<code>' . $e($account['signup_ip']) . '</code>' ?></dd>
+        <dt>Mot de passe</dt><dd><?= $account['must_change_password'] ? 'Provisoire : à changer à la prochaine connexion' : 'Choisi par l\'utilisateur' ?></dd>
+    </dl>
+</div>
+
+<?php if ($self): ?>
+<p class="muted">Votre propre rôle et votre compte ne se changent pas ici. Votre mot de passe se change dans <a href="<?= $e($url('/v1/app/account')) ?>">Mon compte</a>.</p>
+<?php else: ?>
+<h2>Rôle</h2>
+<div class="card">
+    <form method="post" action="<?= $e($url($base . '/role')) ?>" class="row">
+        <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
+        <div>
+            <label for="role">Rôle</label>
+            <select id="role" name="role">
+                <?php foreach ($roles as $value => $label): ?>
+                    <option value="<?= $e($value) ?>" <?= $account['role'] === $value ? 'selected' : '' ?>><?= $e($label) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <button type="submit">Changer le rôle</button>
+    </form>
+    <p class="muted hint">Un administrateur voit tous les mails, gère les jetons et les comptes. Un membre ne voit que les mails de ses adresses réservées.</p>
+</div>
+
+<h2>Mot de passe</h2>
+<div class="card">
+    <p>Réinitialiser le mot de passe génère un <strong>mot de passe provisoire</strong>, affiché une seule fois, à transmettre à « <?= $e($account['username']) ?> ».
+        Ses sessions ouvertes sont fermées, et il devra choisir un nouveau mot de passe à sa prochaine connexion.</p>
+    <form method="post" action="<?= $e($url($base . '/password')) ?>"
+          data-confirm="<?= $e(sprintf('Réinitialiser le mot de passe de « %s » ? Son mot de passe actuel ne fonctionnera plus.', $account['username'])) ?>">
+        <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
+        <button type="submit" class="danger">Réinitialiser le mot de passe</button>
+    </form>
+</div>
+<?php endif; ?>
+
+<h2>Adresses réservées</h2>
+<?php if ($addresses === []): ?>
+    <p class="muted">Aucune adresse réservée.</p>
+<?php else: ?>
+<div class="table-wrap">
+    <table>
+        <thead><tr><th>Adresse</th><th>Mails reçus</th><th></th></tr></thead>
+        <tbody>
+        <?php foreach ($addresses as $address => $count): ?>
+            <tr>
+                <td><a href="<?= $e($url('/v1/app/messages?' . http_build_query(['address' => [(string) $address]], '', '&', PHP_QUERY_RFC3986))) ?>"><code><?= $e($address) ?></code></a></td>
+                <td><?= $e($count) ?></td>
+                <td class="nowrap">
+                    <form class="inline" method="post" action="<?= $e($url($base . '/addresses/delete')) ?>"
+                          data-confirm="<?= $e(sprintf('Libérer l\'adresse %s ? Ses mails restent.%s', $address, $account['role'] === 'member' ? sprintf(' « %s » ne les verra plus.', $account['username']) : '')) ?>">
+                        <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
+                        <input type="hidden" name="address" value="<?= $e($address) ?>">
+                        <button type="submit" class="danger">Libérer</button>
+                    </form>
+                </td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+</div>
+<?php endif; ?>

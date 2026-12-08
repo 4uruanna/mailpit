@@ -79,6 +79,44 @@ final class DashboardTest extends AppTestCase
         self::csrf($response);
     }
 
+    public function testStaticAssetsAreVersionedAndOpenNoSession(): void
+    {
+        $page = (string) $this->request('GET', '/v1/app/signin', ip: self::OTHER_IP)->getBody();
+        self::assertSame(1, preg_match('#<link rel="stylesheet" href="(/v1/app/assets/dashboard\.css)\?v=([0-9a-f]{10})">#', $page, $css));
+        self::assertMatchesRegularExpression('#<script src="/v1/app/assets/dashboard\.js\?v=[0-9a-f]{10}"></script>#', $page);
+        self::assertMatchesRegularExpression('#<link rel="preload" href="/v1/app/assets/inter-latin\.woff2\?v=[0-9a-f]{10}" as="font"#', $page);
+        session_write_close();
+
+        // Version courante : en cache un an. Les polices de la feuille de style ont aussi leur version.
+        $response = $this->request('GET', $css[1] . '?v=' . $css[2], ip: self::OTHER_IP);
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('text/css; charset=utf-8', $response->getHeaderLine('Content-Type'));
+        self::assertSame('public, max-age=31536000, immutable', $response->getHeaderLine('Cache-Control'));
+        self::assertSame('nosniff', $response->getHeaderLine('X-Content-Type-Options'));
+        self::assertSame('', $response->getHeaderLine('Set-Cookie'));
+        self::assertNotSame(PHP_SESSION_ACTIVE, session_status(), 'un fichier statique n\'ouvre pas de session');
+        self::assertSame(1, preg_match('#url\("(/v1/app/assets/inter-latin\.woff2\?v=[0-9a-f]{10})"\)#', (string) $response->getBody(), $font));
+
+        $response = $this->request('GET', $font[1], ip: self::OTHER_IP);
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('font/woff2', $response->getHeaderLine('Content-Type'));
+        self::assertSame('public, max-age=31536000, immutable', $response->getHeaderLine('Cache-Control'));
+
+        // Sans version, ou une ancienne : quelques minutes seulement.
+        foreach (['/v1/app/assets/dashboard.js', '/v1/app/assets/dashboard.js?v=0000000000'] as $path) {
+            $response = $this->request('GET', $path, ip: self::OTHER_IP);
+            self::assertSame(200, $response->getStatusCode(), $path);
+            self::assertSame('text/javascript; charset=utf-8', $response->getHeaderLine('Content-Type'), $path);
+            self::assertSame('private, max-age=300', $response->getHeaderLine('Cache-Control'), $path);
+        }
+
+        // Fichier inconnu, type non servi (la licence de la police), chemin hors du dossier : page 404.
+        foreach (['/v1/app/assets/inconnu.css', '/v1/app/assets/inter-LICENSE.txt', '/v1/app/assets/..%2Fsignin.php'] as $path) {
+            self::assertErrorPage(404, $this->request('GET', $path, ip: self::OTHER_IP), $path);
+        }
+        self::assertNotSame(PHP_SESSION_ACTIVE, session_status());
+    }
+
     public function testFormWithoutCsrfIsRefused(): void
     {
         $this->createAdmin();
@@ -271,7 +309,7 @@ final class DashboardTest extends AppTestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString("script-src 'self'", $response->getHeaderLine('Content-Security-Policy'));
         self::assertStringContainsString('<meta http-equiv="refresh" content="60; url=/v1/app/status?auto=1">', $body);
-        self::assertStringContainsString('class="active">Statut</a>', $body);
+        self::assertMatchesRegularExpression('#class="nav-item active" aria-current="page"><svg[^>]*>(?:(?!</a>).)*</svg>Statut</a>#s', $body);
         self::assertStringContainsString('<span class="badge ok">Connecté</span>', $body);
         self::assertStringContainsString('instance « mailpit-&lt;prod&gt; »', $body, 'libellé échappé');
         self::assertStringContainsString("<dt>Dernière latence</dt>\n        <dd>85 ms</dd>", $body);
@@ -414,7 +452,7 @@ final class DashboardTest extends AppTestCase
 
         self::assertSame(PHP_SESSION_ACTIVE, session_status());
         self::assertStringContainsString('Déconnexion', $body);
-        self::assertStringContainsString('title="Mon compte">admin</a>', $body);
+        self::assertStringContainsString('<span class="name">admin</span>', $body);
     }
 
     public function testWrongMethodShowsAnHtmlErrorPage(): void
@@ -432,7 +470,7 @@ final class DashboardTest extends AppTestCase
         $response = $this->request('OPTIONS', '/v1/app/messages', ip: self::OTHER_IP);
         $body = self::assertErrorPage(405, $response, 'OPTIONS /v1/app/messages');
         self::assertSame('GET', $response->getHeaderLine('Allow'));
-        self::assertStringContainsString('<p class="muted">Erreur 405</p>', $body);
+        self::assertStringContainsString('<p class="error-code"><span class="visually-hidden">Erreur </span>405</p>', $body);
         $body = self::assertErrorPage(404, $this->request('OPTIONS', '/v1/app/inconnue', ip: self::OTHER_IP), 'OPTIONS /v1/app/inconnue');
         self::assertStringContainsString('<h1>Page introuvable</h1>', $body);
 

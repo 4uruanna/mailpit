@@ -10,8 +10,8 @@
  * @var callable $url
  */
 ?>
-<div class="card narrow">
-    <p class="muted">Erreur <?= $e($status) ?></p>
+<div class="error-state">
+    <p class="error-code"><span class="visually-hidden">Erreur </span><?= $e($status) ?></p>
     <h1><?= $e($heading) ?></h1>
     <p><?= $e($message) ?></p>
     <p><a class="button" href="<?= $e($url('/v1/app/messages')) ?>">Retour aux mails</a></p>

@@ -17,6 +17,8 @@
  * @var callable $url
  * @var callable $date
  * @var callable $bytes
+ * @var callable $icon
+ * @var callable $avatar
  */
 
 $addresses = static fn (array $list): string => implode(', ', array_map(
@@ -32,22 +34,29 @@ $parts = [
     ...array_filter($message['parts'], static fn (array $p): bool => $p['kind'] === 'inline'),
 ];
 $headerCount = array_sum(array_map(static fn (mixed $values): int => count((array) $values), $message['headers']));
+// Onglet => [libellé, icône, nombre affiché à côté (null : aucun)].
 $tabs = [
-    'mail'        => 'Mail',
-    'attachments' => sprintf('Pièces jointes (%d)', count($parts)),
-    'headers'     => sprintf('En-têtes (%d)', $headerCount),
+    'mail'        => ['Mail', 'mail', null],
+    'attachments' => ['Pièces jointes', 'paperclip', count($parts)],
+    'headers'     => ['En-têtes', 'list', $headerCount],
 ];
 $statusLabel = ['pending' => 'pas encore reçue', 'too_large' => 'trop volumineuse, non enregistrée'];
 ?>
-<p><a href="<?= $e($url('/v1/app/messages' . $filter->query())) ?>">← Messages</a></p>
-<div class="title-row">
-    <h1><?= $e($message['subject'] !== '' ? $message['subject'] : '(sans sujet)') ?></h1>
-    <form method="post" action="<?= $e($url($base . '/delete')) ?>"
-          data-confirm="Supprimer définitivement ce mail et ses pièces jointes ? (Il reste dans Mailpit.)">
-        <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
-        <input type="hidden" name="back" value="<?= $e($filter->query()) ?>">
-        <button type="submit" class="danger">Supprimer ce mail</button>
-    </form>
+<div class="page-head">
+    <div>
+        <nav class="breadcrumb" aria-label="Fil d'Ariane">
+            <a href="<?= $e($url('/v1/app/messages' . $filter->query())) ?>"><?= $icon('arrow-left') ?>Messages</a>
+        </nav>
+        <h1><?= $e($message['subject'] !== '' ? $message['subject'] : '(sans sujet)') ?></h1>
+    </div>
+    <div class="page-actions">
+        <form method="post" action="<?= $e($url($base . '/delete')) ?>"
+              data-confirm="Supprimer définitivement ce mail et ses pièces jointes ? (Il reste dans Mailpit.)">
+            <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
+            <input type="hidden" name="back" value="<?= $e($filter->query()) ?>">
+            <button type="submit" class="danger"><?= $icon('trash') ?>Supprimer ce mail</button>
+        </form>
+    </div>
 </div>
 
 <?php if ($message['truncated']): ?>
@@ -58,13 +67,22 @@ $statusLabel = ['pending' => 'pas encore reçue', 'too_large' => 'trop volumineu
 <?php endif; ?>
 
 <nav class="tabs" aria-label="Sections du mail">
-    <?php foreach ($tabs as $name => $label): ?>
-        <a href="<?= $e($self(['tab' => $tabParam($name)])) ?>" <?= $tab === $name ? 'class="active" aria-current="page"' : '' ?>><?= $e($label) ?></a>
+    <?php foreach ($tabs as $name => [$label, $tabIcon, $number]): ?>
+        <a href="<?= $e($self(['tab' => $tabParam($name)])) ?>" <?= $tab === $name ? 'class="active" aria-current="page"' : '' ?>><?= $icon($tabIcon) ?><?= $e($label) ?><?php if ($number !== null): ?> <span class="count"><?= $e($number) ?></span><?php endif; ?></a>
     <?php endforeach; ?>
 </nav>
 
 <?php if ($tab === 'mail'): ?>
 <div class="card">
+    <?php if ($message['from'] !== null): ?>
+    <div class="mail-head">
+        <?= $avatar($message['from']['name'] !== '' ? $message['from']['name'] : $message['from']['address'], $message['from']['address'], 'lg') ?>
+        <span class="cell-stack">
+            <strong><?= $e($message['from']['name'] !== '' ? $message['from']['name'] : $message['from']['address']) ?></strong>
+            <span class="muted"><?= $e($message['from']['address']) ?><?= $message['date'] !== null && $message['date'] !== '' ? ' · ' . $e($date($message['date'])) : '' ?></span>
+        </span>
+    </div>
+    <?php endif; ?>
     <dl class="meta">
         <dt>De</dt><dd><?= $message['from'] === null ? '—' : $e($addresses([$message['from']])) ?></dd>
         <dt>À</dt><dd><?= $e($addresses($message['to']) ?: '—') ?></dd>
@@ -98,50 +116,61 @@ $statusLabel = ['pending' => 'pas encore reçue', 'too_large' => 'trop volumineu
 </div>
 
 <?php if ($content === 'text'): ?>
-    <pre class="mail-text card"><?= $e($message['text']) ?></pre>
+    <div class="card"><pre class="mail-text"><?= $e($message['text']) ?></pre></div>
 <?php elseif ($content === 'html'): ?>
     <p class="actions">
         <?php if ($remoteImages): ?>
-            <a href="<?= $e($self(['view' => 'html'])) ?>">Masquer les images distantes</a>
+            <a class="button secondary small" href="<?= $e($self(['view' => 'html'])) ?>"><?= $icon('image') ?>Masquer les images distantes</a>
         <?php else: ?>
-            <a href="<?= $e($self(['view' => 'html', 'images' => '1'])) ?>">Afficher les images distantes</a>
+            <a class="button secondary small" href="<?= $e($self(['view' => 'html', 'images' => '1'])) ?>"><?= $icon('image') ?>Afficher les images distantes</a>
         <?php endif; ?>
-        · <a href="<?= $e($url($base . '/html' . ($remoteImages ? '?images=1' : ''))) ?>" target="_blank" rel="noopener">Ouvrir dans un onglet</a>
+        <a class="button ghost small" href="<?= $e($url($base . '/html' . ($remoteImages ? '?images=1' : ''))) ?>" target="_blank" rel="noopener"><?= $icon('external') ?>Ouvrir dans un onglet</a>
     </p>
-    <iframe class="mail-html" src="<?= $e($url($base . '/html' . ($remoteImages ? '?images=1' : ''))) ?>" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Version HTML du mail"></iframe>
+    <div class="html-frame">
+        <iframe class="mail-html" src="<?= $e($url($base . '/html' . ($remoteImages ? '?images=1' : ''))) ?>" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Version HTML du mail"></iframe>
+    </div>
 <?php else: ?>
     <div class="card empty">
-        <?= $e($message['snippet'] !== '' ? $message['snippet'] : 'Aucun contenu.') ?>
+        <span class="empty-icon"><?= $icon('file') ?></span>
+        <strong><?= $e($message['snippet'] !== '' ? $message['snippet'] : 'Aucun contenu.') ?></strong>
         <?php if ($message['text'] === null && $message['html'] === null): ?>
-            <br><span class="muted">Corps non disponible : ce mail est arrivé par l'ancien webhook direct de Mailpit (résumé seulement).</span>
+            <p>Corps non disponible : ce mail est arrivé par l'ancien webhook direct de Mailpit (résumé seulement).</p>
         <?php endif; ?>
     </div>
 <?php endif; ?>
 
 <?php elseif ($tab === 'attachments'): ?>
 <?php if ($parts === []): ?>
-    <div class="card empty">Aucune pièce jointe.</div>
+    <div class="card empty">
+        <span class="empty-icon"><?= $icon('paperclip') ?></span>
+        <strong>Aucune pièce jointe.</strong>
+    </div>
 <?php else: ?>
 <div class="table-wrap">
     <table>
-        <thead><tr><th>Fichier</th><th>Type</th><th>Taille</th><th></th></tr></thead>
+        <thead><tr><th>Fichier</th><th>Type</th><th>Taille</th><th class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
         <?php foreach ($parts as $part): ?>
             <?php $name = $part['file_name'] !== '' ? $part['file_name'] : 'piece-' . $part['part_id']; ?>
             <tr>
                 <td>
-                    <?php if ($part['status'] === 'stored'): ?>
-                        <a href="<?= $e($url($base . '/parts/' . $part['part_id'])) ?>" download><?= $e($name) ?></a>
-                    <?php else: ?>
-                        <?= $e($name) ?>
-                    <?php endif; ?>
-                    <?php if ($part['kind'] === 'inline'): ?><span class="tag">image intégrée</span><?php endif; ?>
+                    <div class="file-cell">
+                        <span class="file-icon"><?= $icon(str_starts_with($part['content_type'], 'image/') ? 'image' : 'file') ?></span>
+                        <span class="cell-stack">
+                            <?php if ($part['status'] === 'stored'): ?>
+                                <a href="<?= $e($url($base . '/parts/' . $part['part_id'])) ?>" download><?= $e($name) ?></a>
+                            <?php else: ?>
+                                <span><?= $e($name) ?></span>
+                            <?php endif; ?>
+                            <?php if ($part['kind'] === 'inline'): ?><span class="muted">image intégrée</span><?php endif; ?>
+                        </span>
+                    </div>
                 </td>
                 <td><span class="muted"><?= $e($part['content_type'] !== '' ? $part['content_type'] : '—') ?></span></td>
                 <td class="nowrap"><?= $e($bytes($part['size'])) ?></td>
-                <td class="nowrap">
+                <td class="actions">
                     <?php if ($part['status'] === 'stored'): ?>
-                        <a class="button small" href="<?= $e($url($base . '/parts/' . $part['part_id'])) ?>" download>Télécharger</a>
+                        <a class="button secondary small" href="<?= $e($url($base . '/parts/' . $part['part_id'])) ?>" download><?= $icon('download') ?>Télécharger</a>
                     <?php else: ?>
                         <span class="tag"><?= $e($statusLabel[$part['status']] ?? $part['status']) ?></span>
                     <?php endif; ?>
@@ -156,8 +185,9 @@ $statusLabel = ['pending' => 'pas encore reçue', 'too_large' => 'trop volumineu
 <?php else: ?>
 <?php if ($message['headers'] === []): ?>
     <div class="card empty">
-        Aucun en-tête enregistré.
-        <br><span class="muted">Les en-têtes ne sont transmis que par le relais, pas par l'ancien webhook direct de Mailpit.</span>
+        <span class="empty-icon"><?= $icon('list') ?></span>
+        <strong>Aucun en-tête enregistré.</strong>
+        <p>Les en-têtes ne sont transmis que par le relais, pas par l'ancien webhook direct de Mailpit.</p>
     </div>
 <?php else: ?>
 <div class="table-wrap">

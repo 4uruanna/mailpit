@@ -10,10 +10,14 @@ use App\Action\Api\ListAddressesAction;
 use App\Action\Api\ListMessagesAction;
 use App\Action\Api\ShowMessageAction;
 use App\Action\CreateMessageAction;
+use App\Action\Dashboard\AccountController;
+use App\Action\Dashboard\AddressesController;
 use App\Action\Dashboard\MessagesController;
 use App\Action\Dashboard\SignInController;
+use App\Action\Dashboard\SignUpController;
 use App\Action\Dashboard\StatusController;
 use App\Action\Dashboard\TokensController;
+use App\Action\Dashboard\UsersController;
 use App\Action\HealthAction;
 use App\Action\UploadPartAction;
 use App\Auth\LoginThrottle;
@@ -34,8 +38,8 @@ use App\Middleware\ForceHttpsMiddleware;
 use App\Middleware\IpFilterMiddleware;
 use App\Middleware\MaintenanceMiddleware;
 use App\Middleware\RequireAdminMiddleware;
+use App\Middleware\RequireUserMiddleware;
 use App\Middleware\TokenAuthMiddleware;
-use App\Persistence\AdminRepository;
 use App\Persistence\Database;
 use App\Persistence\FileStore;
 use App\Persistence\HealthRepository;
@@ -43,6 +47,7 @@ use App\Persistence\LoginAttemptRepository;
 use App\Persistence\Maintenance;
 use App\Persistence\MessageRepository;
 use App\Persistence\TokenRepository;
+use App\Persistence\UserRepository;
 use DateTimeZone;
 use Psr\Http\Message\ResponseInterface;
 use Slim\App;
@@ -75,7 +80,7 @@ final class Kernel
         $database = new Database($settings->db);
         $messages = new MessageRepository($database);
         $tokens = new TokenRepository($database);
-        $admins = new AdminRepository($database);
+        $users = new UserRepository($database);
         $files = new FileStore($settings->storageDir);
 
         $ipResolver = new ClientIpResolver(new IpMatcher($settings->trustedProxies), $settings->proxyHeader);
@@ -116,14 +121,21 @@ final class Kernel
         $listAddresses = new ListAddressesAction($messages, $responseFactory);
         $deleteAddress = new DeleteAddressMessagesAction($messages, $files, $responseFactory);
 
-        // ── Dashboard des administrateurs ────────────────────────────────────────────────────
+        // ── Dashboard : administrateurs et membres ───────────────────────────────────────────
         $session = new Session($settings->basePath . '/v1/app', $settings->sessionLifetime);
         $timezone = new DateTimeZone($settings->timezone);
         $view = new View(dirname(__DIR__) . '/templates', $settings->basePath, $timezone, $session, $responseFactory);
-        $signIn = new SignInController(new LoginThrottle($admins, new LoginAttemptRepository($database)), $session, $view, $ipResolver);
-        $messagesPage = new MessagesController($messages, $files, $session, $view);
+        $signIn = new SignInController(new LoginThrottle($users, new LoginAttemptRepository($database)), $session, $view, $ipResolver);
+        $signUp = new SignUpController($users, $session, $view, $ipResolver);
+        $accountPage = new AccountController($users, $session, $view);
+        $messagesPage = new MessagesController($messages, $files, $users, $session, $view);
+        $addressesPage = new AddressesController($users, $messages, $files, $session, $view);
         $tokensPage = new TokensController($tokens, $messages, $session, $view, $https);
+        $usersPage = new UsersController($users, $messages, $session, $view);
         $statusPage = new StatusController($healthPings, $view, new LatencyChart($timezone));
+        // Compte connecté et actif ; avec mot de passe provisoire, seulement « Mon compte » et la déconnexion.
+        $requireUser = new RequireUserMiddleware($session, $users, $view);
+        $requireUserProvisional = new RequireUserMiddleware($session, $users, $view, allowProvisionalPassword: true);
 
         //   POST   /v1/messages                     relais : le mail (JSON), puis nettoyage si c'est le moment
         //   POST   /v1/messages/{id}/part/{partId}  relais : le contenu d'une pièce jointe, puis nettoyage
@@ -138,7 +150,8 @@ final class Kernel
         $app->group('/v1', function (RouteCollectorProxy $v1) use (
             $create, $upload, $health, $ipFilter, $relayAuth, $maintenance,
             $list, $show, $deleteMessage, $listAddresses, $deleteAddress, $tokenAuth, $listAuth,
-            $session, $view, $admins, $signIn, $messagesPage, $tokensPage, $statusPage, $https,
+            $session, $view, $signIn, $signUp, $accountPage, $messagesPage, $addressesPage, $tokensPage, $usersPage, $statusPage,
+            $requireUser, $requireUserProvisional, $https,
         ): void {
             // Middlewares de route : le dernier ajouté s'exécute en premier (filtre IP, jeton, puis
             // la route ; le nettoyage a lieu une fois la réponse calculée).
@@ -154,29 +167,57 @@ final class Kernel
             $v1->get('/addresses', $listAddresses)->add($tokenAuth);
             $v1->delete('/addresses', $deleteAddress)->add($tokenAuth);
 
-            $v1->group('/app', function (RouteCollectorProxy $dashboard) use ($session, $view, $admins, $signIn, $messagesPage, $tokensPage, $statusPage, $https): void {
+            $v1->group('/app', function (RouteCollectorProxy $dashboard) use (
+                $view, $signIn, $signUp, $accountPage, $messagesPage, $addressesPage, $tokensPage, $usersPage, $statusPage,
+                $requireUser, $requireUserProvisional,
+            ): void {
+                // Pages publiques : connexion et inscription (un compte inscrit attend la validation d'un administrateur).
                 $dashboard->get('/signin', [$signIn, 'show']);
                 $dashboard->post('/signin', [$signIn, 'submit']);
+                $dashboard->get('/signup', [$signUp, 'show']);
+                $dashboard->post('/signup', [$signUp, 'submit']);
                 // Script des pages (confirmations, sélection) : seul JavaScript autorisé par la CSP.
                 $dashboard->get('/dashboard.js', static fn (): ResponseInterface => $view->script('dashboard.js'));
 
-                $dashboard->group('', function (RouteCollectorProxy $admin) use ($view, $signIn, $messagesPage, $tokensPage, $statusPage): void {
-                    $admin->get('', static fn (): ResponseInterface => $view->redirect('/v1/app/messages'));
-                    $admin->post('/signout', [$signIn, 'signOut']);
-                    $admin->get('/messages', [$messagesPage, 'index']);
-                    $admin->get('/messages/{id:[A-Za-z0-9_-]+}', [$messagesPage, 'show']);
-                    $admin->get('/messages/{id:[A-Za-z0-9_-]+}/html', [$messagesPage, 'html']);
-                    $admin->get('/messages/{id:[A-Za-z0-9_-]+}/parts/{partId:[0-9.]+}', [$messagesPage, 'download']);
-                    $admin->post('/messages/delete', [$messagesPage, 'deleteSelected']);
-                    $admin->post('/messages/{id:[A-Za-z0-9_-]+}/delete', [$messagesPage, 'deleteOne']);
+                // Tout compte connecté, même avec un mot de passe provisoire (à changer dans « Mon compte »).
+                $dashboard->group('', function (RouteCollectorProxy $account) use ($signIn, $accountPage): void {
+                    $account->post('/signout', [$signIn, 'signOut']);
+                    $account->get('/account', [$accountPage, 'show']);
+                    $account->post('/account/password', [$accountPage, 'changePassword']);
+                })->add($requireUserProvisional);
+
+                // Tout compte connecté : un membre ne voit que les mails de ses adresses réservées.
+                $dashboard->group('', function (RouteCollectorProxy $user) use ($view, $messagesPage, $addressesPage): void {
+                    $user->get('', static fn (): ResponseInterface => $view->redirect('/v1/app/messages'));
+                    $user->get('/messages', [$messagesPage, 'index']);
+                    $user->get('/messages/{id:[A-Za-z0-9_-]+}', [$messagesPage, 'show']);
+                    $user->get('/messages/{id:[A-Za-z0-9_-]+}/html', [$messagesPage, 'html']);
+                    $user->get('/messages/{id:[A-Za-z0-9_-]+}/parts/{partId:[0-9.]+}', [$messagesPage, 'download']);
+                    $user->post('/messages/delete', [$messagesPage, 'deleteSelected']);
+                    $user->post('/messages/{id:[A-Za-z0-9_-]+}/delete', [$messagesPage, 'deleteOne']);
+                    $user->get('/addresses', [$addressesPage, 'index']);
+                    $user->post('/addresses', [$addressesPage, 'reserve']);
+                    $user->post('/addresses/delete', [$addressesPage, 'release']);
+                    $user->post('/addresses/messages/delete', [$addressesPage, 'deleteMessages']);
+                })->add($requireUser);
+
+                // Administrateurs seulement : un membre reçoit une page 403.
+                $dashboard->group('', function (RouteCollectorProxy $admin) use ($tokensPage, $usersPage, $statusPage): void {
                     $admin->get('/tokens', [$tokensPage, 'index']);
                     $admin->post('/tokens', [$tokensPage, 'create']);
                     $admin->get('/tokens/{id:[0-9]+}', [$tokensPage, 'show']);
                     $admin->post('/tokens/{id:[0-9]+}/delete', [$tokensPage, 'delete']);
                     $admin->post('/tokens/{id:[0-9]+}/addresses', [$tokensPage, 'addAddress']);
                     $admin->post('/tokens/{id:[0-9]+}/addresses/delete', [$tokensPage, 'removeAddress']);
+                    $admin->get('/users', [$usersPage, 'index']);
+                    $admin->get('/users/{id:[0-9]+}', [$usersPage, 'show']);
+                    $admin->post('/users/{id:[0-9]+}/approve', [$usersPage, 'approve']);
+                    $admin->post('/users/{id:[0-9]+}/delete', [$usersPage, 'delete']);
+                    $admin->post('/users/{id:[0-9]+}/role', [$usersPage, 'changeRole']);
+                    $admin->post('/users/{id:[0-9]+}/password', [$usersPage, 'resetPassword']);
+                    $admin->post('/users/{id:[0-9]+}/addresses/delete', [$usersPage, 'releaseAddress']);
                     $admin->get('/status', [$statusPage, 'index']);
-                })->add(new RequireAdminMiddleware($session, $admins, $view));
+                })->add(new RequireAdminMiddleware())->add($requireUser);
             })->add(new DashboardMiddleware($session, $view, $https));
         });
 

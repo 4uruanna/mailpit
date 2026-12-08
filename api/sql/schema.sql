@@ -74,14 +74,41 @@ CREATE TABLE IF NOT EXISTS mailpit_message_recipients (
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;
 
--- Administrateurs du Dashboard (/v1/app). Mot de passe haché avec password_hash() :
--- voir « php bin/create-admin.php » dans le README.
-CREATE TABLE IF NOT EXISTS mailpit_admins (
-    id       INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    username VARCHAR(255) NOT NULL,
-    password VARCHAR(255) NOT NULL COMMENT 'Haché (password_hash), jamais en clair',
+-- Comptes du Dashboard (/v1/app). Mot de passe haché avec password_hash().
+--  - administrateurs (role = 'admin') : tous les mails, jetons, comptes, page Statut. Créés avec
+--    « php bin/create-admin.php » (voir le README), ou promus par un autre administrateur.
+--  - membres (role = 'member') : les mails des adresses qu'ils ont réservées. Ils s'inscrivent eux-mêmes
+--    (/v1/app/signup) et ne peuvent se connecter qu'une fois leur compte validé par un administrateur.
+CREATE TABLE IF NOT EXISTS mailpit_users (
+    id                   INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    username             VARCHAR(255) NOT NULL,
+    password             VARCHAR(255) NOT NULL COMMENT 'Haché (password_hash), jamais en clair',
+    role                 ENUM('admin', 'member') NOT NULL DEFAULT 'member'
+                                                 COMMENT 'admin = administrateur ; member = membre (mails de ses adresses réservées)',
+    status               ENUM('pending', 'active') NOT NULL DEFAULT 'pending'
+                                                 COMMENT 'pending = inscription en attente de validation par un administrateur',
+    must_change_password TINYINT(1)   NOT NULL DEFAULT 0
+                                                 COMMENT '1 = mot de passe provisoire (réinitialisé par un administrateur), à changer à la connexion',
+    created_at           DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    approved_at          DATETIME(6)  NULL       COMMENT 'Validation de l''inscription par un administrateur (UTC)',
+    signup_ip            VARCHAR(45)  NULL       COMMENT 'Adresse de l''inscription (IPv4, ou préfixe /64 d''une IPv6). NULL = compte créé par bin/create-admin.php',
     PRIMARY KEY (id),
-    UNIQUE KEY uq_username (username)
+    UNIQUE KEY uq_username (username),
+    KEY idx_status (status),
+    KEY idx_signup_ip_created_at (signup_ip, created_at)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_0900_ai_ci;
+
+-- Adresses e-mail réservées par les comptes du Dashboard : un membre voit les mails reçus par ses
+-- adresses. Une adresse n'est réservée que par un seul compte (clé primaire).
+CREATE TABLE IF NOT EXISTS mailpit_user_addresses (
+    address    VARCHAR(320) NOT NULL COMMENT 'Adresse e-mail, en minuscules',
+    user_id    INT UNSIGNED NOT NULL COMMENT 'mailpit_users.id',
+    created_at DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (address),
+    KEY idx_user_address (user_id, address),
+    CONSTRAINT fk_user_addresses_user FOREIGN KEY (user_id) REFERENCES mailpit_users (id) ON DELETE CASCADE
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;

@@ -8,8 +8,10 @@ use App\Dashboard\MessageFilter;
 use App\Dashboard\Session;
 use App\Dashboard\View;
 use App\Mailpit\Message;
+use App\Middleware\RequireUserMiddleware;
 use App\Persistence\FileStore;
 use App\Persistence\MessageRepository;
+use App\Persistence\UserRepository;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Slim\Exception\HttpNotFoundException;
@@ -25,6 +27,10 @@ use Slim\Psr7\Stream;
  *
  * Une suppression efface le mail de la base (pièces et destinataires compris) et ses fichiers.
  * Le mail reste dans Mailpit. La confirmation est demandée dans le navigateur (dashboard.js).
+ *
+ * Un administrateur voit tous les mails. Un membre ne voit que ceux reçus (To, Cc ou Bcc) par ses
+ * adresses réservées (page « Mes adresses ») : pour tout autre mail, page « Mail inconnu » (404), et
+ * une suppression est sans effet. Un mail envoyé aussi à d'autres adresses est supprimé pour tous.
  */
 final readonly class MessagesController
 {
@@ -39,6 +45,7 @@ final readonly class MessagesController
     public function __construct(
         private MessageRepository $messages,
         private FileStore $files,
+        private UserRepository $users,
         private Session $session,
         private View $view,
     ) {
@@ -47,16 +54,20 @@ final readonly class MessagesController
     public function index(ServerRequestInterface $request): ResponseInterface
     {
         $filter = MessageFilter::fromQuery($request->getQueryParams());
+        $scope = $this->scope($request);
+        // Un membre ne peut filtrer que sur ses adresses : une autre ne donne aucun mail.
+        $selected = $scope === null ? $filter->addresses : array_values(array_intersect($filter->addresses, $scope));
 
         $result = $this->messages->list(
             self::PER_PAGE,
             ($filter->page - 1) * self::PER_PAGE,
-            $filter->addresses === [] ? null : $filter->addresses,
+            $filter->addresses === [] ? $scope : $selected,
             oldestFirst: $filter->oldestFirst,
         );
 
         // Une adresse sélectionnée qui n'a plus de mail reste proposée (cochée, à 0).
-        $recipients = $this->messages->recipients() + array_fill_keys($filter->addresses, 0);
+        $recipients = ($scope === null ? $this->messages->recipients() : $this->messages->countByAddress($scope))
+            + array_fill_keys($selected, 0);
         ksort($recipients);
 
         return $this->view->render('messages', [
@@ -66,6 +77,7 @@ final readonly class MessagesController
             'perPage'    => self::PER_PAGE,
             'filter'     => $filter,
             'recipients' => $recipients,
+            'reserved'   => $scope,
         ], title: 'Messages');
     }
 
@@ -187,9 +199,10 @@ final readonly class MessagesController
             return $this->back($back, 'error', sprintf('%d mails au maximum par suppression.', self::MAX_DELETE));
         }
 
+        $scope = $this->scope($request);
         $deleted = 0;
         foreach ($ids as $id) {
-            if ($this->deleteMessage($id)) {
+            if ($this->deleteMessage($id, $scope)) {
                 $deleted++;
             }
         }
@@ -205,17 +218,21 @@ final readonly class MessagesController
     public function deleteOne(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         $back = $this->backTo((array) $request->getParsedBody());
-        if (preg_match(Message::ID_PATTERN, $args['id']) !== 1 || !$this->deleteMessage($args['id'])) {
+        if (preg_match(Message::ID_PATTERN, $args['id']) !== 1 || !$this->deleteMessage($args['id'], $this->scope($request))) {
             return $this->back($back, 'error', 'Ce mail n\'existe plus.');
         }
 
         return $this->back($back, 'success', '1 mail supprimé.');
     }
 
-    /** Supprime un mail de la base, puis ses fichiers. false s'il n'existait pas. */
-    private function deleteMessage(string $id): bool
+    /**
+     * Supprime un mail de la base, puis ses fichiers. false s'il n'existait pas (ou hors des adresses du membre).
+     *
+     * @param list<string>|null $scope voir scope()
+     */
+    private function deleteMessage(string $id, ?array $scope): bool
     {
-        if (!$this->messages->delete($id)) {
+        if (!$this->messages->delete($id, $scope)) {
             return false;
         }
         if (!$this->files->deleteMessage($id)) {
@@ -249,12 +266,26 @@ final readonly class MessagesController
     /** @return array<string, mixed> */
     private function message(ServerRequestInterface $request, string $id): array
     {
-        $message = preg_match(Message::ID_PATTERN, $id) === 1 ? $this->messages->find($id) : null;
+        $message = preg_match(Message::ID_PATTERN, $id) === 1 ? $this->messages->find($id, $this->scope($request)) : null;
         if ($message === null) {
             throw new HttpNotFoundException($request, 'Mail inconnu.');
         }
 
         return $message;
+    }
+
+    /**
+     * Adresses dont le compte connecté voit les mails : null pour un administrateur (tous les mails),
+     * ses adresses réservées pour un membre (liste vide : aucun mail).
+     *
+     * @return list<string>|null
+     */
+    private function scope(ServerRequestInterface $request): ?array
+    {
+        /** @var array{id: int, role: string} $user */
+        $user = $request->getAttribute(RequireUserMiddleware::USER);
+
+        return $user['role'] === UserRepository::ROLE_ADMIN ? null : $this->users->addresses($user['id']);
     }
 
     /**

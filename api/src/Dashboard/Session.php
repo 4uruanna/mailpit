@@ -7,9 +7,13 @@ namespace App\Dashboard;
 /**
  * Session PHP du Dashboard (cookie « mailpit_admin », limité au chemin /v1/app).
  *
- * Contient l'administrateur connecté, le jeton anti-CSRF des formulaires et les messages
- * « flash » affichés une seule fois après une redirection. La connexion expire après
+ * Contient le compte connecté (administrateur ou membre), le jeton anti-CSRF des formulaires et les
+ * messages « flash » affichés une seule fois après une redirection. La connexion expire après
  * $lifetime secondes d'inactivité.
+ *
+ * L'empreinte du haché du mot de passe y est gardée : quand le mot de passe change (réinitialisé
+ * par un administrateur, ou changé depuis une autre session), les autres sessions du compte ne
+ * correspondent plus et sont fermées à leur requête suivante (RequireUserMiddleware).
  */
 final class Session
 {
@@ -46,7 +50,7 @@ final class Session
         ]);
 
         $now = time();
-        if (isset($_SESSION['admin_id']) && ($now - (int) ($_SESSION['last_activity'] ?? 0)) > $this->lifetime) {
+        if (isset($_SESSION['user_id']) && ($now - (int) ($_SESSION['last_activity'] ?? 0)) > $this->lifetime) {
             $_SESSION = [];
             $this->flash('message', ['type' => 'error', 'message' => 'Session expirée : reconnectez-vous.']);
         }
@@ -62,7 +66,7 @@ final class Session
     }
 
     /**
-     * Cookie de session envoyé par le navigateur : un administrateur est peut-être connecté.
+     * Cookie de session envoyé par le navigateur : un compte est peut-être connecté.
      *
      * @param array<string, mixed> $cookies cookies de la requête (getCookieParams())
      */
@@ -71,23 +75,62 @@ final class Session
         return is_string($cookies[self::COOKIE] ?? null) && $cookies[self::COOKIE] !== '';
     }
 
-    public function adminId(): ?int
+    public function userId(): ?int
     {
-        return isset($_SESSION['admin_id']) ? (int) $_SESSION['admin_id'] : null;
+        return isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null;
     }
 
     public function username(): ?string
     {
-        return isset($_SESSION['admin_username']) ? (string) $_SESSION['admin_username'] : null;
+        return isset($_SESSION['username']) ? (string) $_SESSION['username'] : null;
     }
 
-    /** Connecte l'administrateur. Nouvel identifiant de session : protège contre la fixation de session. */
-    public function login(int $id, string $username): void
+    /** Un administrateur est connecté (d'après la session : RequireUserMiddleware la met à jour à chaque page). */
+    public function isAdmin(): bool
+    {
+        return $this->userId() !== null && ($_SESSION['role'] ?? null) === 'admin';
+    }
+
+    /**
+     * Connecte le compte. Nouvel identifiant de session : protège contre la fixation de session.
+     *
+     * @param array{id: int, username: string, role: string, password: string} $user password : le haché
+     */
+    public function login(array $user): void
     {
         session_regenerate_id(true);
-        $_SESSION['admin_id'] = $id;
-        $_SESSION['admin_username'] = $username;
+        $_SESSION['user_id'] = $user['id'];
         $_SESSION['csrf'] = bin2hex(random_bytes(32));
+        $this->refresh($user);
+    }
+
+    /**
+     * Reprend l'identifiant, le rôle et l'empreinte du mot de passe du compte (lus en base).
+     *
+     * @param array{username: string, role: string, password: string} $user
+     */
+    public function refresh(array $user): void
+    {
+        $_SESSION['username'] = $user['username'];
+        $_SESSION['role'] = $user['role'];
+        $_SESSION['credentials'] = self::fingerprint($user['password']);
+    }
+
+    /** La session a été ouverte avec ce mot de passe (haché actuel du compte) ? */
+    public function matchesPassword(string $hash): bool
+    {
+        return is_string($_SESSION['credentials'] ?? null) && hash_equals($_SESSION['credentials'], self::fingerprint($hash));
+    }
+
+    /** Inscriptions en attente, affichées dans le menu des administrateurs. */
+    public function setPendingUsers(int $count): void
+    {
+        $_SESSION['pending_users'] = $count;
+    }
+
+    public function pendingUsers(): int
+    {
+        return $this->isAdmin() ? (int) ($_SESSION['pending_users'] ?? 0) : 0;
     }
 
     public function logout(): void
@@ -119,5 +162,10 @@ final class Session
         unset($_SESSION['flash'][$key]);
 
         return $value;
+    }
+
+    private static function fingerprint(string $hash): string
+    {
+        return hash('sha256', $hash);
     }
 }

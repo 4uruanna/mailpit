@@ -8,14 +8,16 @@ use Psr\Http\Message\ResponseInterface;
 
 /**
  * En-têtes de sécurité de toutes les réponses du Dashboard (pages, redirections, pages d'erreur) :
- * pas de cache, pas d'iframe, seul le script dashboard.js, pas de devinette du type de contenu.
+ * pas de cache, pas d'iframe, pas de devinette du type de contenu. Scripts, styles et polices
+ * viennent seulement de l'API (templates/assets/ : dashboard.js, dashboard.css, Inter) : ni
+ * script ni style en ligne, aucun appel à un autre site.
  */
 final class SecurityHeaders
 {
     /** @var array<string, string> */
     public const array HEADERS = [
         'Cache-Control'           => 'no-store',
-        'Content-Security-Policy' => "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        'Content-Security-Policy' => "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         'X-Frame-Options'         => 'DENY',
         'X-Content-Type-Options'  => 'nosniff',
         'Referrer-Policy'         => 'same-origin',

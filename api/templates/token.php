@@ -8,20 +8,40 @@
  * @var callable $e
  * @var callable $url
  * @var callable $date
+ * @var callable $icon
  */
+
+$bearer = $plain ?? $token['hint'] . '…';
+$example = array_key_first($addresses) ?? 'adresse@exemple.fr';
+// Bloc de code (déjà échappé) avec bouton « Copier » (dashboard.js).
+$copyField = static fn (string $code): string => '<div class="copy-field"><code class="code secret" data-copy-source>' . $code . '</code>'
+    . '<button type="button" class="secondary small icon-button copy" data-copy aria-label="Copier" title="Copier">'
+    . '<span class="idle">' . $icon('copy') . '</span><span class="done">' . $icon('check') . '</span></button></div>';
 ?>
-<p><a href="<?= $e($url('/v1/app/tokens')) ?>">← Tokens</a></p>
-<h1><?= $e($token['name']) ?></h1>
+<div class="page-head">
+    <div>
+        <nav class="breadcrumb" aria-label="Fil d'Ariane">
+            <a href="<?= $e($url('/v1/app/tokens')) ?>"><?= $icon('arrow-left') ?>Tokens</a>
+        </nav>
+        <h1><?= $e($token['name']) ?></h1>
+    </div>
+</div>
 
 <?php if ($plain !== null): ?>
-<div class="card">
-    <strong>Copiez ce jeton maintenant : il ne sera plus jamais affiché.</strong>
-    <code class="code secret"><?= $e($plain) ?></code>
-    <span class="muted">À envoyer dans l'en-tête <code>Authorization: Bearer …</code> des appels à l'API.</span>
+<div class="card accent reveal">
+    <div class="card-head">
+        <div>
+            <h2>Copiez ce jeton maintenant : il ne sera plus jamais affiché.</h2>
+            <p>À envoyer dans l'en-tête <code>Authorization: Bearer …</code> des appels à l'API.</p>
+        </div>
+        <?= $icon('key') ?>
+    </div>
+    <?= $copyField($e($plain)) ?>
 </div>
 <?php endif; ?>
 
-<h2>Informations</h2>
+<div class="section">
+<div class="section-head"><h2>Informations</h2></div>
 <div class="card">
     <dl class="meta">
         <dt>Jeton</dt><dd><code><?= $e($token['hint']) ?>…</code></dd>
@@ -29,8 +49,15 @@
         <dt>Dernière utilisation</dt><dd><?= $e($date($token['last_used_at'])) ?></dd>
     </dl>
 </div>
+</div>
 
-<h2>Adresses associées</h2>
+<div class="section">
+<div class="section-head">
+    <div>
+        <h2>Adresses associées</h2>
+        <p>Le jeton ne voit que les mails dont un destinataire (To, Cc ou Bcc) est l'une de ces adresses.</p>
+    </div>
+</div>
 <div class="card">
     <form method="post" action="<?= $e($url('/v1/app/tokens/' . $token['id'] . '/addresses')) ?>" class="row">
         <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
@@ -38,26 +65,26 @@
             <label for="address">Ajouter une adresse</label>
             <input type="email" id="address" name="address" maxlength="320" placeholder="essai@test.mondomaine.fr" required>
         </div>
-        <button type="submit">Associer</button>
+        <button type="submit"><?= $icon('plus') ?>Associer</button>
     </form>
 </div>
 
 <?php if ($addresses === []): ?>
-    <p class="muted">Aucune adresse : ce jeton ne voit encore aucun mail.</p>
+    <p class="inline-note section-gap"><?= $icon('info') ?><span>Aucune adresse : ce jeton ne voit encore aucun mail.</span></p>
 <?php else: ?>
-<div class="table-wrap" style="margin-top: 16px">
+<div class="table-wrap section-gap">
     <table>
-        <thead><tr><th>Adresse</th><th>Mails reçus</th><th></th></tr></thead>
+        <thead><tr><th>Adresse</th><th>Mails reçus</th><th class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
         <?php foreach ($addresses as $address => $count): ?>
             <tr>
                 <td><code><?= $e($address) ?></code></td>
                 <td><?= $e($count) ?></td>
-                <td class="nowrap">
+                <td class="actions">
                     <form class="inline" method="post" action="<?= $e($url('/v1/app/tokens/' . $token['id'] . '/addresses/delete')) ?>">
                         <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
                         <input type="hidden" name="address" value="<?= $e($address) ?>">
-                        <button type="submit" class="danger">Retirer</button>
+                        <button type="submit" class="secondary small">Retirer</button>
                     </form>
                 </td>
             </tr>
@@ -66,14 +93,25 @@
     </table>
 </div>
 <?php endif; ?>
+</div>
 
-<h2>Utilisation</h2>
+<div class="section">
+<div class="section-head"><h2>Utilisation</h2></div>
 <div class="card">
-    <p class="muted">Les 5 derniers mails d'une adresse : résumés seulement (sujet, extrait, pièces jointes…), sans le corps.</p>
-    <code class="code secret">curl -s -H 'Authorization: Bearer <?= $e($plain ?? $token['hint'] . '…') ?>' '<?= $e($origin . $url('/v1/messages')) ?>?address=<?= $e(array_key_first($addresses) ?? 'adresse@exemple.fr') ?>'</code>
-    <p class="muted">Un mail complet (texte, HTML, en-têtes), avec l'<code>id</code> lu dans la liste.</p>
-    <code class="code secret">curl -s -H 'Authorization: Bearer <?= $e($plain ?? $token['hint'] . '…') ?>' '<?= $e($origin . $url('/v1/messages/')) ?>ID_DU_MAIL'</code>
-    <p class="muted">Attendre un nouveau mail : notez l'heure juste avant l'envoi, déclenchez l'envoi, puis attendez (60 s au plus ; seuls les mails complets, pièces jointes reçues, comptent).</p>
-    <code class="code secret">DEPUIS=$(date -u +%Y-%m-%dT%H:%M:%SZ)</code>
-    <code class="code secret">curl -s --max-time 70 -H 'Authorization: Bearer <?= $e($plain ?? $token['hint'] . '…') ?>' "<?= $e($origin . $url('/v1/messages')) ?>?address=<?= $e(array_key_first($addresses) ?? 'adresse@exemple.fr') ?>&amp;since=$DEPUIS&amp;wait=60"</code>
+    <ol class="steps">
+        <li>
+            <p>Les 5 derniers mails d'une adresse : résumés seulement (sujet, extrait, pièces jointes…), sans le corps.</p>
+            <?= $copyField("curl -s -H 'Authorization: Bearer " . $e($bearer) . "' '" . $e($origin . $url('/v1/messages')) . '?address=' . $e($example) . "'") ?>
+        </li>
+        <li>
+            <p>Un mail complet (texte, HTML, en-têtes), avec l'<code>id</code> lu dans la liste.</p>
+            <?= $copyField("curl -s -H 'Authorization: Bearer " . $e($bearer) . "' '" . $e($origin . $url('/v1/messages/')) . "ID_DU_MAIL'") ?>
+        </li>
+        <li>
+            <p>Attendre un nouveau mail : notez l'heure juste avant l'envoi, déclenchez l'envoi, puis attendez (60 s au plus ; seuls les mails complets, pièces jointes reçues, comptent).</p>
+            <?= $copyField('DEPUIS=$(date -u +%Y-%m-%dT%H:%M:%SZ)') ?>
+            <?= $copyField("curl -s --max-time 70 -H 'Authorization: Bearer " . $e($bearer) . "' \"" . $e($origin . $url('/v1/messages')) . '?address=' . $e($example) . '&amp;since=$DEPUIS&amp;wait=60"') ?>
+        </li>
+    </ol>
+</div>
 </div>

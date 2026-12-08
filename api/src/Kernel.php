@@ -23,6 +23,7 @@ use App\Action\UploadPartAction;
 use App\Auth\LoginThrottle;
 use App\Dashboard\ErrorPage;
 use App\Dashboard\LatencyChart;
+use App\Dashboard\SecurityHeaders;
 use App\Dashboard\Session;
 use App\Dashboard\View;
 use App\Http\ClientIpResolver;
@@ -50,7 +51,9 @@ use App\Persistence\TokenRepository;
 use App\Persistence\UserRepository;
 use DateTimeZone;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 use Slim\App;
+use Slim\Exception\HttpNotFoundException;
 use Slim\Factory\AppFactory;
 use Slim\Routing\RouteCollectorProxy;
 
@@ -167,6 +170,17 @@ final class Kernel
             $v1->get('/addresses', $listAddresses)->add($tokenAuth);
             $v1->delete('/addresses', $deleteAddress)->add($tokenAuth);
 
+            // Fichiers statiques du Dashboard (feuille de style, script, polices) : hors du groupe /app,
+            // ils n'ouvrent ni ne prolongent de session. Seul dashboard.js est autorisé comme script par la CSP.
+            $v1->get('/app/assets/{name}', static function (ServerRequestInterface $request, ResponseInterface $response, array $args) use ($view): ResponseInterface {
+                if (!$view->hasAsset($args['name'])) {
+                    throw new HttpNotFoundException($request);
+                }
+                $version = $request->getQueryParams()['v'] ?? null;
+
+                return SecurityHeaders::apply($view->asset($args['name'], is_string($version) ? $version : null));
+            });
+
             $v1->group('/app', function (RouteCollectorProxy $dashboard) use (
                 $view, $signIn, $signUp, $accountPage, $messagesPage, $addressesPage, $tokensPage, $usersPage, $statusPage,
                 $requireUser, $requireUserProvisional,
@@ -176,8 +190,6 @@ final class Kernel
                 $dashboard->post('/signin', [$signIn, 'submit']);
                 $dashboard->get('/signup', [$signUp, 'show']);
                 $dashboard->post('/signup', [$signUp, 'submit']);
-                // Script des pages (confirmations, sélection) : seul JavaScript autorisé par la CSP.
-                $dashboard->get('/dashboard.js', static fn (): ResponseInterface => $view->script('dashboard.js'));
 
                 // Tout compte connecté, même avec un mot de passe provisoire (à changer dans « Mon compte »).
                 $dashboard->group('', function (RouteCollectorProxy $account) use ($signIn, $accountPage): void {

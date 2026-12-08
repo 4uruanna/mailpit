@@ -1,12 +1,16 @@
 /*
- * Script du Dashboard (servi par GET /v1/app/dashboard.js, seul script autorisé par la CSP).
+ * Script du Dashboard (servi par GET /v1/app/assets/dashboard.js, seul script autorisé par la CSP).
  * Chargé sans « defer » dans le <head> : le thème est appliqué avant le premier affichage de la page
  * (pas de flash clair puis sombre). Le reste attend que la page soit chargée.
  *
  *  - Thème clair / sombre : celui du système par défaut (prefers-color-scheme). Le bouton
  *    [data-theme-toggle] du header passe de l'un à l'autre. Le choix est mis sur <html data-theme="…">
- *    (règles CSS de layout.php) et gardé par le navigateur (localStorage), pour toutes les pages
+ *    (règles de dashboard.css) et gardé par le navigateur (localStorage), pour toutes les pages
  *    et les autres onglets.
+ *  - Menu sur petit écran : [data-nav-toggle] ouvre la barre latérale en tiroir (classe « nav-open »
+ *    sur <html>) ; [data-nav-close], la touche Échap ou un lien du menu la ferment.
+ *  - [data-copy] : copie dans le presse-papiers le texte de l'élément [data-copy-source] du même
+ *    bloc .copy-field (jeton, mot de passe provisoire, commande curl), puis affiche « Copié ».
  *  - <form data-confirm="Message ?"> : demande confirmation avant l'envoi.
  *    Dans le message, {n} est remplacé par le nombre de cases « ids[] » cochées dans le formulaire.
  *  - <form data-selection> : formulaire à cases à cocher « ids[] ». La case [data-select-all]
@@ -85,6 +89,97 @@
         systemDark.addEventListener('change', refreshThemeToggles);
     }
 
+    // Menu en tiroir (petits écrans).
+    function setNav(open) {
+        root.classList.toggle('nav-open', open);
+        document.querySelectorAll('[data-nav-toggle]').forEach(function (button) {
+            button.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        if (open) {
+            var first = document.querySelector('#sidebar .nav-item');
+            if (first) {
+                first.focus();
+            }
+        }
+    }
+
+    document.addEventListener('click', function (event) {
+        if (!event.target.closest) {
+            return;
+        }
+        if (event.target.closest('[data-nav-toggle]')) {
+            setNav(!root.classList.contains('nav-open'));
+        } else if (event.target.closest('[data-nav-close]') || (root.classList.contains('nav-open') && event.target.closest('#sidebar a'))) {
+            setNav(false);
+        }
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && root.classList.contains('nav-open')) {
+            setNav(false);
+            var toggle = document.querySelector('[data-nav-toggle]');
+            if (toggle) {
+                toggle.focus();
+            }
+        }
+    });
+
+    // Copie dans le presse-papiers.
+    function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            return navigator.clipboard.writeText(text);
+        }
+        return new Promise(function (resolve, reject) {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            var ok = false;
+            try {
+                ok = document.execCommand('copy');
+            } catch (error) {
+                ok = false;
+            }
+            document.body.removeChild(area);
+            if (ok) {
+                resolve();
+            } else {
+                reject(new Error('copie impossible'));
+            }
+        });
+    }
+
+    document.addEventListener('click', function (event) {
+        var button = event.target.closest ? event.target.closest('[data-copy]') : null;
+        if (!button) {
+            return;
+        }
+        var field = button.closest('.copy-field');
+        var source = field ? field.querySelector('[data-copy-source]') : null;
+        if (!source) {
+            return;
+        }
+        copyText(source.textContent.trim()).then(function () {
+            button.classList.add('copied');
+            button.setAttribute('aria-label', 'Copié');
+            window.clearTimeout(button.copyTimer);
+            button.copyTimer = window.setTimeout(function () {
+                button.classList.remove('copied');
+                button.setAttribute('aria-label', 'Copier');
+            }, 1600);
+        }, function () {
+            // Copie refusée : le texte reste sélectionnable à la main (user-select: all).
+            var range = document.createRange();
+            range.selectNodeContents(source);
+            var selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+        });
+    });
+
     function boxes(form) {
         return Array.prototype.slice.call(form.querySelectorAll('input[type="checkbox"][name="ids[]"]'));
     }
@@ -146,6 +241,16 @@
             event.preventDefault();
         }
     });
+
+    // Écran élargi : le tiroir n'a plus lieu d'être.
+    var wide = window.matchMedia ? window.matchMedia('(min-width: 961px)') : null;
+    if (wide !== null && wide.addEventListener) {
+        wide.addEventListener('change', function (event) {
+            if (event.matches) {
+                setNav(false);
+            }
+        });
+    }
 
     function init() {
         refreshThemeToggles();

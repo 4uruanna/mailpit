@@ -869,7 +869,16 @@ p.actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: 
 iframe.mail-html { display: block; width: 100%; height: 680px; border: 0; background: #fff; resize: vertical; }
 
 details.block { margin-top: var(--space-6); }
-details.block > summary { cursor: pointer; font-weight: 600; margin-bottom: var(--space-2); }
+details.block > summary { display: inline-flex; align-items: center; gap: var(--space-2); list-style: none; cursor: pointer; font-weight: 600; margin-bottom: var(--space-2); border-radius: var(--radius-sm); }
+details.block > summary::-webkit-details-marker { display: none; }
+details.block > summary:focus-visible { outline: none; box-shadow: var(--ring); }
+details.block > summary::before {
+    content: ""; width: 16px; height: 16px; flex: none; background: var(--text-subtle);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+    transform: rotate(-90deg); transition: transform var(--duration) var(--ease);
+}
+details.block[open] > summary::before { transform: none; }
 details.block pre.mail-text { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
 
 .file-cell { display: flex; align-items: center; gap: var(--space-3); }
@@ -944,7 +953,7 @@ svg.chart g:hover rect { opacity: 1; filter: brightness(1.12); }
 .error-state .error-code {
     margin: 0 0 var(--space-2);
     font-size: 72px; font-weight: 700; letter-spacing: -.05em; line-height: 1;
-    background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 30%, transparent));
+    background: linear-gradient(180deg, var(--accent-mark), color-mix(in srgb, var(--accent-mark) 45%, transparent));
     -webkit-background-clip: text; background-clip: text; color: transparent;
     font-variant-numeric: tabular-nums;
 }

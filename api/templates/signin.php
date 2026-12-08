@@ -5,10 +5,12 @@
  * @var string $csrf
  * @var callable $e
  * @var callable $url
+ * @var callable $icon
  */
 ?>
-<div class="card narrow">
+<div class="auth-card">
     <h1>Connexion</h1>
+    <p class="lead">Accédez aux mails de vos adresses de test.</p>
     <?php if ($flash !== null): ?>
         <div class="flash <?= $e($flash['type']) ?>" role="alert"><?= $e($flash['message']) ?></div>
     <?php endif; ?>
@@ -18,8 +20,8 @@
         <input type="text" id="username" name="username" value="<?= $e($username) ?>" autocomplete="username" maxlength="255" required autofocus>
         <label for="password">Mot de passe</label>
         <input type="password" id="password" name="password" autocomplete="current-password" required>
-        <p><button type="submit">Se connecter</button></p>
+        <button type="submit">Se connecter</button>
     </form>
-    <p class="muted">Toutes les 30 minutes : 3 essais par identifiant, et 10 au total depuis votre adresse.</p>
-    <p>Pas encore de compte ? <a href="<?= $e($url('/v1/app/signup')) ?>">Créer un compte</a></p>
+    <p class="auth-note"><?= $icon('shield') ?><span>Toutes les 30 minutes : 3 essais par identifiant, et 10 au total depuis votre adresse.</span></p>
 </div>
+<p class="auth-foot">Pas encore de compte ? <a href="<?= $e($url('/v1/app/signup')) ?>">Créer un compte</a></p>

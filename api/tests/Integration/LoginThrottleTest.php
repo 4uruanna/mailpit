@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Integration;
 
 use App\Auth\LoginThrottle;
-use App\Persistence\AdminRepository;
 use App\Persistence\LoginAttemptRepository;
+use App\Persistence\UserRepository;
 use App\Tests\Support\DatabaseTestCase;
 use App\Tests\Support\TempDir;
 
@@ -20,10 +20,10 @@ final class LoginThrottleTest extends DatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->throttle = new LoginThrottle(new AdminRepository($this->database), new LoginAttemptRepository($this->database));
+        $this->throttle = new LoginThrottle(new UserRepository($this->database), new LoginAttemptRepository($this->database));
 
         // Coût bcrypt minimal : tests rapides (le haché est mis à niveau à la première connexion).
-        $this->pdo->prepare('INSERT INTO mailpit_admins (username, password) VALUES (?, ?)')
+        $this->pdo->prepare("INSERT INTO mailpit_users (username, password, role, status) VALUES (?, ?, 'admin', 'active')")
             ->execute(['admin', password_hash(self::PASSWORD, PASSWORD_BCRYPT, ['cost' => 4])]);
         $this->adminId = (int) $this->pdo->lastInsertId();
     }
@@ -37,8 +37,41 @@ final class LoginThrottleTest extends DatabaseTestCase
     {
         $result = $this->throttle->attempt(' Admin ', self::PASSWORD, '203.0.113.10');
 
-        self::assertSame(['status' => 'ok', 'admin' => ['id' => $this->adminId, 'username' => 'admin']], $result);
+        self::assertSame('ok', $result['status']);
+        $user = $result['user'];
+        // Haché renvoyé à jour (mis à niveau : coût minimal des tests), celui de la base.
+        self::assertSame((string) $this->scalar('SELECT password FROM mailpit_users'), $user['password']);
+        unset($user['password']);
+        self::assertSame(['id' => $this->adminId, 'username' => 'admin', 'role' => 'admin', 'status' => 'active', 'must_change_password' => false], $user);
         self::assertSame(0, $this->attempts(), 'compteur remis à zéro');
+    }
+
+    public function testPendingMemberWithTheRightPasswordIsReturnedAsPending(): void
+    {
+        // Le bon mot de passe d'une inscription pas encore validée : « ok », l'appelant refuse la connexion.
+        $this->pdo->prepare('INSERT INTO mailpit_users (username, password) VALUES (?, ?)')
+            ->execute(['membre', password_hash(self::PASSWORD, PASSWORD_BCRYPT, ['cost' => 4])]);
+
+        $result = $this->throttle->attempt('membre', self::PASSWORD, '203.0.113.10');
+
+        self::assertSame('ok', $result['status']);
+        self::assertSame('member', $result['user']['role']);
+        self::assertSame('pending', $result['user']['status']);
+        // Un mauvais mot de passe reste un échec ordinaire, qui ne dit rien de l'état du compte.
+        self::assertSame(['status' => 'invalid', 'remaining' => 2, 'limit' => 'username', 'no_admin' => false], $this->throttle->attempt('membre', 'faux', '203.0.113.10'));
+    }
+
+    public function testOnlyMembersMeansNoAdmin(): void
+    {
+        // Des membres, mais aucun administrateur actif : personne ne peut valider les inscriptions.
+        $this->pdo->exec("UPDATE mailpit_users SET role = 'member'");
+        self::assertTrue($this->throttle->attempt('admin', 'faux', '203.0.113.10')['no_admin']);
+
+        $this->pdo->exec("UPDATE mailpit_users SET role = 'admin', status = 'pending'");
+        self::assertTrue($this->throttle->attempt('admin', 'faux', '203.0.113.10')['no_admin']);
+
+        $this->pdo->exec("UPDATE mailpit_users SET status = 'active'");
+        self::assertFalse($this->throttle->attempt('admin', 'faux', '203.0.113.11')['no_admin']);
     }
 
     public function testThreeFailuresThenBlockedForThisAddress(): void
@@ -196,14 +229,14 @@ final class LoginThrottleTest extends DatabaseTestCase
 
     public function testNoAdminAtAllIsReported(): void
     {
-        $this->pdo->exec('DELETE FROM mailpit_admins');
+        $this->pdo->exec('DELETE FROM mailpit_users');
         $offset = self::logSize();
 
         // Table vide : aucun identifiant ne peut fonctionner, l'échec le dit (et reste compté).
         self::assertSame(['status' => 'invalid', 'remaining' => 2, 'limit' => 'username', 'no_admin' => true], $this->throttle->attempt('admin', self::PASSWORD, '203.0.113.10'));
         self::assertSame(1, $this->attempts());
         self::assertStringContainsString(
-            '[signin] échec pour « admin » depuis 203.0.113.10 (1/3 pour cet identifiant, 1/10 pour l\'adresse) : aucun administrateur dans mailpit_admins, créez-en un (php bin/create-admin.php)',
+            '[signin] échec pour « admin » depuis 203.0.113.10 (1/3 pour cet identifiant, 1/10 pour l\'adresse) : aucun administrateur actif dans mailpit_users, créez-en un (php bin/create-admin.php)',
             self::logSince($offset),
         );
     }
@@ -216,7 +249,7 @@ final class LoginThrottleTest extends DatabaseTestCase
         self::assertSame(['status' => 'invalid', 'remaining' => 2, 'limit' => 'username', 'no_admin' => false], $this->throttle->attempt('admin', 'faux', '198.51.100.1'));
 
         // Mot de passe saisi en clair dans phpMyAdmin au lieu du haché de bin/create-admin.php.
-        $this->pdo->prepare('UPDATE mailpit_admins SET password = ? WHERE id = ?')->execute([self::PASSWORD, $this->adminId]);
+        $this->pdo->prepare('UPDATE mailpit_users SET password = ? WHERE id = ?')->execute([self::PASSWORD, $this->adminId]);
         self::assertSame('invalid', $this->throttle->attempt('admin', self::PASSWORD, '192.0.2.1')['status']);
 
         $log = self::logSince($offset);
@@ -243,11 +276,11 @@ final class LoginThrottleTest extends DatabaseTestCase
 
     public function testOutdatedHashIsUpgraded(): void
     {
-        self::assertTrue(password_needs_rehash((string) $this->scalar('SELECT password FROM mailpit_admins'), PASSWORD_DEFAULT));
+        self::assertTrue(password_needs_rehash((string) $this->scalar('SELECT password FROM mailpit_users'), PASSWORD_DEFAULT));
 
         self::assertSame('ok', $this->throttle->attempt('admin', self::PASSWORD, '203.0.113.10')['status']);
 
-        $hash = (string) $this->scalar('SELECT password FROM mailpit_admins WHERE id = ?', [$this->adminId]);
+        $hash = (string) $this->scalar('SELECT password FROM mailpit_users WHERE id = ?', [$this->adminId]);
         self::assertFalse(password_needs_rehash($hash, PASSWORD_DEFAULT));
         self::assertTrue(password_verify(self::PASSWORD, $hash));
     }

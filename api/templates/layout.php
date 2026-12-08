@@ -5,7 +5,9 @@
  * @var string $content HTML de la page (déjà échappé)
  * @var string|null $title
  * @var string $page nom du gabarit affiché
- * @var string|null $admin
+ * @var string|null $currentUser identifiant du compte connecté
+ * @var bool $isAdmin
+ * @var int $pendingUsers inscriptions en attente de validation (administrateurs)
  * @var array{type: string, message: string}|null $flash
  * @var string $csrf
  * @var callable $e
@@ -61,6 +63,9 @@ header nav { display: flex; gap: 4px; flex: 1; }
 header nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); }
 header nav a.active { background: var(--code-bg); color: var(--text); }
 header .user { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+header .user a { color: var(--muted); }
+header .user a.active, header .user a:hover { color: var(--text); }
+header nav .count { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--danger); color: var(--surface); font-size: 12px; font-weight: 600; text-align: center; line-height: 18px; }
 button.theme-toggle { display: inline-flex; padding: 5px; border-color: var(--border); background: none; color: var(--muted); font-weight: normal; }
 button.theme-toggle:hover { color: var(--text); border-color: var(--muted); }
 button.theme-toggle svg { width: 18px; height: 18px; }
@@ -71,7 +76,9 @@ h1 { font-size: 22px; margin: 0 0 16px; }
 h2 { font-size: 17px; margin: 28px 0 12px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
 .narrow { max-width: 380px; margin: 64px auto; }
+.narrow-form { max-width: 380px; }
 .muted { color: var(--muted); }
+p.hint { margin: 4px 0 0; font-size: 13px; }
 .flash { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; }
 .flash.success { background: var(--ok-bg); color: var(--ok-text); }
 .flash.error { background: var(--err-bg); color: var(--err-text); }
@@ -147,7 +154,7 @@ select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
 .dropdown .option:hover { background: var(--code-bg); }
 .dropdown .option .grow { flex: 1; overflow-wrap: anywhere; }
 a.subject { color: var(--text); }
-.button.small { padding: 4px 10px; font-weight: normal; font-size: 13px; }
+.button.small, button.small { padding: 4px 10px; font-weight: normal; font-size: 13px; }
 a.button:hover { text-decoration: none; }
 .actions { margin: 0 0 8px; }
 iframe.mail-html { display: block; width: 100%; height: 640px; resize: vertical; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
@@ -176,14 +183,18 @@ svg.chart .unknown, .swatch.unknown { fill: var(--muted); background: var(--mute
 </style>
 </head>
 <body>
-<?php if ($admin !== null): ?>
+<?php if ($currentUser !== null): ?>
 <header>
     <div class="bar">
         <a class="brand" href="<?= $e($url('/v1/app/messages')) ?>">Amnesic Mail</a>
         <nav>
             <a href="<?= $e($url('/v1/app/messages')) ?>" class="<?= in_array($page, ['messages', 'message'], true) ? 'active' : '' ?>">Messages</a>
+            <a href="<?= $e($url('/v1/app/addresses')) ?>" class="<?= $page === 'addresses' ? 'active' : '' ?>">Adresses</a>
+            <?php if ($isAdmin): ?>
             <a href="<?= $e($url('/v1/app/tokens')) ?>" class="<?= in_array($page, ['tokens', 'token'], true) ? 'active' : '' ?>">Tokens</a>
+            <a href="<?= $e($url('/v1/app/users')) ?>" class="<?= in_array($page, ['users', 'user'], true) ? 'active' : '' ?>">Utilisateurs<?php if ($pendingUsers > 0): ?> <span class="count" title="<?= $e($pendingUsers) ?> inscription(s) à valider"><?= $e($pendingUsers) ?></span><?php endif; ?></a>
             <a href="<?= $e($url('/v1/app/status')) ?>" class="<?= $page === 'status' ? 'active' : '' ?>">Statut</a>
+            <?php endif; ?>
         </nav>
         <div class="user">
             <?php /* Bascule clair / sombre (dashboard.js) : la lune en thème clair, le soleil en thème sombre. */ ?>
@@ -196,7 +207,7 @@ svg.chart .unknown, .swatch.unknown { fill: var(--muted); background: var(--mute
                     <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>
                 </svg>
             </button>
-            <span><?= $e($admin) ?></span>
+            <a href="<?= $e($url('/v1/app/account')) ?>" class="<?= $page === 'account' ? 'active' : '' ?>" title="Mon compte"><?= $e($currentUser) ?></a>
             <form class="inline" method="post" action="<?= $e($url('/v1/app/signout')) ?>">
                 <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
                 <button type="submit" class="link">Déconnexion</button>
@@ -206,7 +217,7 @@ svg.chart .unknown, .swatch.unknown { fill: var(--muted); background: var(--mute
 </header>
 <?php endif; ?>
 <main>
-<?php if ($flash !== null && $page !== 'signin'): ?>
+<?php if ($flash !== null && !in_array($page, ['signin', 'signup'], true)): ?>
     <div class="flash <?= $e($flash['type']) ?>" role="status"><?= $e($flash['message']) ?></div>
 <?php endif; ?>
 <?= $content ?>

@@ -94,11 +94,13 @@ export interface MessageList {
   messages: MessageSummary[];
 }
 
-/** Une adresse associée au jeton. */
+/** Une adresse associée au jeton, ou un motif (`monapp-*@test.mondomaine.fr`). */
 export interface AddressInfo {
   address: string;
-  /** Nombre de mails reçus par cette adresse. */
+  /** Nombre de mails reçus par cette adresse ; pour un motif, par les adresses qu'il couvre. */
   messageCount: number;
+  /** `true` pour un motif : `*` y remplace n'importe quelle suite de caractères, avant le `@`. */
+  isPattern: boolean;
 }
 
 export interface DeleteMessageResult {
@@ -144,7 +146,10 @@ export interface RequestOptions {
 export type DateInput = Date | string;
 
 export interface ListMessagesOptions extends RequestOptions {
-  /** Une seule des adresses du jeton (par défaut : toutes). */
+  /**
+   * Une seule adresse, associée au jeton ou couverte par l'un de ses motifs, ou l'un de ses motifs
+   * (par défaut : toutes ses adresses et ses motifs).
+   */
   address?: string | undefined;
   /** Nombre de mails, de 1 à 25 (5 par défaut côté API). */
   limit?: number | undefined;
@@ -174,7 +179,10 @@ export interface CheckpointOptions extends RequestOptions {
 }
 
 export interface WaitForMessageOptions extends RequestOptions {
-  /** Une seule des adresses du jeton (par défaut : toutes). */
+  /**
+   * Une seule adresse, associée au jeton ou couverte par l'un de ses motifs, ou l'un de ses motifs
+   * (par défaut : toutes ses adresses et ses motifs).
+   */
   address?: string | undefined;
   /**
    * Seulement les mails reçus par Mailpit strictement après cette date. Prenez-la avec

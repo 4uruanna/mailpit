@@ -5,7 +5,7 @@ Petite API **PHP 8.5 / Slim 4 / MySQL 8.4** pour un hébergement **OVH Perso**. 
 Elle comprend aussi :
 
 - un **Dashboard** (`/v1/app/…`) : les **administrateurs** y voient tous les mails, gèrent les comptes, les jetons développeurs, et suivent la connexion du relais (page **Statut**) ; les **membres**, inscrits depuis `/v1/app/signup` puis validés par un administrateur, y voient les mails des adresses qu'ils ont réservées ;
-- des **jetons développeurs** : chacun lit (et supprime) par l'API les mails des adresses qui lui sont associées.
+- des **jetons développeurs** : chacun lit (et supprime) par l'API les mails des adresses qui lui sont associées, ou que couvrent ses **motifs** (`monapp-*@mail.amnesic.dev` : toutes les adresses qui commencent par `monapp-`).
 
 ```
 relais (serveur Mailpit) ── 1. POST /v1/messages                     mail en JSON ──► table mailpit_messages
@@ -24,8 +24,8 @@ Quatre sortes d'accès :
 | Qui | Comment | Peut |
 |---|---|---|
 | **Relais** | IP dans `webhook.allowed_ips` (sinon `403`) **et** jeton `webhook.token` (sinon `401`). Ce jeton est configuré des deux côtés : dans `config.php` ici, et dans `RELAY_API_TOKEN` côté relais | **Seul** à pouvoir envoyer des mails et des pings de santé (`POST`). Peut aussi lire tous les mails (`GET /v1/messages` et `GET /v1/messages/{id}`) |
-| **Développeurs** | Jeton `mpt_…` créé dans le Dashboard, depuis n'importe quelle IP | Lire et supprimer les mails des adresses associées à son jeton |
-| **Administrateurs** | Identifiant et mot de passe (table `mailpit_users`, rôle `admin`), depuis n'importe quelle IP. Sur 30 minutes : 3 essais par identifiant depuis une même adresse, 10 par adresse tous identifiants confondus | Voir et supprimer tous les mails ; créer et supprimer les jetons, leur associer des adresses ; valider les inscriptions, changer le rôle d'un compte, réinitialiser son mot de passe, le supprimer |
+| **Développeurs** | Jeton `mpt_…` créé dans le Dashboard, depuis n'importe quelle IP | Lire et supprimer les mails des adresses associées à son jeton, ou couvertes par ses motifs (`monapp-*@…`) |
+| **Administrateurs** | Identifiant et mot de passe (table `mailpit_users`, rôle `admin`), depuis n'importe quelle IP. Sur 30 minutes : 3 essais par identifiant depuis une même adresse, 10 par adresse tous identifiants confondus | Voir et supprimer tous les mails ; créer et supprimer les jetons, leur associer des adresses et des motifs ; valider les inscriptions, changer le rôle d'un compte, réinitialiser son mot de passe, le supprimer |
 | **Membres** | Identifiant et mot de passe (table `mailpit_users`, rôle `member`), comme les administrateurs, mais seulement une fois leur inscription validée | Réserver des adresses, voir et supprimer les mails qu'elles reçoivent |
 
 Le mail complet est envoyé par le [relais](../relay/README.md), installé sur le serveur Mailpit ([Partie 7 du tutoriel](../docs/mailpit/07-relay.md)) : en-têtes, texte, HTML, pièces jointes et images intégrées. Le relais ne garde rien de son côté : il ne considère un mail comme livré que lorsque l'API répond `"complete": true`.
@@ -83,15 +83,15 @@ Pour toutes les routes (relais, développeurs, Dashboard) : en `http://`, `301` 
 
 ### Développeurs
 
-Elles exigent un jeton développeur, créé dans le Dashboard : en-tête `Authorization: Bearer mpt_…` (jamais dans l'URL). Le jeton ne voit que les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une des adresses qui lui sont associées. Détail et exemples : [Jetons développeurs](#jetons-développeurs).
+Elles exigent un jeton développeur, créé dans le Dashboard : en-tête `Authorization: Bearer mpt_…` (jamais dans l'URL). Le jeton ne voit que les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une des adresses qui lui sont associées, ou correspond à l'un de ses [motifs](#motifs--monapp-mailamnesicdev) (`monapp-*@…`). Détail et exemples : [Jetons développeurs](#jetons-développeurs).
 
 | Méthode | URL | Réponse |
 |---|---|---|
-| `GET` | `/v1/messages` | Les mails de ses adresses, du plus récent au plus ancien, en **résumé** (adresses, sujet, extrait, dates, pièces jointes), **sans leur corps**. 5 par défaut.<br>Paramètres : `address`, `limit` (25 au maximum), `offset` ou `page`, `since` (reçus après cette date), `wait` (attendre un mail complet, 60 s au plus : voir [Attendre un mail](#attendre-un-mail--wait-et-since)).<br>`200 {"total":…, "count":…, "limit":5, "offset":0, "page":1, "messages":[…]}` (avec `wait` : plus `"waited_ms"`)<br>`400` paramètre invalide · `403` adresse non associée au jeton |
+| `GET` | `/v1/messages` | Les mails de ses adresses, du plus récent au plus ancien, en **résumé** (adresses, sujet, extrait, dates, pièces jointes), **sans leur corps**. 5 par défaut.<br>Paramètres : `address`, `limit` (25 au maximum), `offset` ou `page`, `since` (reçus après cette date), `wait` (attendre un mail complet, 60 s au plus : voir [Attendre un mail](#attendre-un-mail--wait-et-since)).<br>`200 {"total":…, "count":…, "limit":5, "offset":0, "page":1, "messages":[…]}` (avec `wait` : plus `"waited_ms"`)<br>`400` paramètre invalide · `403` adresse (ou motif) non associée au jeton |
 | `GET` | `/v1/messages/{id}` | Un mail **complet** : les champs de la liste, plus son corps (`text`, `html`) et ses en-têtes (`headers`).<br>`200 {"id":"…", …, "text":"…", "html":"…", "headers":{…}}` · `404` mail inconnu, ou reçu par aucune de ses adresses |
 | `DELETE` | `/v1/messages/{id}` | Supprime ce mail.<br>`200 {"id":"…", "deleted":true}` · `404` mail inconnu, ou reçu par aucune de ses adresses |
-| `GET` | `/v1/addresses` | Ses adresses et leur nombre de mails.<br>`200 {"count":2, "addresses":[{"address":"alice@test.mondomaine.fr", "messages":3}, …]}` |
-| `DELETE` | `/v1/addresses?address=…` | Supprime tous les mails reçus par cette adresse (elle reste associée au jeton).<br>`200 {"address":"…", "deleted":3}` · `400` `address` absent · `403` adresse non associée au jeton |
+| `GET` | `/v1/addresses` | Ses adresses et ses motifs, avec leur nombre de mails.<br>`200 {"count":2, "addresses":[{"address":"alice@test.mondomaine.fr", "messages":3, "pattern":false}, …]}` |
+| `DELETE` | `/v1/addresses?address=…` | Supprime tous les mails reçus par cette adresse (elle reste associée au jeton), ou par les adresses que couvre ce motif du jeton.<br>`200 {"address":"…", "deleted":3}` · `400` `address` absent, ou motif invalide · `403` adresse (ou motif) non associée au jeton |
 
 Pour toutes : `401` jeton absent, inconnu ou supprimé.
 
@@ -115,7 +115,7 @@ Pages HTML pour les administrateurs et les membres, dans un navigateur. Voir [Da
 | `/v1/app/assets/{fichier}` | tous | Fichiers statiques du Dashboard, servis depuis `templates/assets/` : `dashboard.css` (design system), `dashboard.js` (confirmations, sélection, thème clair / sombre, menu sur mobile, copie), police Inter (`.woff2`). Les pages les demandent avec leur version (`?v=…`, empreinte du contenu) : mis en cache un an, rechargés dès qu'ils changent. N'ouvrent pas de session |
 | `/v1/app/addresses` | connecté | **Adresses** : réserver une adresse (`POST`), la libérer (`POST /v1/app/addresses/delete`), supprimer tous ses mails (`POST /v1/app/addresses/messages/delete`) |
 | `/v1/app/tokens` | admin | Liste des jetons, création, suppression |
-| `/v1/app/tokens/{id}` | admin | Détail d'un jeton : associer et retirer des adresses |
+| `/v1/app/tokens/{id}` | admin | Détail d'un jeton : associer et retirer des adresses et des motifs (`monapp-*@…`) |
 | `/v1/app/users` | admin | **Utilisateurs** : comptes, inscriptions en attente en tête de liste |
 | `/v1/app/users/{id}` | admin | Détail d'un compte : valider (`POST …/approve`), refuser ou supprimer (`POST …/delete`), changer le rôle (`POST …/role`), réinitialiser le mot de passe (`POST …/password`), libérer une adresse (`POST …/addresses/delete`) |
 | `/v1/app/status` | admin | **Statut** : connexion du relais sur les dernières 24 heures (voir [Page Statut](#page-statut)) |
@@ -375,9 +375,9 @@ Les tests **PHPUnit** vérifient le code sur votre ordinateur, sans rien déploy
 
 | Suite | Dossier | Ce qui est testé | Base MySQL |
 |---|---|---|---|
-| `unit` | `tests/Unit/` | classes sans base : filtre IP (`IpMatcher`, `ClientIpResolver`), adresses, validation du JSON des mails et des pièces (chaque erreur `422`, champ `Truncated`), configuration (`Settings`), HTTPS (`HttpsDetector` : `HTTPS`, port 443, `X-Forwarded-Proto` d'un proxy de confiance ; `ForceHttpsMiddleware` : `301`, `403`, HSTS), filtres du Dashboard, pages d'erreur du Dashboard (`ErrorPage` : URL concernées, titres et messages selon le code, page minimale si le gabarit ne peut pas être rendu), jetons (`ApiScope`, `Authorization: Bearer`, jeton du relais refusé dans l'URL et avertissement sans sa valeur), page Statut (`HealthReport` : état connecté / déconnecté, créneaux de 5 minutes, disponibilité depuis le premier ping, coupures de plus de 90 s ; `LatencyChart` : graphique SVG, axes à l'heure du Dashboard, résumé accessible), adresse comptée par la limite de connexion (`LoginThrottle::ipKey`), règles des mots de passe (`PasswordPolicy` : 12 caractères, 72 octets, caractères de contrôle, mot de passe provisoire), rotation du log (`LogRotator` : seuil, archive remplacée, fichier absent, `log_file` à `null`, verrou pris, échec sans exception, requêtes simultanées dans plusieurs processus), paramètres `since` (dates ISO 8601 acceptées et refusées) et `wait` (limite de durée de PHP), horloge de l'attente (`SystemWaitClock`) | non |
-| `integration` | `tests/Integration/` | accès à la base : mails, pièces, version tronquée puis complète (et l'inverse), purge, suppression par âge (`created_at`), pièce d'un mail supprimé, nettoyage (`Maintenance` : mails trop anciens ou en trop, fichiers temporaires vieux ou récents, dossiers et fichiers sans ligne en base, au plus toutes les 15 minutes, verrou, erreur seulement écrite dans le log), liste par adresse (sans corps), filtres `since` (strictement après, à la milliseconde) et « mails complets seulement », vérification légère `exists()`, mail complet limité aux adresses d'un jeton, suppression, jetons développeurs, limite de connexion au Dashboard (par identifiant et adresse, plafond par adresse, IPv6 par `/64`, inscription en attente, aucun administrateur actif), comptes du Dashboard (`UserRepository` : inscription, identifiant déjà pris, validation, rôles, mot de passe provisoire, suppression qui libère les adresses, adresses réservées par un seul compte, limite de 50), pings de santé (`HealthRepository` : heures en UTC, ping précédent, purge) | oui |
-| `http` | `tests/Http/` | l'application complète (`Kernel::create`) avec de fausses requêtes : routes du relais (`403`, `401`, `401` avec `?token=…`, `415`, `400`, `413` avec `max_body_size`, corps vidé par PHP (`413` avec la limite effective), `422`, `201`, `200`, mail tronqué enregistré et exposé : `"truncated": true`), ping de santé (`POST /v1/health` : `403`, `401`, `415`, `413`, `400`, `422`, `200` et ligne enregistrée, pings de plus de 48 h supprimés, nettoyage lancé sans jamais faire échouer le ping), envoi des pièces jusqu'à `"complete": true`, routes des développeurs (liste sans corps, mail complet par son ID, `404` hors des adresses du jeton, jeton du relais selon l'IP), attente d'un mail (`?wait=` avec une fausse horloge : retour au bout du délai avec `"count": 0`, retour anticipé quand un mail arrive, mail incomplet ignoré jusqu'à sa dernière pièce, client parti, `since`, paramètres invalides, et une attente réelle d'une seconde), Dashboard (redirection vers la connexion, fichiers statiques (URL versionnées, cache d'un an, aucune session ouverte, `404` pour un fichier inconnu), refus sans jeton anti-CSRF, cases de la suppression non restaurées par le navigateur (`autocomplete="off"`), messages de blocage, badge « tronqué », cookie de session `Secure`, exemples `curl` de la page du jeton (dont l'attente d'un mail) en `https://` derrière le frontal OVH, pages d'erreur HTML `404` / `405` / `500` avec les en-têtes de sécurité, menu seulement si connecté, base injoignable, détail seulement avec `debug`, page **Statut** : « Aucun ping reçu », puis « Connecté », compteurs, graphique, coupure, rechargement automatique qui ne prolonge pas la session), membres (inscription puis connexion refusée jusqu'à la validation, erreurs du formulaire, limite d'inscriptions par adresse, mails limités aux adresses réservées, `403` sur les pages d'administration, mot de passe réinitialisé puis changement obligatoire, autres sessions fermées après un changement de mot de passe, rôles et suppression de comptes), erreurs de l'API toujours en JSON (`404`, `405`, `500`, `base_path`), requêtes en clair (`301`, `403` sans rien enregistrer, proxy de confiance, `force_https` désactivé), nettoyage après les requêtes acceptées du relais (et pas après les autres), pièce d'un mail supprimé pendant l'envoi (`404`, fichier effacé), rotation du log au démarrage d'une requête (et requête servie quand l'archivage échoue) | oui |
+| `unit` | `tests/Unit/` | classes sans base : filtre IP (`IpMatcher`, `ClientIpResolver`), adresses et motifs d'adresses (`AddressPattern` : jokers `*` seulement avant le `@`, 5 au plus, correspondance, échappement pour `LIKE`), validation du JSON des mails et des pièces (chaque erreur `422`, champ `Truncated`), configuration (`Settings`), HTTPS (`HttpsDetector` : `HTTPS`, port 443, `X-Forwarded-Proto` d'un proxy de confiance ; `ForceHttpsMiddleware` : `301`, `403`, HSTS), filtres du Dashboard, pages d'erreur du Dashboard (`ErrorPage` : URL concernées, titres et messages selon le code, page minimale si le gabarit ne peut pas être rendu), jetons (`ApiScope`, `Authorization: Bearer`, jeton du relais refusé dans l'URL et avertissement sans sa valeur), page Statut (`HealthReport` : état connecté / déconnecté, créneaux de 5 minutes, disponibilité depuis le premier ping, coupures de plus de 90 s ; `LatencyChart` : graphique SVG, axes à l'heure du Dashboard, résumé accessible), adresse comptée par la limite de connexion (`LoginThrottle::ipKey`), règles des mots de passe (`PasswordPolicy` : 12 caractères, 72 octets, caractères de contrôle, mot de passe provisoire), rotation du log (`LogRotator` : seuil, archive remplacée, fichier absent, `log_file` à `null`, verrou pris, échec sans exception, requêtes simultanées dans plusieurs processus), paramètres `since` (dates ISO 8601 acceptées et refusées) et `wait` (limite de durée de PHP), horloge de l'attente (`SystemWaitClock`) | non |
+| `integration` | `tests/Integration/` | accès à la base : mails, pièces, version tronquée puis complète (et l'inverse), purge, suppression par âge (`created_at`), pièce d'un mail supprimé, nettoyage (`Maintenance` : mails trop anciens ou en trop, fichiers temporaires vieux ou récents, dossiers et fichiers sans ligne en base, au plus toutes les 15 minutes, verrou, erreur seulement écrite dans le log), liste par adresse (sans corps) et par motif (`LIKE` exact : `_` et `%` littéraux, accents distingués), comptage et suppression par motif, filtres `since` (strictement après, à la milliseconde) et « mails complets seulement », vérification légère `exists()`, mail complet limité aux adresses d'un jeton, suppression, jetons développeurs, limite de connexion au Dashboard (par identifiant et adresse, plafond par adresse, IPv6 par `/64`, inscription en attente, aucun administrateur actif), comptes du Dashboard (`UserRepository` : inscription, identifiant déjà pris, validation, rôles, mot de passe provisoire, suppression qui libère les adresses, adresses réservées par un seul compte, limite de 50), pings de santé (`HealthRepository` : heures en UTC, ping précédent, purge) | oui |
+| `http` | `tests/Http/` | l'application complète (`Kernel::create`) avec de fausses requêtes : routes du relais (`403`, `401`, `401` avec `?token=…`, `415`, `400`, `413` avec `max_body_size`, corps vidé par PHP (`413` avec la limite effective), `422`, `201`, `200`, mail tronqué enregistré et exposé : `"truncated": true`), ping de santé (`POST /v1/health` : `403`, `401`, `415`, `413`, `400`, `422`, `200` et ligne enregistrée, pings de plus de 48 h supprimés, nettoyage lancé sans jamais faire échouer le ping), envoi des pièces jusqu'à `"complete": true`, routes des développeurs (liste sans corps, mail complet par son ID, `404` hors des adresses du jeton, jeton du relais selon l'IP, motifs : adresses couvertes, filtre et suppression par motif, `403` pour un motif plus étroit ou plus large), attente d'un mail (`?wait=` avec une fausse horloge : retour au bout du délai avec `"count": 0`, retour anticipé quand un mail arrive, adresse neuve couverte par un motif, mail incomplet ignoré jusqu'à sa dernière pièce, client parti, `since`, paramètres invalides, et une attente réelle d'une seconde), Dashboard (redirection vers la connexion, fichiers statiques (URL versionnées, cache d'un an, aucune session ouverte, `404` pour un fichier inconnu), refus sans jeton anti-CSRF, cases de la suppression non restaurées par le navigateur (`autocomplete="off"`), messages de blocage, badge « tronqué », cookie de session `Secure`, exemples `curl` de la page du jeton (dont l'attente d'un mail) en `https://` derrière le frontal OVH, pages d'erreur HTML `404` / `405` / `500` avec les en-têtes de sécurité, menu seulement si connecté, base injoignable, détail seulement avec `debug`, page **Statut** : « Aucun ping reçu », puis « Connecté », compteurs, graphique, coupure, rechargement automatique qui ne prolonge pas la session), membres (inscription puis connexion refusée jusqu'à la validation, erreurs du formulaire, limite d'inscriptions par adresse, mails limités aux adresses réservées, `403` sur les pages d'administration, mot de passe réinitialisé puis changement obligatoire, autres sessions fermées après un changement de mot de passe, rôles et suppression de comptes), erreurs de l'API toujours en JSON (`404`, `405`, `500`, `base_path`), requêtes en clair (`301`, `403` sans rien enregistrer, proxy de confiance, `force_https` désactivé), nettoyage après les requêtes acceptées du relais (et pas après les autres), pièce d'un mail supprimé pendant l'envoi (`404`, fichier effacé), rotation du log au démarrage d'une requête (et requête servie quand l'archivage échoue) | oui |
 
 **Prérequis** : PHP 8.4 minimum avec `pdo_mysql` et `mbstring`, Composer, et une base MySQL **de test** (8.4 comme l'hébergement ; 8.0.19 minimum).
 
@@ -505,7 +505,7 @@ JOIN mailpit_message_recipients r ON r.message_id = m.id
 WHERE r.address = 'essai@test.mondomaine.fr'
 ORDER BY m.created_at DESC;
 
--- Jetons développeurs et leurs adresses
+-- Jetons développeurs et leurs adresses (et motifs « …*@… »)
 SELECT t.id, t.name, t.last_used_at, a.address FROM mailpit_tokens t
 LEFT JOIN mailpit_token_addresses a ON a.token_id = t.id ORDER BY t.id, a.address;
 
@@ -552,7 +552,7 @@ SELECT received_at, latency_ms, pending, failed, source_ip, label FROM mailpit_h
 Une suppression efface le mail de la base (pièces jointes et destinataires compris) et ses fichiers dans `var/messages/`, comme `DELETE /v1/messages/{id}` côté jetons. Le mail reste dans **Mailpit**. Si le relais l'y renvoyait (mail pas encore complet au moment de la suppression), il réapparaîtrait.
 - **Adresses** (« Mes adresses ») : réserver les adresses e-mail de ses tests, voir combien de mails chacune a reçus, supprimer tous ses mails, la libérer. Voir [Administrateurs et membres](#administrateurs-et-membres).
 - **Tokens** (administrateurs) : création (un nom suffit) et suppression des jetons développeurs (après confirmation). Un jeton supprimé est refusé (`401`) dès l'appel suivant.
-- **Détail d'un jeton** : associer ou retirer des adresses, et voir combien de mails chacune a reçus.
+- **Détail d'un jeton** : associer ou retirer des adresses et des [motifs](#motifs--monapp-mailamnesicdev) (`monapp-*@…`, marqués « motif »), et voir combien de mails chacun a reçus.
 - **Utilisateurs** (administrateurs) : les comptes, inscriptions à valider en tête. Le nombre d'inscriptions en attente est affiché dans le menu, à côté de **Utilisateurs**. Voir [Administrateurs et membres](#administrateurs-et-membres).
 - **Statut** (administrateurs) : connexion du relais sur les dernières 24 heures, d'après ses pings de santé : voir [Page Statut](#page-statut).
 - **Mon compte** (clic sur votre identifiant, en bas de la barre latérale) : votre rôle, et le changement de votre mot de passe.
@@ -625,7 +625,37 @@ Les heures sont celles de l'horloge de PHP, en UTC dans la base. Le ping enregis
 
 Un développeur reçoit un jeton `mpt_…` et la liste des adresses de test qui lui sont associées. Il l'envoie dans l'en-tête `Authorization: Bearer …`, depuis n'importe quelle IP.
 
-Le jeton voit les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une de ses adresses. Les adresses sont comparées sans tenir compte des majuscules. Une adresse peut être associée à plusieurs jetons.
+Le jeton voit les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une de ses adresses, ou correspond à l'un de ses [motifs](#motifs--monapp-mailamnesicdev). Les adresses sont comparées sans tenir compte des majuscules. Une adresse peut être associée à plusieurs jetons.
+
+### Motifs : `monapp-*@mail.amnesic.dev`
+
+Pour qu'un jeton voie des adresses créées à la volée (une par test, par exemple `monapp-7f3a9c@mail.amnesic.dev`), associez-lui un **motif** plutôt que chaque adresse : dans le Dashboard, page du jeton, saisissez `monapp-*@mail.amnesic.dev` dans **Ajouter une adresse ou un motif**. Le jeton voit alors les mails de toutes les adresses de `mail.amnesic.dev` qui commencent par `monapp-`, y compris celles qui n'existaient pas encore, et ceux reçus **avant** l'ajout du motif.
+
+| Motif | Couvre | Ne couvre pas |
+|---|---|---|
+| `monapp-*@mail.amnesic.dev` | `monapp-1@…`, `monapp-inscription-42@…`, `monapp-@…` | `monapp@…` (sans tiret), `autre-monapp-1@…`, `monapp-1@sous.mail.amnesic.dev` |
+| `*-monapp@mail.amnesic.dev` | `alice-monapp@…`, `test-42-monapp@…` | `monapp@…` |
+| `monapp-*-*@mail.amnesic.dev` | `monapp-inscription-42@…` | `monapp-42@…` (il faut deux tirets) |
+| `*@mail.amnesic.dev` | toutes les adresses du domaine | les autres domaines |
+
+Les règles :
+
+- `*` remplace **n'importe quelle suite de caractères**, même vide ; c'est le seul joker (`?`, `%` et `_` sont des caractères ordinaires) ;
+- `*` n'est permis **qu'avant le `@`** : le domaine est toujours exact (`monapp@*.amnesic.dev` est refusé). Au plus **5** `*` par motif, et `**` équivaut à `*` ;
+- comme les adresses, les motifs sont enregistrés et comparés en minuscules. Une lettre accentuée n'y vaut pas la lettre sans accent : `monapp-*@…` ne couvre pas `mönapp-1@…` ;
+- un jeton peut avoir des adresses et des motifs à la fois, et une adresse couverte par un motif peut aussi être associée telle quelle.
+
+Côté API, une adresse couverte par un motif s'utilise comme une adresse associée : `?address=monapp-7f3a9c@mail.amnesic.dev` (dans `GET /v1/messages`, `wait` compris, et `DELETE /v1/addresses`). Le motif lui-même s'utilise aussi, **tel qu'il est associé au jeton** : `?address=monapp-*@mail.amnesic.dev` filtre sur toutes les adresses qu'il couvre (un motif plus étroit, comme `monapp-42*@…`, répond `403`). `GET /v1/addresses` liste les motifs avec `"pattern": true`.
+
+```bash
+# Le dernier mail d'une adresse créée par un test, sans l'associer au jeton
+curl -s 'https://api.amnesic.dev/v1/messages?address=monapp-7f3a9c@mail.amnesic.dev&limit=1' -H 'Authorization: Bearer mpt_…'
+
+# Tous les mails des adresses du motif
+curl -s 'https://api.amnesic.dev/v1/messages?address=monapp-*@mail.amnesic.dev' -H 'Authorization: Bearer mpt_…'
+```
+
+> ⚠️ Un motif large donne accès à beaucoup de mails : `*@mail.amnesic.dev` montre au jeton **tous** les mails du domaine, y compris ceux des adresses réservées par des membres ou associées à d'autres jetons. Préférez un préfixe propre à chaque projet.
 
 > 💡 En Node.js / TypeScript, le SDK [`@gutilab/amnesic-mail`](../sdk/README.md) appelle ces routes pour vous : `waitForMessage()` attend le prochain mail (au-delà de 60 s si besoin) et le renvoie en entier, `extractCode()` et `extractLinks()` y lisent un code ou un lien.
 
@@ -637,7 +667,7 @@ La liste ne donne que des **résumés** : adresses, sujet, extrait (`snippet`), 
 
 | Paramètre | Défaut | Rôle |
 |---|---|---|
-| `address` | toutes les adresses du jeton | une seule de ses adresses (`403` si elle ne lui est pas associée) |
+| `address` | toutes les adresses et motifs du jeton | une seule adresse : l'une des siennes, ou une adresse couverte par l'un de ses motifs ; ou l'un de ses motifs, tel quel (voir [Motifs](#motifs--monapp-mailamnesicdev)). `403` sinon, `400` pour un motif invalide |
 | `limit` | `5` | nombre de mails renvoyés (1 à 25) |
 | `offset` | `0` | nombre de mails à sauter |
 | `page` | `1` | numéro de page, à la place d'`offset` : `offset = (page - 1) × limit`. Les deux ensemble : `400` |
@@ -784,8 +814,10 @@ curl -s 'https://api.amnesic.dev/v1/addresses' -H 'Authorization: Bearer mpt_…
 ```
 
 ```json
-{ "count": 2, "addresses": [ { "address": "alice@test.mondomaine.fr", "messages": 3 }, { "address": "essai@test.mondomaine.fr", "messages": 0 } ] }
+{ "count": 2, "addresses": [ { "address": "alice@test.mondomaine.fr", "messages": 3, "pattern": false }, { "address": "monapp-*@test.mondomaine.fr", "messages": 12, "pattern": true } ] }
 ```
+
+Adresses et motifs, par ordre alphabétique. Pour un motif (`"pattern": true`), `messages` compte les mails dont au moins un destinataire correspond au motif, chacun une seule fois.
 
 ### Supprimer des mails
 
@@ -795,13 +827,16 @@ curl -s -X DELETE 'https://api.amnesic.dev/v1/messages/2qGgGUqCw5N3mAOHzyFGoJ' -
 
 # Tous les mails d'une adresse (par exemple avant de lancer un test)
 curl -s -X DELETE 'https://api.amnesic.dev/v1/addresses?address=essai@test.mondomaine.fr' -H 'Authorization: Bearer mpt_…'
+
+# Tous les mails des adresses d'un motif du jeton
+curl -s -X DELETE 'https://api.amnesic.dev/v1/addresses?address=monapp-*@test.mondomaine.fr' -H 'Authorization: Bearer mpt_…'
 ```
 
 La suppression efface le mail de la base et ses pièces jointes de `var/messages/`. Bon à savoir :
 
 - un mail envoyé à **plusieurs** adresses est supprimé pour toutes, y compris pour les autres jetons qui le voyaient ;
 - le mail reste dans **Mailpit** : seule la copie de l'API est supprimée ;
-- `DELETE /v1/addresses` ne retire pas l'adresse du jeton : seul le Dashboard le fait.
+- `DELETE /v1/addresses` ne retire pas l'adresse (ni le motif) du jeton : seul le Dashboard le fait.
 
 ## Rétention : 7 jours et 1000 mails au plus
 

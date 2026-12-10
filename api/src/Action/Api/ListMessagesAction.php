@@ -7,7 +7,7 @@ namespace App\Action\Api;
 use App\Auth\ApiScope;
 use App\Http\Json;
 use App\Http\WaitClock;
-use App\Mailpit\Address;
+use App\Mailpit\AddressPattern;
 use App\Persistence\MessageRepository;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -17,12 +17,14 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * GET /v1/messages : mails des adresses associées au jeton, du plus récent au plus ancien.
+ * GET /v1/messages : mails des adresses associées au jeton (et de celles que couvrent ses motifs,
+ * « monapp-*@… »), du plus récent au plus ancien.
  * Résumés seulement (adresses, sujet, extrait, dates, description des pièces) : ni corps ni
  * en-têtes, qui peuvent peser jusqu'à 16 Mo chacun. Le mail complet : GET /v1/messages/{id}.
  *
  * Paramètres facultatifs :
- *   address  une seule des adresses du jeton (sinon : toutes ses adresses)
+ *   address  une seule adresse, associée au jeton ou couverte par l'un de ses motifs ; ou l'un de
+ *            ses motifs, tel qu'associé (« monapp-*@… ») (sinon : toutes ses adresses et motifs)
  *   limit    nombre de mails, 5 par défaut, 25 au maximum
  *   offset   nombre de mails à sauter (0 par défaut)
  *   page     numéro de page (à partir de 1), à la place d'offset : offset = (page - 1) × limit
@@ -37,7 +39,7 @@ use Psr\Http\Message\ServerRequestInterface;
  * Réponse :
  *   200 {"total": 12, "count": 5, "limit": 5, "offset": 0, "page": 1, "messages": [ {"id": "…", "snippet": "…", …} ]}
  *       avec wait : en plus "waited_ms" (durée de l'attente) ; "count": 0 si rien n'est arrivé à temps
- *   400 paramètre invalide · 403 adresse non associée au jeton
+ *   400 paramètre invalide · 403 adresse (ou motif) non associée au jeton
  */
 final readonly class ListMessagesAction
 {
@@ -91,15 +93,27 @@ final readonly class ListMessagesAction
         }
 
         $addresses = $scope->addresses;
+        $patterns = $scope->patterns;
         if (array_key_exists('address', $query)) {
-            $address = is_string($query['address']) ? Address::normalize($query['address']) : '';
+            $address = is_string($query['address']) ? AddressPattern::normalize($query['address']) : '';
             if ($address === '') {
                 return $this->error(400, '« address » est vide');
             }
-            if (!$scope->allows($address)) {
-                return $this->error(403, sprintf('l\'adresse « %s » n\'est pas associée à ce jeton', $address));
+            if (AddressPattern::isPattern($address)) {
+                // Un motif : seulement l'un de ceux du jeton, tel quel.
+                if (AddressPattern::parse($address) === null) {
+                    return $this->error(400, sprintf('« address » : motif « %s » invalide (%s)', $address, AddressPattern::RULE));
+                }
+                if (!$scope->allowsPattern($address)) {
+                    return $this->error(403, sprintf('le motif « %s » n\'est pas associé à ce jeton', $address));
+                }
+                [$addresses, $patterns] = [[], [$address]];
+            } else {
+                if (!$scope->allows($address)) {
+                    return $this->error(403, sprintf('l\'adresse « %s » n\'est pas associée à ce jeton', $address));
+                }
+                [$addresses, $patterns] = [[$address], []];
             }
-            $addresses = [$address];
         }
 
         $since = null;
@@ -120,15 +134,15 @@ final readonly class ListMessagesAction
 
         // Avec wait, seuls les mails complets comptent, pendant l'attente comme dans la réponse :
         // le développeur reçoit un mail exploitable, pièces jointes comprises.
-        // Jeton sans adresse : aucun mail ne peut arriver, inutile d'attendre.
+        // Jeton sans adresse ni motif : aucun mail ne peut arriver, inutile d'attendre.
         $completeOnly = $wait > 0;
         $waitedMs = match (true) {
-            $wait === 0       => null,
-            $addresses === [] => 0,
-            default           => $this->waitForMessage($wait, $addresses, $since),
+            $wait === 0                           => null,
+            $addresses === [] && $patterns === [] => 0,
+            default                               => $this->waitForMessage($wait, $addresses, $patterns, $since),
         };
 
-        $result = $this->repository->list($limit, $offset, $addresses, since: $since, completeOnly: $completeOnly);
+        $result = $this->repository->list($limit, $offset, $addresses, since: $since, completeOnly: $completeOnly, patterns: $patterns);
 
         return Json::response($this->responseFactory, 200, [
             'total'    => $result['total'],
@@ -147,9 +161,10 @@ final readonly class ListMessagesAction
      * S'arrête plus tôt si le client est parti (quand PHP peut le savoir).
      *
      * @param list<string>|null $addresses
+     * @param list<string> $patterns
      * @return int durée de l'attente, en millisecondes
      */
-    private function waitForMessage(int $wait, ?array $addresses, ?DateTimeImmutable $since): int
+    private function waitForMessage(int $wait, ?array $addresses, array $patterns, ?DateTimeImmutable $since): int
     {
         // set_time_limit peut être désactivée par l'hébergement (disable_functions).
         $limit = self::timeLimit($wait, (int) ini_get('max_execution_time'));
@@ -159,7 +174,7 @@ final readonly class ListMessagesAction
 
         $start = $this->clock->now();
         $deadline = $start + $wait;
-        while (!$this->repository->exists($addresses, $since, completeOnly: true)) {
+        while (!$this->repository->exists($addresses, $since, completeOnly: true, patterns: $patterns)) {
             $remaining = $deadline - $this->clock->now();
             if ($remaining <= 0 || $this->clock->clientGone()) {
                 break;

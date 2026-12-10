@@ -71,7 +71,8 @@ export interface RawMessageList {
 
 export interface RawAddressList {
   count: number;
-  addresses: { address: string; messages: number }[];
+  /** `pattern` : absent des versions de l'API antérieures aux motifs. */
+  addresses: { address: string; messages: number; pattern?: boolean }[];
 }
 
 export interface RawDeleteMessage {
@@ -158,5 +159,5 @@ export function toMessageList(raw: RawMessageList): MessageList {
 }
 
 export function toAddressList(raw: RawAddressList): AddressInfo[] {
-  return raw.addresses.map((entry) => ({ address: entry.address, messageCount: entry.messages }));
+  return raw.addresses.map((entry) => ({ address: entry.address, messageCount: entry.messages, isPattern: entry.pattern === true }));
 }

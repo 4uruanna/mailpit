@@ -13,7 +13,8 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * GET /v1/messages/{id} : un mail complet, s'il a été reçu par l'une des adresses du jeton.
+ * GET /v1/messages/{id} : un mail complet, s'il a été reçu par l'une des adresses du jeton (ou par
+ * une adresse couverte par l'un de ses motifs).
  * Mêmes champs que dans la liste (GET /v1/messages), plus le corps (« text », « html ») et les
  * en-têtes (« headers »). Les pièces sont décrites, jamais leur fichier sur le disque.
  *
@@ -40,7 +41,7 @@ final readonly class ShowMessageAction
         $id = $args['id'];
 
         $message = preg_match(Message::ID_PATTERN, $id) === 1
-            ? $this->repository->find($id, $scope->addresses, withPath: false)
+            ? $this->repository->find($id, $scope->addresses, withPath: false, patterns: $scope->patterns)
             : null;
         if ($message === null) {
             return Json::response($this->responseFactory, 404, ['error' => 'mail inconnu']);

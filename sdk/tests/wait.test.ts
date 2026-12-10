@@ -52,6 +52,17 @@ describe('waitForMessage', () => {
     expect(first?.query.get('address')).toBe(ESSAI);
   });
 
+  it('une adresse neuve, couverte par un motif du jeton', async () => {
+    const { api, mail } = setup({ addresses: ['monapp-*@test.mondomaine.fr'] });
+    const address = 'monapp-7f3a@test.mondomaine.fr';
+    const since = await mail.checkpoint({ address });
+    api.add({ to: to('autre-7f3a@test.mondomaine.fr'), subject: 'Hors du motif' }, { delay: 20 });
+    api.add({ to: to(address), subject: 'Bienvenue' }, { delay: 50 });
+
+    expect((await mail.waitForMessage({ address, since })).subject).toBe('Bienvenue');
+    expect(await mail.listAddresses()).toEqual([{ address: 'monapp-*@test.mondomaine.fr', messageCount: 1, isPattern: true }]);
+  });
+
   it('sans since : un mail déjà présent compte', async () => {
     const { api, mail } = setup();
     api.add({ to: to(ESSAI), subject: 'Déjà là' });

@@ -233,6 +233,33 @@ final class WaitForMessageTest extends AppTestCase
         self::assertArrayNotHasKey('waited_ms', $data);
     }
 
+    public function testWaitForANewAddressCoveredByAPattern(): void
+    {
+        // Le cas d'usage des motifs : le test génère une adresse jamais vue, sans l'associer au jeton.
+        $tokens = new TokenRepository($this->database);
+        $created = $tokens->create('Projet M');
+        $tokens->addAddress($created['id'], 'monapp-*@test.fr');
+
+        $this->clock->onSleep(function (int $sleep): void {
+            match ($sleep) {
+                1       => $this->postMessage(self::payload('autre', ['autre-7f3a@test.fr'], created: '2026-11-09T14:03:01Z')),
+                2       => $this->postMessage(self::payload('nouveau', ['monapp-7f3a@test.fr'], created: '2026-11-09T14:03:05Z')),
+                default => null,
+            };
+        });
+
+        $data = self::json($this->get('address=monapp-7f3a@test.fr&since=2026-11-09T14:03:00Z&wait=60', $created['token']));
+
+        self::assertSame(2000, $data['waited_ms'], 'le mail d\'une adresse hors du motif ne met pas fin à l\'attente');
+        self::assertSame(['nouveau'], array_column($data['messages'], 'id'));
+
+        // Sur le motif entier (ou sans « address ») : le mail est déjà là, pas d'attente.
+        $data = self::json($this->get('address=monapp-*@test.fr&since=2026-11-09T14:03:00Z&wait=60', $created['token']));
+        self::assertSame(0, $data['waited_ms']);
+        self::assertSame(['nouveau'], array_column($data['messages'], 'id'));
+        self::assertCount(2, $this->clock->sleeps);
+    }
+
     public function testRealClockWaitsForTheDelay(): void
     {
         $this->waitClock = new SystemWaitClock();

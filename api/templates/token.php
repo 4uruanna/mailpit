@@ -1,7 +1,7 @@
 <?php
 /**
  * @var array{id: int, name: string, hint: string, created_at: DateTimeImmutable, last_used_at: ?DateTimeImmutable} $token
- * @var array<string, int> $addresses adresse => nombre de mails
+ * @var list<array{address: string, messages: int, pattern: bool}> $addresses adresses et motifs, avec leur nombre de mails
  * @var string|null $plain jeton en clair, seulement juste après sa création
  * @var string $origin https://api.mondomaine.fr
  * @var string $csrf
@@ -11,8 +11,11 @@
  * @var callable $icon
  */
 
+use App\Mailpit\AddressPattern;
+
 $bearer = $plain ?? $token['hint'] . '…';
-$example = array_key_first($addresses) ?? 'adresse@exemple.fr';
+// Adresse des exemples : la première associée ; pour un motif, une adresse qu'il couvre.
+$example = str_replace(AddressPattern::WILDCARD, 'essai', $addresses[0]['address'] ?? 'adresse@exemple.fr');
 // Bloc de code (déjà échappé) avec bouton « Copier » (dashboard.js).
 $copyField = static fn (string $code): string => '<div class="copy-field"><code class="code secret" data-copy-source>' . $code . '</code>'
     . '<button type="button" class="secondary small icon-button copy" data-copy aria-label="Copier" title="Copier">'
@@ -55,35 +58,39 @@ $copyField = static fn (string $code): string => '<div class="copy-field"><code 
 <div class="section-head">
     <div>
         <h2>Adresses associées</h2>
-        <p>Le jeton ne voit que les mails dont un destinataire (To, Cc ou Bcc) est l'une de ces adresses.</p>
+        <p>Le jeton ne voit que les mails dont un destinataire (To, Cc ou Bcc) est l'une de ces adresses, ou correspond à l'un de ces motifs.</p>
     </div>
 </div>
 <div class="card">
     <form method="post" action="<?= $e($url('/v1/app/tokens/' . $token['id'] . '/addresses')) ?>" class="row">
         <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
         <div class="grow">
-            <label for="address">Ajouter une adresse</label>
-            <input type="email" id="address" name="address" maxlength="320" placeholder="essai@test.mondomaine.fr" required>
+            <label for="address">Ajouter une adresse ou un motif</label>
+            <input type="email" id="address" name="address" maxlength="320" placeholder="essai@test.mondomaine.fr" required aria-describedby="address-hint">
         </div>
         <button type="submit"><?= $icon('plus') ?>Associer</button>
     </form>
+    <p class="hint" id="address-hint">Le joker <code>*</code> remplace n'importe quelle suite de caractères, avant le @ seulement (<?= $e(AddressPattern::MAX_WILDCARDS) ?> au plus) : <code>monapp-*@test.mondomaine.fr</code> couvre toutes les adresses de ce domaine qui commencent par <code>monapp-</code>.</p>
 </div>
 
 <?php if ($addresses === []): ?>
-    <p class="inline-note section-gap"><?= $icon('info') ?><span>Aucune adresse : ce jeton ne voit encore aucun mail.</span></p>
+    <p class="inline-note section-gap"><?= $icon('info') ?><span>Aucune adresse ni motif : ce jeton ne voit encore aucun mail.</span></p>
 <?php else: ?>
 <div class="table-wrap section-gap">
     <table>
         <thead><tr><th>Adresse</th><th>Mails reçus</th><th class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
-        <?php foreach ($addresses as $address => $count): ?>
+        <?php foreach ($addresses as $row): ?>
             <tr>
-                <td><code><?= $e($address) ?></code></td>
-                <td><?= $e($count) ?></td>
+                <td>
+                    <code><?= $e($row['address']) ?></code>
+                    <?php if ($row['pattern']): ?><span class="tag accent" title="Toutes les adresses qui correspondent à ce motif">motif</span><?php endif; ?>
+                </td>
+                <td><?= $e($row['messages']) ?></td>
                 <td class="actions">
                     <form class="inline" method="post" action="<?= $e($url('/v1/app/tokens/' . $token['id'] . '/addresses/delete')) ?>">
                         <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
-                        <input type="hidden" name="address" value="<?= $e($address) ?>">
+                        <input type="hidden" name="address" value="<?= $e($row['address']) ?>">
                         <button type="submit" class="secondary small">Retirer</button>
                     </form>
                 </td>

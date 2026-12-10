@@ -30,6 +30,33 @@ final class ApiScopeTest extends TestCase
         self::assertFalse($scope->allows('alice@test.fr'));
     }
 
+    public function testTokenWithPatterns(): void
+    {
+        $scope = ApiScope::token(3, ['alice@test.fr', 'monapp-*@test.fr', '*@autre.fr']);
+
+        self::assertSame(['alice@test.fr'], $scope->addresses);
+        self::assertSame(['monapp-*@test.fr', '*@autre.fr'], $scope->patterns);
+
+        self::assertTrue($scope->allows('alice@test.fr'));
+        self::assertTrue($scope->allows('monapp-42@test.fr'));
+        self::assertTrue($scope->allows('qui.que.ce.soit@autre.fr'));
+        self::assertFalse($scope->allows('bob@test.fr'));
+        self::assertFalse($scope->allows('monapp-42@test.fr.evil.com'));
+
+        // Filtre par motif : seulement les motifs du jeton, à l'identique.
+        self::assertTrue($scope->allowsPattern('monapp-*@test.fr'));
+        self::assertFalse($scope->allowsPattern('monapp-x*@test.fr'), 'motif plus étroit : refusé');
+        self::assertFalse($scope->allowsPattern('*@test.fr'));
+    }
+
+    public function testTokenWithoutAddressesAllowsNoPattern(): void
+    {
+        $scope = ApiScope::token(1, []);
+
+        self::assertSame([], $scope->patterns);
+        self::assertFalse($scope->allowsPattern('*@test.fr'));
+    }
+
     public function testRelayAllowsEverything(): void
     {
         $scope = ApiScope::relay();
@@ -37,6 +64,8 @@ final class ApiScopeTest extends TestCase
         self::assertTrue($scope->isRelay());
         self::assertNull($scope->tokenId);
         self::assertNull($scope->addresses);
+        self::assertSame([], $scope->patterns);
         self::assertTrue($scope->allows('nimporte@qui.fr'));
+        self::assertTrue($scope->allowsPattern('monapp-*@test.fr'));
     }
 }

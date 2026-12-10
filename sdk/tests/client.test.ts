@@ -330,14 +330,23 @@ describe('suppressions et adresses', () => {
   it('listAddresses', async () => {
     const { mail, calls } = client(json(200, {
       count: 2,
-      addresses: [{ address: 'alice@test.mondomaine.fr', messages: 3 }, { address: 'essai@test.mondomaine.fr', messages: 0 }],
+      addresses: [
+        { address: 'alice@test.mondomaine.fr', messages: 3, pattern: false },
+        { address: 'monapp-*@test.mondomaine.fr', messages: 12, pattern: true },
+      ],
     }));
 
     expect(await mail.listAddresses()).toEqual([
-      { address: 'alice@test.mondomaine.fr', messageCount: 3 },
-      { address: 'essai@test.mondomaine.fr', messageCount: 0 },
+      { address: 'alice@test.mondomaine.fr', messageCount: 3, isPattern: false },
+      { address: 'monapp-*@test.mondomaine.fr', messageCount: 12, isPattern: true },
     ]);
     expect(calls[0]!.url.pathname).toBe('/v1/addresses');
+  });
+
+  it('listAddresses avec une API antérieure aux motifs', async () => {
+    const { mail } = client(json(200, { count: 1, addresses: [{ address: 'essai@test.mondomaine.fr', messages: 0 }] }));
+
+    expect(await mail.listAddresses()).toEqual([{ address: 'essai@test.mondomaine.fr', messageCount: 0, isPattern: false }]);
   });
 
   it('deleteAddressMessages', async () => {

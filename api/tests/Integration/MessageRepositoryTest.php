@@ -402,6 +402,91 @@ final class MessageRepositoryTest extends DatabaseTestCase
         self::assertSame([], $this->repository->deleteByAddress('alice@test.fr'));
     }
 
+    public function testListExistsFindAndDeleteWithPatterns(): void
+    {
+        $this->save(self::payload('p1', ['monapp-1@test.fr'], created: '2026-11-08T10:00:00Z'));
+        $this->save(self::payload('p2', ['MonApp-2@Test.fr', 'monapp-3@test.fr'], created: '2026-11-08T11:00:00Z'));
+        $this->save(self::payload('a1', ['alice@test.fr'], created: '2026-11-08T12:00:00Z'));
+        $this->save(self::payload('x1', ['autre-1@test.fr', 'monapp-1@test.fr.evil.com'], created: '2026-11-08T13:00:00Z'));
+
+        $list = $this->repository->list(10, 0, [], patterns: ['monapp-*@test.fr']);
+        self::assertSame(2, $list['total'], 'p2 compté une fois, même avec deux destinataires du motif');
+        self::assertSame(['p2', 'p1'], array_column($list['messages'], 'id'));
+
+        // Adresses et motifs réunis.
+        $list = $this->repository->list(10, 0, ['alice@test.fr'], patterns: ['monapp-*@test.fr']);
+        self::assertSame(['a1', 'p2', 'p1'], array_column($list['messages'], 'id'));
+
+        // Plusieurs motifs ; sans effet quand $addresses est null (tous les mails).
+        self::assertSame(3, $this->repository->list(10, 0, [], patterns: ['monapp-*@test.fr', '*-1@test.fr'])['total']);
+        self::assertSame(4, $this->repository->list(10, 0, null, patterns: ['monapp-*@test.fr'])['total']);
+        self::assertSame(0, $this->repository->list(10, 0, [], patterns: ['inconnu-*@test.fr'])['total']);
+
+        self::assertTrue($this->repository->exists([], patterns: ['monapp-*@test.fr']));
+        self::assertTrue($this->repository->exists([], new DateTimeImmutable('2026-11-08T10:30:00Z'), patterns: ['monapp-*@test.fr']));
+        self::assertFalse($this->repository->exists([], new DateTimeImmutable('2026-11-08T11:30:00Z'), patterns: ['monapp-*@test.fr']));
+        self::assertFalse($this->repository->exists([], patterns: ['inconnu-*@test.fr']));
+
+        self::assertSame('p1', $this->repository->find('p1', [], patterns: ['monapp-*@test.fr'])['id'] ?? null);
+        self::assertNull($this->repository->find('a1', [], patterns: ['monapp-*@test.fr']));
+        self::assertNull($this->repository->find('x1', [], patterns: ['monapp-*@test.fr']), 'autre domaine');
+
+        self::assertFalse($this->repository->delete('a1', [], ['monapp-*@test.fr']));
+        self::assertTrue($this->repository->delete('p1', [], ['monapp-*@test.fr']));
+        self::assertSame(1, $this->repository->list(10, 0, [], patterns: ['monapp-*@test.fr'])['total']);
+    }
+
+    public function testPatternsAreExact(): void
+    {
+        // « _ » et « % » sont des caractères ordinaires d'une adresse, pas des jokers de LIKE.
+        $this->save(self::payload('u1', ['mon_app-1@test.fr']));
+        $this->save(self::payload('u2', ['monxapp-1@test.fr']));
+        $this->save(self::payload('pc', ['100%-1@test.fr']));
+        $this->save(self::payload('pz', ['1000-1@test.fr']));
+        $this->save(self::payload('ex', ['ex!-1@test.fr']));
+        // Comparés octet par octet : « ö » ne vaut pas « o » (la collation de la colonne les confondrait).
+        $this->save(self::payload('ac', ['mönapp-1@test.fr']));
+
+        self::assertSame(['u1'], array_column($this->repository->list(10, 0, [], patterns: ['mon_app-*@test.fr'])['messages'], 'id'));
+        self::assertSame(['pc'], array_column($this->repository->list(10, 0, [], patterns: ['100%-*@test.fr'])['messages'], 'id'));
+        self::assertSame(['ex'], array_column($this->repository->list(10, 0, [], patterns: ['ex!-*@test.fr'])['messages'], 'id'));
+        self::assertSame(0, $this->repository->list(10, 0, [], patterns: ['monapp-*@test.fr'])['total']);
+        self::assertSame(['ac'], array_column($this->repository->list(10, 0, [], patterns: ['mönapp-*@test.fr'])['messages'], 'id'));
+    }
+
+    public function testCountByPattern(): void
+    {
+        $this->save(self::payload('p1', ['monapp-1@test.fr']));
+        $this->save(self::payload('p2', ['monapp-2@test.fr', 'monapp-3@test.fr']));
+        $this->save(self::payload('a1', ['alice@test.fr']));
+
+        self::assertSame(
+            ['monapp-*@test.fr' => 2, '*@test.fr' => 3, 'inconnu-*@test.fr' => 0],
+            $this->repository->countByPattern(['monapp-*@test.fr', '*@test.fr', 'inconnu-*@test.fr']),
+        );
+        self::assertSame([], $this->repository->countByPattern([]));
+
+        // Adresses et motifs réunis, par ordre alphabétique.
+        self::assertSame(
+            ['alice@test.fr' => 1, 'carol@test.fr' => 0, 'monapp-*@test.fr' => 2],
+            $this->repository->countByAddressAndPattern(['carol@test.fr', 'alice@test.fr'], ['monapp-*@test.fr']),
+        );
+    }
+
+    public function testDeleteByPattern(): void
+    {
+        $this->save(self::payload('p1', ['monapp-1@test.fr']));
+        $this->save(self::payload('p2', ['monapp-2@test.fr', 'monapp-3@test.fr', 'alice@test.fr']));
+        $this->save(self::payload('a1', ['alice@test.fr']));
+
+        $deleted = $this->repository->deleteByPattern('monapp-*@test.fr');
+        sort($deleted);
+
+        self::assertSame(['p1', 'p2'], $deleted, 'chaque mail une seule fois');
+        self::assertSame(['a1'], $this->pdo->query('SELECT mailpit_id FROM mailpit_messages')->fetchAll(\PDO::FETCH_COLUMN));
+        self::assertSame([], $this->repository->deleteByPattern('monapp-*@test.fr'));
+    }
+
     public function testFindIncludesStoragePath(): void
     {
         $this->save(self::payload('m1', parts: [['2', 10]]));

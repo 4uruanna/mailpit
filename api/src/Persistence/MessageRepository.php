@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Persistence;
 
 use App\Mailpit\Address;
+use App\Mailpit\AddressPattern;
 use App\Mailpit\Message;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -332,6 +333,9 @@ final readonly class MessageRepository
      * @param DateTimeImmutable|null $since ne garde que les mails reçus par Mailpit strictement
      *                                      après cette date, à la milliseconde près (voir filter())
      * @param bool $completeOnly ne garde que les mails complets (toutes les pièces reçues)
+     * @param list<string> $patterns garde aussi les mails dont un destinataire correspond à l'un de
+     *                               ces motifs (« monapp-*@… », voir AddressPattern) ; sans effet si
+     *                               $addresses est null
      * @return array{total: int, messages: list<array<string, mixed>>}
      */
     public function list(
@@ -341,13 +345,14 @@ final readonly class MessageRepository
         bool $oldestFirst = false,
         ?DateTimeImmutable $since = null,
         bool $completeOnly = false,
+        array $patterns = [],
     ): array {
-        if ($addresses === []) {
+        if ($addresses === [] && $patterns === []) {
             return ['total' => 0, 'messages' => []];
         }
 
         $pdo = $this->database->pdo();
-        [$where, $params] = self::filter($addresses, $since, $completeOnly);
+        [$where, $params] = self::filter($addresses, $patterns, $since, $completeOnly);
 
         $count = $pdo->prepare("SELECT COUNT(*) FROM mailpit_messages $where");
         $count->execute($params);
@@ -386,14 +391,19 @@ final readonly class MessageRepository
      * répétée chaque seconde par GET /v1/messages?wait=…
      *
      * @param list<string>|null $addresses
+     * @param list<string> $patterns
      */
-    public function exists(?array $addresses = null, ?DateTimeImmutable $since = null, bool $completeOnly = false): bool
-    {
-        if ($addresses === []) {
+    public function exists(
+        ?array $addresses = null,
+        ?DateTimeImmutable $since = null,
+        bool $completeOnly = false,
+        array $patterns = [],
+    ): bool {
+        if ($addresses === [] && $patterns === []) {
             return false;
         }
 
-        [$where, $params] = self::filter($addresses, $since, $completeOnly);
+        [$where, $params] = self::filter($addresses, $patterns, $since, $completeOnly);
         // Hors transaction (autocommit) : chaque requête voit les mails enregistrés depuis la précédente.
         $statement = $this->database->pdo()->prepare("SELECT 1 FROM mailpit_messages $where LIMIT 1");
         $statement->execute($params);
@@ -410,18 +420,15 @@ final readonly class MessageRepository
      * date telle que l'API l'affiche.
      *
      * @param list<string>|null $addresses
+     * @param list<string> $patterns
      * @return array{string, list<mixed>}
      */
-    private static function filter(?array $addresses, ?DateTimeImmutable $since, bool $completeOnly): array
+    private static function filter(?array $addresses, array $patterns, ?DateTimeImmutable $since, bool $completeOnly): array
     {
         $conditions = [];
         $params = [];
         if ($addresses !== null) {
-            $conditions[] = sprintf(
-                'id IN (SELECT message_id FROM mailpit_message_recipients WHERE address IN (%s))',
-                implode(',', array_fill(0, count($addresses), '?')),
-            );
-            $params = array_values($addresses);
+            [$conditions[], $params] = self::recipientCondition($addresses, $patterns);
         }
         if ($since !== null) {
             $since = $since->setTimezone(new DateTimeZone('UTC'));
@@ -442,28 +449,55 @@ final readonly class MessageRepository
     }
 
     /**
+     * Condition « un destinataire (To, Cc, Bcc) du mail est l'une des adresses, ou correspond à l'un
+     * des motifs », sur la colonne id de mailpit_messages. Au moins une adresse ou un motif.
+     *
+     * Les adresses sont comparées avec la collation de la colonne (index idx_address). Les motifs le
+     * sont octet par octet (utf8mb4_bin), comme AddressPattern::matches() côté PHP : « é » n'y vaut
+     * pas « e ». Adresses et motifs sont déjà en minuscules.
+     *
+     * @param list<string> $addresses
+     * @param list<string> $patterns
+     * @return array{string, list<string>}
+     */
+    private static function recipientCondition(array $addresses, array $patterns): array
+    {
+        $conditions = [];
+        if ($addresses !== []) {
+            $conditions[] = sprintf('address IN (%s)', implode(',', array_fill(0, count($addresses), '?')));
+        }
+        foreach ($patterns as $_) {
+            $conditions[] = sprintf("address COLLATE utf8mb4_bin LIKE ? ESCAPE '%s'", AddressPattern::LIKE_ESCAPE);
+        }
+
+        return [
+            sprintf('id IN (SELECT message_id FROM mailpit_message_recipients WHERE %s)', implode(' OR ', $conditions)),
+            [...array_values($addresses), ...array_map(AddressPattern::toLike(...), array_values($patterns))],
+        ];
+    }
+
+    /**
      * Un mail complet : champs de la liste, corps (« text », « html »), en-têtes (« headers »),
      * et pièces avec leur fichier (« storage_path », relatif au dossier de stockage).
      *
      * @param list<string>|null $addresses le mail n'est renvoyé que si l'un de ses destinataires
      *                                     (To, Cc, Bcc) est dans cette liste ; null = sans condition
      * @param bool $withPath ajoute « storage_path » aux pièces (Dashboard) ; false pour l'API
+     * @param list<string> $patterns ou si l'un de ses destinataires correspond à l'un de ces motifs
      * @return array<string, mixed>|null null si le mail est inconnu (ou hors des adresses autorisées)
      */
-    public function find(string $mailpitId, ?array $addresses = null, bool $withPath = true): ?array
+    public function find(string $mailpitId, ?array $addresses = null, bool $withPath = true, array $patterns = []): ?array
     {
-        if ($addresses === []) {
+        if ($addresses === [] && $patterns === []) {
             return null;
         }
 
         $sql = sprintf('SELECT %s, text_body, html_body, headers FROM mailpit_messages WHERE mailpit_id = ?', self::COLUMNS);
         $params = [$mailpitId];
         if ($addresses !== null) {
-            $sql .= sprintf(
-                ' AND id IN (SELECT message_id FROM mailpit_message_recipients WHERE address IN (%s))',
-                implode(',', array_fill(0, count($addresses), '?')),
-            );
-            $params = [...$params, ...array_values($addresses)];
+            [$condition, $recipients] = self::recipientCondition($addresses, $patterns);
+            $sql .= ' AND ' . $condition;
+            $params = [...$params, ...$recipients];
         }
 
         $pdo = $this->database->pdo();
@@ -531,27 +565,61 @@ final readonly class MessageRepository
     }
 
     /**
+     * Nombre de mails dont au moins un destinataire (To, Cc, Bcc) correspond à chacun des motifs.
+     * Un mail reçu par plusieurs adresses du motif ne compte qu'une fois.
+     *
+     * @param list<string> $patterns
+     * @return array<string, int> motif => nombre de mails
+     */
+    public function countByPattern(array $patterns): array
+    {
+        $counts = [];
+        foreach ($patterns as $pattern) {
+            [$condition, $params] = self::recipientCondition([], [$pattern]);
+            $statement = $this->database->pdo()->prepare("SELECT COUNT(*) FROM mailpit_messages WHERE $condition");
+            $statement->execute($params);
+            $counts[$pattern] = (int) $statement->fetchColumn();
+        }
+
+        return $counts;
+    }
+
+    /**
+     * countByAddress() et countByPattern() réunis, par ordre alphabétique (adresses et motifs mêlés).
+     *
+     * @param list<string> $addresses
+     * @param list<string> $patterns
+     * @return array<string, int> adresse ou motif => nombre de mails
+     */
+    public function countByAddressAndPattern(array $addresses, array $patterns): array
+    {
+        $counts = $this->countByAddress($addresses) + $this->countByPattern($patterns);
+        ksort($counts, SORT_STRING);
+
+        return $counts;
+    }
+
+    /**
      * Supprime un mail (ses pièces et destinataires partent avec lui : ON DELETE CASCADE).
      *
      * @param list<string>|null $addresses le mail n'est supprimé que si l'un de ses destinataires
      *                                     est dans cette liste ; null = sans condition
+     * @param list<string> $patterns ou si l'un de ses destinataires correspond à l'un de ces motifs
      * @return bool false si le mail est inconnu (ou hors des adresses autorisées)
      */
-    public function delete(string $mailpitId, ?array $addresses = null): bool
+    public function delete(string $mailpitId, ?array $addresses = null, array $patterns = []): bool
     {
-        if ($addresses === []) {
+        if ($addresses === [] && $patterns === []) {
             return false;
         }
 
-        return $this->transaction(function (PDO $pdo) use ($mailpitId, $addresses): bool {
+        return $this->transaction(function (PDO $pdo) use ($mailpitId, $addresses, $patterns): bool {
             $sql = 'SELECT id FROM mailpit_messages WHERE mailpit_id = ?';
             $params = [$mailpitId];
             if ($addresses !== null) {
-                $sql .= sprintf(
-                    ' AND id IN (SELECT message_id FROM mailpit_message_recipients WHERE address IN (%s))',
-                    implode(',', array_fill(0, count($addresses), '?')),
-                );
-                $params = [...$params, ...array_values($addresses)];
+                [$condition, $recipients] = self::recipientCondition($addresses, $patterns);
+                $sql .= ' AND ' . $condition;
+                $params = [...$params, ...$recipients];
             }
             $select = $pdo->prepare($sql . ' FOR UPDATE');
             $select->execute($params);
@@ -574,15 +642,31 @@ final readonly class MessageRepository
      */
     public function deleteByAddress(string $address): array
     {
-        return $this->transaction(function (PDO $pdo) use ($address): array {
-            $select = $pdo->prepare(<<<'SQL'
-                SELECT m.id, m.mailpit_id
-                FROM mailpit_messages m
-                JOIN mailpit_message_recipients r ON r.message_id = m.id
-                WHERE r.address = ?
-                FOR UPDATE
-                SQL);
-            $select->execute([$address]);
+        return $this->deleteByRecipients([$address], []);
+    }
+
+    /**
+     * Supprime tous les mails dont un destinataire (To, Cc ou Bcc) correspond au motif
+     * (« monapp-*@… », voir AddressPattern). Comme deleteByAddress().
+     *
+     * @return list<string> ID Mailpit des mails supprimés, pour effacer leurs fichiers
+     */
+    public function deleteByPattern(string $pattern): array
+    {
+        return $this->deleteByRecipients([], [$pattern]);
+    }
+
+    /**
+     * @param list<string> $addresses
+     * @param list<string> $patterns
+     * @return list<string> ID Mailpit des mails supprimés
+     */
+    private function deleteByRecipients(array $addresses, array $patterns): array
+    {
+        return $this->transaction(function (PDO $pdo) use ($addresses, $patterns): array {
+            [$condition, $params] = self::recipientCondition($addresses, $patterns);
+            $select = $pdo->prepare("SELECT id, mailpit_id FROM mailpit_messages WHERE $condition FOR UPDATE");
+            $select->execute($params);
             $rows = $select->fetchAll();
             if ($rows === []) {
                 return [];

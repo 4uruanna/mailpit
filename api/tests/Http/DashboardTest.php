@@ -285,6 +285,52 @@ final class DashboardTest extends AppTestCase
         self::assertStringNotContainsString('http://api.test', $body);
     }
 
+    public function testTokenAddressPatterns(): void
+    {
+        $this->postMessage(self::payload('m1', ['monapp-1@test.fr']));
+        $this->postMessage(self::payload('m2', ['monapp-2@test.fr', 'monapp-3@test.fr']));
+        $this->postMessage(self::payload('m3', ['autre@test.fr']));
+        $this->signIn();
+        $csrf = self::csrf($this->request('GET', '/v1/app/tokens', ip: self::OTHER_IP));
+        $path = $this->request('POST', '/v1/app/tokens', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'name' => 'Projet M'])
+            ->getHeaderLine('Location');
+        $page = fn (): string => (string) $this->request('GET', $path, ip: self::OTHER_IP)->getBody();
+        $add = function (string $address) use ($path, $csrf): void {
+            $response = $this->request('POST', $path . '/addresses', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'address' => $address]);
+            self::assertSame(303, $response->getStatusCode());
+        };
+
+        // Normalisé : minuscules, « ** » ramené à « * ».
+        $add(' MonApp-**@Test.fr ');
+        $body = $page();
+        self::assertStringContainsString('Motif monapp-*@test.fr associé.', $body);
+        self::assertStringContainsString('Le joker <code>*</code> remplace n\'importe quelle suite de caractères', $body);
+        // Badge « motif », et les mails de toutes les adresses qu'il couvre (m2 compté une fois).
+        self::assertMatchesRegularExpression('#<code>monapp-\*@test\.fr</code>\s*<span class="tag accent"[^>]*>motif</span>\s*</td>\s*<td>2</td>#', $body);
+        // Les exemples curl utilisent une adresse couverte par le motif.
+        self::assertStringContainsString('?address=monapp-essai@test.fr', $body);
+
+        $add('monapp-*@test.fr');
+        self::assertStringContainsString('Le motif monapp-*@test.fr est déjà associé à ce jeton.', $page());
+        $add('monapp@*.test.fr');
+        self::assertStringContainsString('Motif invalide (joker « * » seulement avant le @, 5 au plus).', $page());
+        $add('pas-une-adresse');
+        self::assertStringContainsString('Adresse e-mail invalide.', $page());
+        $add('autre@test.fr');
+        $body = $page();
+        self::assertStringContainsString('Adresse autre@test.fr associée.', $body);
+        self::assertMatchesRegularExpression('#<code>autre@test\.fr</code>\s*</td>\s*<td>1</td>#', $body, 'adresse exacte : pas de badge');
+        self::assertSame(
+            ['autre@test.fr', 'monapp-*@test.fr'],
+            $this->pdo->query('SELECT address FROM mailpit_token_addresses ORDER BY address')->fetchAll(\PDO::FETCH_COLUMN),
+        );
+
+        $response = $this->request('POST', $path . '/addresses/delete', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'address' => 'monapp-*@test.fr']);
+        self::assertSame(303, $response->getStatusCode());
+        self::assertStringContainsString('Motif monapp-*@test.fr retiré.', $page());
+        self::assertSame(['autre@test.fr'], $this->pdo->query('SELECT address FROM mailpit_token_addresses')->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
     public function testStatusPage(): void
     {
         $this->signIn();

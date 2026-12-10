@@ -214,12 +214,116 @@ final class DeveloperRoutesTest extends AppTestCase
         self::assertSame([
             'count'     => 2,
             'addresses' => [
-                ['address' => 'alice@test.fr', 'messages' => 3],
-                ['address' => 'carol@test.fr', 'messages' => 0],
+                ['address' => 'alice@test.fr', 'messages' => 3, 'pattern' => false],
+                ['address' => 'carol@test.fr', 'messages' => 0, 'pattern' => false],
             ],
         ], self::json($response));
 
         self::assertSame(['count' => 0, 'addresses' => []], self::json($this->get('/v1/addresses', $this->emptyToken)));
+    }
+
+    /**
+     * Jeton associé au motif monapp-*@test.fr et à alice@test.fr, et trois mails de plus :
+     * p1 (monapp-1), p2 (monapp-2 et bob), x1 (hors du motif : autre domaine, autre préfixe).
+     */
+    private function patternToken(): string
+    {
+        $tokens = new TokenRepository($this->database);
+        $created = $tokens->create('Projet M');
+        $tokens->addAddress($created['id'], 'monapp-*@test.fr');
+        $tokens->addAddress($created['id'], 'alice@test.fr');
+
+        $this->postMessage(self::payload('p1', ['MonApp-1@Test.fr'], [['2', 1]], '2026-11-08T14:00:00Z'));
+        $this->postPart('p1', '2', 'x');
+        $this->postMessage(self::payload('p2', ['monapp-2@test.fr', 'bob@test.fr'], created: '2026-11-08T15:00:00Z'));
+        $this->postMessage(self::payload('x1', ['monapp-1@test.fr.evil.com', 'autre-1@test.fr'], created: '2026-11-08T16:00:00Z'));
+
+        return $created['token'];
+    }
+
+    public function testPatternListsEveryAddressItCovers(): void
+    {
+        $token = $this->patternToken();
+
+        $data = self::json($this->get('/v1/messages?limit=25', $token));
+        self::assertSame(['p2', 'p1', 'a2', 'ab', 'a1'], array_column($data['messages'], 'id'), 'le motif, plus alice');
+
+        // Une adresse couverte par le motif, jamais associée telle quelle.
+        $data = self::json($this->get('/v1/messages?address=' . rawurlencode('MONAPP-1@test.fr'), $token));
+        self::assertSame(['p1'], array_column($data['messages'], 'id'));
+        self::assertSame(0, self::json($this->get('/v1/messages?address=monapp-inconnue@test.fr', $token))['total']);
+
+        // Le motif lui-même : tous les mails qu'il couvre.
+        $data = self::json($this->get('/v1/messages?address=' . rawurlencode('monapp-*@test.fr'), $token));
+        self::assertSame(['p2', 'p1'], array_column($data['messages'], 'id'));
+        self::assertSame(2, self::json($this->get('/v1/messages?address=monapp-**@test.fr', $token))['total'], '« ** » vaut « * »');
+
+        $response = $this->get('/v1/messages?address=' . rawurlencode('monapp-1*@test.fr'), $token);
+        self::assertSame(403, $response->getStatusCode(), 'motif plus étroit que celui du jeton');
+        self::assertSame(['error' => 'le motif « monapp-1*@test.fr » n\'est pas associé à ce jeton'], self::json($response));
+        self::assertSame(403, $this->get('/v1/messages?address=*@test.fr', $token)->getStatusCode(), 'motif plus large');
+        self::assertSame(403, $this->get('/v1/messages?address=monapp-*@test.fr')->getStatusCode(), 'jeton sans ce motif');
+
+        $response = $this->get('/v1/messages?address=' . rawurlencode('monapp@*.fr'), $token);
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame(['error' => '« address » : motif « monapp@*.fr » invalide (joker « * » seulement avant le @, 5 au plus)'], self::json($response));
+
+        foreach (['bob@test.fr', 'monapp-1@test.fr.evil.com', 'autre-1@test.fr'] as $address) {
+            self::assertSame(403, $this->get('/v1/messages?address=' . rawurlencode($address), $token)->getStatusCode(), $address);
+        }
+
+        // Le jeton du relais filtre sur n'importe quel motif.
+        $data = self::json($this->get('/v1/messages?address=' . rawurlencode('*-1@test.fr'), self::RELAY_TOKEN, self::RELAY_IP));
+        self::assertSame(['x1', 'p1'], array_column($data['messages'], 'id'));
+    }
+
+    public function testPatternShowsAndDeletesTheMessagesItCovers(): void
+    {
+        $token = $this->patternToken();
+
+        self::assertSame(200, $this->get('/v1/messages/p1', $token)->getStatusCode());
+        self::assertSame(404, $this->get('/v1/messages/x1', $token)->getStatusCode(), 'hors du motif');
+        self::assertSame(404, $this->get('/v1/messages/b1', $token)->getStatusCode());
+
+        self::assertSame(404, $this->delete('/v1/messages/x1', $token)->getStatusCode());
+        self::assertSame(['a1/part-2', 'p1/part-2'], TempDir::files($this->storageDir));
+        self::assertSame(['id' => 'p1', 'deleted' => true], self::json($this->delete('/v1/messages/p1', $token)));
+        self::assertSame(['a1/part-2'], TempDir::files($this->storageDir), 'pièces de p1 effacées du disque');
+    }
+
+    public function testPatternInAddresses(): void
+    {
+        $token = $this->patternToken();
+
+        self::assertSame([
+            'count'     => 2,
+            'addresses' => [
+                ['address' => 'alice@test.fr', 'messages' => 3, 'pattern' => false],
+                ['address' => 'monapp-*@test.fr', 'messages' => 2, 'pattern' => true],
+            ],
+        ], self::json($this->get('/v1/addresses', $token)));
+    }
+
+    public function testDeleteAddressMessagesWithAPattern(): void
+    {
+        $token = $this->patternToken();
+
+        // Une adresse couverte par le motif.
+        self::assertSame(['address' => 'monapp-2@test.fr', 'deleted' => 1], self::json($this->delete('/v1/addresses?address=monapp-2@test.fr', $token)));
+        self::assertSame(403, $this->delete('/v1/addresses?address=autre-1@test.fr', $token)->getStatusCode());
+
+        // Le motif entier : tous les mails qu'il couvre.
+        $this->postMessage(self::payload('p3', ['monapp-3@test.fr']));
+        self::assertSame(403, $this->delete('/v1/addresses?address=' . rawurlencode('monapp-3*@test.fr'), $token)->getStatusCode());
+        self::assertSame(400, $this->delete('/v1/addresses?address=' . rawurlencode('*@*'), $token)->getStatusCode());
+        $response = $this->delete('/v1/addresses?address=' . rawurlencode('MonApp-*@test.fr'), $token);
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(['address' => 'monapp-*@test.fr', 'deleted' => 2], self::json($response));
+        self::assertSame(['a1/part-2'], TempDir::files($this->storageDir), 'pièces de p1 effacées');
+        self::assertSame(
+            ['a1', 'a2', 'ab', 'b1', 'x1'],
+            $this->pdo->query('SELECT mailpit_id FROM mailpit_messages ORDER BY mailpit_id')->fetchAll(\PDO::FETCH_COLUMN),
+        );
     }
 
     public function testDeleteMessage(): void

@@ -18,7 +18,9 @@ interface StoredMessage {
  * Fausse API en mémoire, branchée à la place de `fetch`. Elle reproduit les règles des routes
  * développeur de api/src/Action/Api/ :
  *  - jeton dans « Authorization: Bearer … », sinon 401 ;
- *  - un jeton ne voit que les mails dont un destinataire (To, Cc, Bcc) est une de ses adresses ;
+ *  - un jeton ne voit que les mails dont un destinataire (To, Cc, Bcc) est une de ses adresses, ou
+ *    correspond à l'un de ses motifs (« monapp-*@… » : « * » remplace n'importe quelle suite) ;
+ *  - « address » : une adresse qu'il voit, ou l'un de ses motifs tel quel, sinon 403 ;
  *  - liste du plus récent au plus ancien (created_at puis ordre d'arrivée), limit 1 à 25 (5 par défaut) ;
  *  - since : created_at strictement après, à la milliseconde ;
  *  - wait : attend un mail complet, et ne liste alors que les mails complets.
@@ -28,7 +30,7 @@ interface StoredMessage {
 export class FakeApi {
   readonly token = 'mpt_test_0123456789';
   readonly requests: RecordedRequest[] = [];
-  /** Adresses associées au jeton. */
+  /** Adresses et motifs (avec « * ») associés au jeton. */
   addresses: string[];
   waitScale: number;
   /** Appelé après chaque requête, avant la réponse (pour simuler une arrivée pendant un parcours). */
@@ -119,9 +121,10 @@ export class FakeApi {
       return json(200, { id: found.raw.id, deleted: true });
     }
     if (request.method === 'GET' && url.pathname === '/v1/addresses') {
-      const addresses = this.addresses.map((address) => ({
+      const addresses = [...this.addresses].sort().map((address) => ({
         address,
-        messages: this.#messages.filter((stored) => recipients(stored.raw).includes(address)).length,
+        messages: this.#messages.filter((stored) => sentTo(stored.raw, [address])).length,
+        pattern: address.includes('*'),
       }));
 
       return json(200, { count: addresses.length, addresses });
@@ -131,11 +134,11 @@ export class FakeApi {
       if (address === '') {
         return json(400, { error: 'paramètre « address » obligatoire' });
       }
-      if (!this.addresses.includes(address)) {
+      if (!this.#allows(address)) {
         return json(403, { error: `l'adresse « ${address} » n'est pas associée à ce jeton` });
       }
       const before = this.#messages.length;
-      this.#messages = this.#messages.filter((stored) => !recipients(stored.raw).includes(address));
+      this.#messages = this.#messages.filter((stored) => !sentTo(stored.raw, [address]));
 
       return json(200, { address, deleted: before - this.#messages.length });
     }
@@ -156,7 +159,7 @@ export class FakeApi {
     let addresses = this.addresses;
     if (query.has('address')) {
       const address = (query.get('address') ?? '').trim().toLowerCase();
-      if (!this.addresses.includes(address)) {
+      if (!this.#allows(address)) {
         return json(403, { error: `l'adresse « ${address} » n'est pas associée à ce jeton` });
       }
       addresses = [address];
@@ -179,7 +182,7 @@ export class FakeApi {
     const completeOnly = wait > 0;
     const matches = (): StoredMessage[] =>
       this.#messages.filter((stored) =>
-        recipients(stored.raw).some((address) => addresses.includes(address))
+        sentTo(stored.raw, addresses)
         && (since === null || Date.parse(stored.raw.created_at) > since)
         && (!completeOnly || stored.raw.complete));
 
@@ -208,7 +211,12 @@ export class FakeApi {
   }
 
   #visible(): StoredMessage[] {
-    return this.#messages.filter((stored) => recipients(stored.raw).some((address) => this.addresses.includes(address)));
+    return this.#messages.filter((stored) => sentTo(stored.raw, this.addresses));
+  }
+
+  /** Valeur de « address » acceptée : l'un des motifs du jeton tel quel, ou une adresse qu'il voit. */
+  #allows(address: string): boolean {
+    return address.includes('*') ? this.addresses.includes(address) : this.addresses.some((entry) => covers(entry, address));
   }
 
   #notify(): void {
@@ -248,6 +256,21 @@ export class FakeApi {
 
 function recipients(raw: RawMessageSummary): string[] {
   return [...raw.to, ...raw.cc, ...raw.bcc].map((entry) => entry.address.toLowerCase());
+}
+
+/** L'un des destinataires du mail est l'une des adresses, ou correspond à l'un des motifs. */
+function sentTo(raw: RawMessageSummary, entries: string[]): boolean {
+  return recipients(raw).some((address) => entries.some((entry) => covers(entry, address)));
+}
+
+/** Adresse égale, ou motif dont « * » remplace n'importe quelle suite de caractères. */
+function covers(entry: string, address: string): boolean {
+  if (!entry.includes('*')) {
+    return entry === address;
+  }
+  const source = entry.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+
+  return new RegExp(`^${source}$`, 's').test(address);
 }
 
 /** Le résumé d'un mail : sans corps ni en-têtes, comme dans la liste de l'API. */

@@ -162,7 +162,7 @@ export class AmnesicMailClient {
     }
   }
 
-  /** `GET /v1/addresses` : les adresses du jeton, avec leur nombre de mails. */
+  /** `GET /v1/addresses` : les adresses et motifs du jeton, avec leur nombre de mails. */
   async listAddresses(options: RequestOptions = {}): Promise<AddressInfo[]> {
     const { data } = await this.#http.request<RawAddressList>({ method: 'GET', path: '/v1/addresses', signal: options.signal });
 
@@ -171,9 +171,10 @@ export class AmnesicMailClient {
 
   /**
    * `DELETE /v1/addresses?address=…` : supprime tous les mails reçus par cette adresse (elle reste
-   * associée au jeton). Pratique avant un test.
+   * associée au jeton). Pratique avant un test. Avec l'un des motifs du jeton (`monapp-*@…`) : les
+   * mails de toutes les adresses qu'il couvre.
    *
-   * @throws {PermissionDeniedError} adresse non associée au jeton
+   * @throws {PermissionDeniedError} adresse (ou motif) non associée au jeton
    */
   async deleteAddressMessages(address: string, options: RequestOptions = {}): Promise<DeleteAddressMessagesResult> {
     if (typeof address !== 'string' || address.trim() === '') {

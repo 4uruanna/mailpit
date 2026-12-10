@@ -52,7 +52,7 @@ Node.js **22** ou plus (`fetch` intégré).
 
 ## Le jeton
 
-Un administrateur crée le jeton dans le Dashboard de l'API (**Jetons**), et y associe les adresses de test du développeur (voir [Jetons développeurs](../api/README.md#jetons-développeurs)). Le jeton ne voit que les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une de ses adresses.
+Un administrateur crée le jeton dans le Dashboard de l'API (**Jetons**), et y associe les adresses de test du développeur, ou un **motif** comme `monapp-*@test.mondomaine.fr`, qui couvre toutes les adresses commençant par `monapp-` (voir [Jetons développeurs](../api/README.md#jetons-développeurs) et [Motifs](../api/README.md#motifs--monapp-mailamnesicdev)). Le jeton ne voit que les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une de ses adresses, ou correspond à l'un de ses motifs.
 
 Gardez-le hors du code, dans une variable d'environnement ou le gestionnaire de secrets de votre CI :
 
@@ -98,7 +98,7 @@ const message = await mail.waitForMessage({ address, since, timeout: 90_000 });
 
 | Option | Défaut | Rôle |
 |---|---|---|
-| `address` | toutes les adresses du jeton | une seule de ses adresses |
+| `address` | toutes les adresses et motifs du jeton | une seule de ses adresses, une adresse couverte par l'un de ses motifs, ou l'un de ses motifs tel quel |
 | `since` | aucun | seulement les mails reçus **strictement après** cette date (`Date` ou texte ISO 8601 avec fuseau). **Sans `since`, un mail déjà présent compte** : utilisez `checkpoint()`, ou une adresse neuve à chaque test |
 | `timeout` | `60000` | durée maximale de l'attente, en ms. Peut dépasser 60 s |
 | `filter` | aucun | `(résumé) => boolean` (ou une promesse) : ne retenir que les mails qui passent ce test |
@@ -161,7 +161,7 @@ Toutes les méthodes acceptent `{ signal }` en dernier argument.
 | `iterateMessages(options?)` | `GET /v1/messages`, page après page | `AsyncGenerator<MessageSummary>` |
 | `getMessage(id)` | `GET /v1/messages/{id}` | `Message` : le mail complet |
 | `deleteMessage(id)` | `DELETE /v1/messages/{id}` | `{ id, deleted: true }` |
-| `listAddresses()` | `GET /v1/addresses` | `AddressInfo[]` : `{ address, messageCount }` |
+| `listAddresses()` | `GET /v1/addresses` | `AddressInfo[]` : `{ address, messageCount, isPattern }` |
 | `deleteAddressMessages(address)` | `DELETE /v1/addresses?address=…` | `{ address, deletedCount }` |
 | `checkpoint(options?)` | `GET /v1/messages?limit=1` | `Date \| null` |
 | `waitForMessage(options?)` | `GET /v1/messages?wait=…`, puis `GET /v1/messages/{id}` | `Message` |
@@ -296,7 +296,7 @@ test('mot de passe oublié', async ({ page }) => {
 });
 ```
 
-Pour des tests en parallèle, donnez à chacun **sa propre adresse** (toutes associées au jeton) : leurs mails ne se mélangent pas.
+Pour des tests en parallèle, donnez à chacun **sa propre adresse** : leurs mails ne se mélangent pas. Avec un motif associé au jeton (`monapp-*@test.mondomaine.fr`), chaque test peut en créer une neuve sans passer par le Dashboard : ``const address = `monapp-${randomUUID()}@test.mondomaine.fr` `` (`randomUUID` de `node:crypto`).
 
 ## CommonJS et TypeScript
 

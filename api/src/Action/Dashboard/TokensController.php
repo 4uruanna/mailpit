@@ -7,7 +7,7 @@ namespace App\Action\Dashboard;
 use App\Dashboard\Session;
 use App\Dashboard\View;
 use App\Http\HttpsDetector;
-use App\Mailpit\Address;
+use App\Mailpit\AddressPattern;
 use App\Persistence\MessageRepository;
 use App\Persistence\TokenRepository;
 use Psr\Http\Message\ResponseInterface;
@@ -19,8 +19,8 @@ use Slim\Exception\HttpNotFoundException;
  * POST /v1/app/tokens                          crée un jeton (affiché une seule fois)
  * POST /v1/app/tokens/{id}/delete              supprime un jeton
  * GET  /v1/app/tokens/{id}                     détail : adresses associées
- * POST /v1/app/tokens/{id}/addresses           associe une adresse
- * POST /v1/app/tokens/{id}/addresses/delete    retire une adresse
+ * POST /v1/app/tokens/{id}/addresses           associe une adresse, ou un motif (« monapp-*@… »)
+ * POST /v1/app/tokens/{id}/addresses/delete    retire une adresse (ou un motif)
  */
 final readonly class TokensController
 {
@@ -66,11 +66,19 @@ final readonly class TokensController
     {
         $token = $this->token($request, $args);
         $newToken = $this->session->takeFlash('new_token');
-        $addresses = $this->tokens->addresses($token['id']);
+        $entries = $this->tokens->addresses($token['id']);
+        $patterns = array_values(array_filter($entries, AddressPattern::isPattern(...)));
+        $counts = $this->messages->countByAddressAndPattern(array_values(array_diff($entries, $patterns)), $patterns);
+
+        $addresses = [];
+        foreach ($counts as $address => $count) {
+            $address = (string) $address;
+            $addresses[] = ['address' => $address, 'messages' => $count, 'pattern' => AddressPattern::isPattern($address)];
+        }
 
         return $this->view->render('token', [
             'token'     => $token,
-            'addresses' => $this->messages->countByAddress($addresses),
+            'addresses' => $addresses,
             'plain'     => is_array($newToken) && ($newToken['id'] ?? null) === $token['id'] ? (string) $newToken['token'] : null,
             'origin'    => $this->origin($request),
         ], title: $token['name']);
@@ -82,24 +90,32 @@ final readonly class TokensController
         $token = $this->token($request, $args);
         $path = sprintf('/v1/app/tokens/%d', $token['id']);
 
-        $address = Address::parse(((array) $request->getParsedBody())['address'] ?? null);
+        $value = ((array) $request->getParsedBody())['address'] ?? null;
+        $address = AddressPattern::parse($value);
         if ($address === null) {
-            return $this->back($path, 'error', 'Adresse e-mail invalide.');
+            return is_string($value) && AddressPattern::isPattern($value)
+                ? $this->back($path, 'error', sprintf('Motif invalide (%s).', AddressPattern::RULE))
+                : $this->back($path, 'error', 'Adresse e-mail invalide.');
         }
 
-        return $this->tokens->addAddress($token['id'], $address)
-            ? $this->back($path, 'success', sprintf('Adresse %s associée.', $address))
-            : $this->back($path, 'error', sprintf('L\'adresse %s est déjà associée à ce jeton.', $address));
+        $pattern = AddressPattern::isPattern($address);
+        if (!$this->tokens->addAddress($token['id'], $address)) {
+            return $this->back($path, 'error', sprintf($pattern ? 'Le motif %s est déjà associé à ce jeton.' : 'L\'adresse %s est déjà associée à ce jeton.', $address));
+        }
+
+        return $this->back($path, 'success', sprintf($pattern ? 'Motif %s associé.' : 'Adresse %s associée.', $address));
     }
 
     /** @param array{id: string} $args */
     public function removeAddress(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         $token = $this->token($request, $args);
-        $address = Address::normalize((string) (((array) $request->getParsedBody())['address'] ?? ''));
+        $address = AddressPattern::normalize((string) (((array) $request->getParsedBody())['address'] ?? ''));
         $this->tokens->removeAddress($token['id'], $address);
 
-        return $this->back(sprintf('/v1/app/tokens/%d', $token['id']), 'success', sprintf('Adresse %s retirée.', $address));
+        $message = AddressPattern::isPattern($address) ? 'Motif %s retiré.' : 'Adresse %s retirée.';
+
+        return $this->back(sprintf('/v1/app/tokens/%d', $token['id']), 'success', sprintf($message, $address));
     }
 
     /**

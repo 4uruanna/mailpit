@@ -15,7 +15,8 @@ use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * DELETE /v1/messages/{id} : supprime un mail (en base et ses pièces jointes sur le disque),
- * s'il a été reçu par l'une des adresses du jeton. Le mail reste dans Mailpit.
+ * s'il a été reçu par l'une des adresses du jeton (ou par une adresse couverte par l'un de ses
+ * motifs). Le mail reste dans Mailpit.
  *
  * Réponses :
  *   200 {"id": "…", "deleted": true}
@@ -37,7 +38,7 @@ final readonly class DeleteMessageAction
         $scope = $request->getAttribute(ApiScope::ATTRIBUTE);
         $id = $args['id'];
 
-        if (!preg_match(Message::ID_PATTERN, $id) || !$this->repository->delete($id, $scope->addresses)) {
+        if (!preg_match(Message::ID_PATTERN, $id) || !$this->repository->delete($id, $scope->addresses, $scope->patterns)) {
             return Json::response($this->responseFactory, 404, ['error' => 'mail inconnu']);
         }
 

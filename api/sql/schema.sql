@@ -144,7 +144,8 @@ CREATE TABLE IF NOT EXISTS mailpit_tokens (
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;
 
--- Adresses e-mail associées à chaque jeton.
+-- Adresses e-mail associées à chaque jeton, et motifs : une valeur avec « * » (« monapp-*@test.fr »)
+-- couvre toutes les adresses correspondantes (voir App\Mailpit\AddressPattern).
 CREATE TABLE IF NOT EXISTS mailpit_token_addresses (
     token_id   INT UNSIGNED NOT NULL COMMENT 'mailpit_tokens.id',
     address    VARCHAR(320) NOT NULL COMMENT 'Adresse e-mail, en minuscules',

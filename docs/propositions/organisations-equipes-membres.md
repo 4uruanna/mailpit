@@ -1,6 +1,6 @@
 # Propositions — recevoir les mails par organisation, équipe et membre
 
-> **État : propositions à trancher.** Rien n'est implémenté. Ce document compare trois façons de faire, en recommande une, et liste les questions à décider avant de coder.
+> **État : tranché et implémenté.** La proposition 3 (« Sous-domaine ») a été retenue, avec des ajustements : voir [Décisions prises](#7-décisions-prises), à la fin. Le fonctionnement réel est décrit dans le [README de l'API](../../api/README.md#organisations-équipes-et-listes), qui fait foi. Les sections 1 à 6 sont gardées telles qu'elles ont été proposées : elles ne décrivent **pas** toutes ce qui a été construit.
 
 ## 1. Aujourd'hui
 
@@ -193,3 +193,24 @@ Découpage proposé, chaque lot livrable seul :
 5. **Un rôle « référent d'équipe »** qui gère les membres et les jetons de son équipe, ou le responsable de l'organisation suffit-il pour commencer (par défaut : il suffit) ?
 6. **Qui crée les organisations ?** Un administrateur de l'instance (par défaut), ou libre-service à l'inscription ?
 7. **Suppression** : par périmètre comme proposé en section 2, ou garder « supprimé pour tout le monde » ?
+
+## 7. Décisions prises
+
+| Question | Décision | Ce qui a été construit |
+|---|---|---|
+| 1. Quelle proposition ? | La 3, **sous-domaines**, et d'autres domaines possibles (`fly.gutilabcloud.com`) | Une organisation possède un ou plusieurs **domaines** entiers (20 au plus), sous-domaine du domaine de test ou tout autre domaine. Un domaine n'appartient qu'à une organisation |
+| 2. Plusieurs organisations par compte ? | Oui | Rôle propre à chaque organisation. Pas de sélecteur : la page **Organisations** les liste toutes, et **Messages** réunit leurs mails |
+| 3. Adresses hors équipe | Sans objet | Pas d'« adresse commune » : hors du préfixe d'une équipe, seuls les administrateurs de l'organisation voient les mails du domaine |
+| 4. Adresses personnelles | Sans objet sur un domaine d'organisation | Les réservations personnelles n'existent plus sur ces domaines (elles restent ailleurs). Elles sont remplacées par l'**abonnement à une liste** |
+| 5. Un rôle par équipe ? | Oui : **manager d'équipe** | Quatre rôles : super administrateur, administrateur d'organisation, manager d'équipe, membre d'équipe |
+| 6. Qui crée les organisations ? | Le **super administrateur** | L'ancien rôle « administrateur » de l'instance, renommé à l'affichage |
+| 7. Suppression | Non tranchée | Inchangée : un mail supprimé l'est pour tout le monde |
+
+Ce qui diffère des sections 2 et 3 :
+
+- **Équipe = préfixe réservé** (`qa-` → `qa-*@domaine`, sur chaque domaine de l'organisation), fixé à la création, sans chevauchement entre équipes ;
+- **Listes de mails** : un manager regroupe des adresses et des motifs de l'espace de son équipe dans une liste nommée ; les membres s'y **abonnent** eux-mêmes pour voir ses mails. C'est ce qui remplace les « adresses d'équipe » et les réservations de la proposition ;
+- **Jetons de liste** au lieu des jetons délégués : tout membre de l'équipe crée un jeton pour une liste ; il suit le contenu de la liste ;
+- **Tables** : `mailpit_organizations`, `mailpit_organization_domains`, `mailpit_organization_members`, `mailpit_teams`, `mailpit_team_members`, `mailpit_lists`, `mailpit_list_addresses`, `mailpit_list_subscribers`, et deux colonnes sur `mailpit_tokens` (`list_id`, `created_by`).
+
+Restent à faire, si le besoin se confirme (lot 5 de la section 5) : invitations par lien, suppression par périmètre, rétention et quotas par organisation, journal des actions consultable dans le Dashboard.

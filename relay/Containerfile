@@ -3,7 +3,7 @@
 FROM docker.io/library/php:8.5-cli-alpine
 
 # pcntl : signaux (webhook reçu = SIGUSR1, arrêt propre = SIGTERM envoyé par podman stop).
-# memory_limit (128 Mo, valeur par défaut) : une pièce jointe (5 Mo max) est gardée en mémoire le temps de l'envoi.
+# memory_limit (128 Mo, valeur par défaut) : une pièce jointe (8 Mo max) est gardée en mémoire le temps de l'envoi.
 RUN docker-php-ext-install pcntl >/dev/null \
  && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 

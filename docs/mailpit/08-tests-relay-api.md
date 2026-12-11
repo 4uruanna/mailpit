@@ -188,13 +188,13 @@ Le Dashboard (`https://api.mondomaine.fr/v1/app/signin`) a **ses propres comptes
 
 ✅ Attendu : « 1 ligne insérée » dans phpMyAdmin, puis la page **Messages** du Dashboard.
 
-> 💡 Ce premier compte suffit. Les autres personnes s'inscrivent elles-mêmes sur `https://api.mondomaine.fr/v1/app/signup` : vous validez leur compte dans la page **Utilisateurs** du Dashboard, puis elles réservent les adresses de leurs tests (page **Adresses**) et ne voient que les mails de ces adresses. Voir [Administrateurs et membres](../../api/README.md#administrateurs-et-membres).
+> 💡 Ce premier compte suffit. Les autres personnes s'inscrivent elles-mêmes sur `https://api.mondomaine.fr/v1/app/signup` : vous validez leur compte dans la page **Utilisateurs** du Dashboard, puis vous les ajoutez à une organisation (page **Organisations**) : elles ne voient que les mails des listes de leurs équipes. Voir [Organisations, équipes et listes](../../api/README.md#organisations-équipes-et-listes).
 
 | Résultat | Signification |
 |---|---|
 | « … Aucun administrateur n'existe encore … » | La requête n'a pas été exécutée, ou l'a été dans une autre base que celle de `config.php` (`db.name`) |
 | « Identifiant ou mot de passe incorrect » seul | Le compte existe. La cause est dans `var/log/api.log` (FTP), à la fin de la ligne `[signin] échec pour « … »` : `identifiant inconnu`, `mot de passe incorrect`, ou mot de passe enregistré qui n'est pas un haché (saisi en clair, coupé au copier-coller…). Relancez `php bin/create-admin.php` avec le même identifiant : sa requête remplace le mot de passe |
-| « Trop de tentatives… » | 3 échecs en 30 minutes pour cet identifiant depuis votre adresse. Pour réessayer tout de suite : `DELETE FROM mailpit_login_attempts WHERE username = 'identifiant';` dans phpMyAdmin |
+| « Trop de tentatives… » | 5 échecs en 24 heures pour cet identifiant depuis votre adresse : il est bloqué 72 heures depuis cette adresse. Pour réessayer tout de suite : `DELETE FROM mailpit_login_blocks WHERE username = 'identifiant';` dans phpMyAdmin. Au bout de 30 échecs en 24 heures, c'est l'adresse qui est bannie, sans limite de durée : `DELETE FROM mailpit_login_blocks WHERE ip_key = 'votre adresse IP';` ([README de l'API](../../api/README.md#connexion--blocage-et-bannissement)) |
 
 ---
 
@@ -542,7 +542,7 @@ Le mail est quand même livré et tagué `relayed`. Seul le contenu de la pièce
 
 ### Étape 4.3 bis — 🖥️ Serveur : un mail trop volumineux, tronqué par le relais
 
-Au-delà de `max_body_size` (16 Mo par défaut), l'API répond `413` et le relais renvoie le mail raccourci. Pour le tester sans fabriquer un mail de 16 Mo, baissez la limite le temps de l'essai.
+Au-delà de `max_body_size` (8 Mo par défaut), l'API répond `413` et le relais renvoie le mail raccourci. Pour le tester sans fabriquer un mail de 8 Mo, baissez la limite le temps de l'essai.
 
 1. ☁️ **OVH** : dans `config.php`, section `webhook`, mettez `'max_body_size' => 200000,` (200 Ko), puis envoyez le fichier en FTP.
 2. 🖥️ Un mail d'environ 450 Ko de texte :
@@ -563,7 +563,7 @@ curl -4 -s -H "Authorization: Bearer $JETON" "$API/v1/messages?limit=1" | grep -
 
 ❌ `refusé par l'API (API (message) refus définitif : HTTP 413 …)` sans ligne `version tronquée` : le relais est une version précédente (reconstruisez l'image, [Partie 7](07-relay.md)). `"truncated"` absent de la réponse : l'API est une version précédente (renvoyez `src/` et `templates/` en FTP, et importez la migration `sql/migrations/2026-11-message-truncated.sql`).
 
-3. ☁️ **OVH** : remettez `max_body_size` à sa valeur d'origine (ou retirez la ligne : 16 Mo par défaut) et renvoyez `config.php`.
+3. ☁️ **OVH** : remettez `max_body_size` à sa valeur d'origine (ou retirez la ligne : 8 Mo par défaut) et renvoyez `config.php`.
 
 ### Étape 4.4 — 🖥️ Serveur : une rafale de 10 mails
 

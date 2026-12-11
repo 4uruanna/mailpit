@@ -1,10 +1,10 @@
 <?php
 /**
  * Détail d'un compte (administrateurs) : informations, validation, rôle, réinitialisation du mot de
- * passe, suppression, adresses réservées.
+ * passe, suppression, organisations.
  *
  * @var array{id: int, username: string, role: string, status: string, must_change_password: bool, created_at: DateTimeImmutable, approved_at: ?DateTimeImmutable, signup_ip: ?string} $account
- * @var array<string, int> $addresses adresses réservées => nombre de mails
+ * @var list<array{id: int, name: string, role: string, domains: list<string>}> $organizations organisations du compte, avec son rôle
  * @var int $me ID de l'administrateur connecté
  * @var string|null $provisional mot de passe provisoire, seulement juste après la réinitialisation
  * @var string $csrf
@@ -91,7 +91,7 @@ $roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
         <div class="card-head">
             <div>
                 <h2>Rôle</h2>
-                <p>Un super administrateur voit tous les mails, gère les jetons d'instance, les comptes et les organisations. Un membre ne voit que les mails de ses adresses réservées, et ceux que lui donnent ses organisations et ses équipes.</p>
+                <p>Un super administrateur voit tous les mails, gère les jetons d'instance, les comptes et les organisations. Un membre ne voit que les mails que lui donnent ses organisations et ses équipes.</p>
             </div>
         </div>
         <form method="post" action="<?= $e($url($base . '/role')) ?>" class="row">
@@ -126,29 +126,23 @@ $roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
 <?php endif; ?>
 
 <div class="section">
-<div class="section-head"><h2>Adresses réservées</h2></div>
-<?php if ($addresses === []): ?>
+<div class="section-head"><h2>Organisations</h2></div>
+<?php if ($organizations === []): ?>
     <div class="card empty">
-        <span class="empty-icon"><?= $icon('at') ?></span>
-        <strong>Aucune adresse réservée.</strong>
+        <span class="empty-icon"><?= $icon('building') ?></span>
+        <strong>Aucune organisation.</strong>
+        <?php if ($account['role'] === 'member'): ?><p>Ce compte ne voit aucun mail tant qu'il n'est pas ajouté à une organisation, puis à une équipe.</p><?php endif; ?>
     </div>
 <?php else: ?>
 <div class="table-wrap">
     <table>
-        <thead><tr><th>Adresse</th><th>Mails reçus</th><th class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <thead><tr><th>Organisation</th><th>Rôle</th><th>Domaines</th></tr></thead>
         <tbody>
-        <?php foreach ($addresses as $address => $count): ?>
+        <?php foreach ($organizations as $organization): ?>
             <tr>
-                <td><a href="<?= $e($url('/v1/app/messages?' . http_build_query(['address' => [(string) $address]], '', '&', PHP_QUERY_RFC3986))) ?>"><code><?= $e($address) ?></code></a></td>
-                <td><?= $e($count) ?></td>
-                <td class="actions">
-                    <form class="inline" method="post" action="<?= $e($url($base . '/addresses/delete')) ?>"
-                          data-confirm="<?= $e(sprintf('Libérer l\'adresse %s ? Ses mails restent.%s', $address, $account['role'] === 'member' ? sprintf(' « %s » ne les verra plus.', $account['username']) : '')) ?>">
-                        <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
-                        <input type="hidden" name="address" value="<?= $e($address) ?>">
-                        <button type="submit" class="secondary small">Libérer</button>
-                    </form>
-                </td>
+                <td><a class="subject" href="<?= $e($url('/v1/app/organizations/' . $organization['id'])) ?>"><?= $e($organization['name']) ?></a></td>
+                <td><span class="tag<?= $organization['role'] === 'admin' ? ' accent' : '' ?>"><?= $organization['role'] === 'admin' ? 'Administrateur' : 'Membre' ?></span></td>
+                <td><?php foreach ($organization['domains'] as $i => $domain): ?><?= $i > 0 ? ' ' : '' ?><code><?= $e($domain) ?></code><?php endforeach; ?></td>
             </tr>
         <?php endforeach; ?>
         </tbody>

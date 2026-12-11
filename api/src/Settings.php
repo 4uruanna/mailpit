@@ -109,8 +109,8 @@ final readonly class Settings
             ],
             allowedIps: self::stringList($webhook['allowed_ips'] ?? [], 'webhook.allowed_ips'),
             token: trim($token),
-            maxBodySize: self::size($webhook, 'max_body_size', 16 * 1024 * 1024),
-            maxPartSize: self::size($webhook, 'max_attachment_size', 5 * 1024 * 1024),
+            maxBodySize: self::size($webhook, 'max_body_size', 8 * 1024 * 1024),
+            maxPartSize: self::size($webhook, 'max_attachment_size', 8 * 1024 * 1024),
             maxMessages: self::maxMessages($webhook),
             storageDir: rtrim((string) $storageDir, '/'),
             trustedProxies: self::stringList($proxy['trusted_proxies'] ?? [], 'proxy.trusted_proxies'),
@@ -138,7 +138,7 @@ final readonly class Settings
 
     private static function maxMessages(array $section): int
     {
-        $value = $section['max_messages'] ?? 1000;
+        $value = $section['max_messages'] ?? 4096;
         if (!is_int($value) || $value < 0) {
             throw new InvalidArgumentException('« webhook.max_messages » doit être un entier positif (0 = sans limite)');
         }

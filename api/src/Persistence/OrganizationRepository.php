@@ -161,13 +161,13 @@ final readonly class OrganizationRepository
     }
 
     /**
-     * Donne un domaine (normalisé) à l'organisation. Les adresses de ce domaine réservées par des
-     * comptes (page « Adresses ») sont libérées : ses mails passent désormais par l'organisation.
+     * Donne un domaine (normalisé) à l'organisation : ses administrateurs voient dès lors tous les
+     * mails de ce domaine, y compris ceux déjà reçus.
      *
-     * @return array{released: int}|'mine'|'taken'|'limit' « mine » : déjà à cette organisation ;
-     *         « taken » : à une autre ; « limit » : MAX_DOMAINS domaines déjà
+     * @return 'added'|'mine'|'taken'|'limit' « mine » : déjà à cette organisation ; « taken » : à une
+     *         autre ; « limit » : MAX_DOMAINS domaines déjà
      */
-    public function addDomain(int $organizationId, string $domain): array|string
+    public function addDomain(int $organizationId, string $domain): string
     {
         $owner = $this->domainOwner($domain);
         if ($owner !== null) {
@@ -176,25 +176,12 @@ final readonly class OrganizationRepository
         if (count($this->domains($organizationId)) >= self::MAX_DOMAINS) {
             return 'limit';
         }
-
-        $pdo = $this->database->pdo();
-        $pdo->beginTransaction();
-        try {
-            if (!$this->insertDomain($pdo, $organizationId, $domain)) {
-                $pdo->rollBack();
-
-                return $this->domainOwner($domain) === $organizationId ? 'mine' : 'taken';
-            }
-            $released = $this->releaseReservations($pdo, $domain);
-            $pdo->commit();
-        } catch (\Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $e;
+        if (!$this->insertDomain($this->database->pdo(), $organizationId, $domain)) {
+            // Attribué entre-temps (clé primaire domain).
+            return $this->domainOwner($domain) === $organizationId ? 'mine' : 'taken';
         }
 
-        return ['released' => $released];
+        return 'added';
     }
 
     /**
@@ -341,15 +328,6 @@ final readonly class OrganizationRepository
         }
 
         return true;
-    }
-
-    /** Libère les adresses de ce domaine réservées par des comptes ; renvoie leur nombre. */
-    private function releaseReservations(PDO $pdo, string $domain): int
-    {
-        $statement = $pdo->prepare("DELETE FROM mailpit_user_addresses WHERE SUBSTRING_INDEX(address, '@', -1) = ?");
-        $statement->execute([$domain]);
-
-        return $statement->rowCount();
     }
 
     /**

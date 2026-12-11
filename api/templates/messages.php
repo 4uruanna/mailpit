@@ -38,13 +38,13 @@ $detailQuery = $filter->query();
         <?php if ($scope->isAll()): ?>
             Tous les mails reçus par Mailpit et transmis par le relais.
         <?php elseif ($scope->isEmpty()): ?>
-            Vous n'avez réservé aucune adresse : <a href="<?= $e($url('/v1/app/addresses')) ?>">réservez une adresse</a> pour voir ses mails ici,
-            ou abonnez-vous à une liste de l'une de <a href="<?= $e($url('/v1/app/organizations')) ?>">vos équipes</a>.
+            Aucun mail à afficher pour l'instant : abonnez-vous à une liste de l'une de <a href="<?= $e($url('/v1/app/organizations')) ?>">vos équipes</a>
+            pour voir ses mails ici. Si vous n'avez encore aucune équipe, demandez à un administrateur de votre organisation de vous y ajouter.
         <?php elseif ($scope->patterns === []): ?>
-            Les mails reçus par vos adresses (<a href="<?= $e($url('/v1/app/addresses')) ?>">Mes adresses</a>) et par les listes auxquelles vous êtes abonné
+            Les mails reçus par les adresses des listes auxquelles vous êtes abonné
             (<a href="<?= $e($url('/v1/app/organizations')) ?>">Organisations</a>).
         <?php else: ?>
-            Les mails reçus par vos adresses, vos listes, et tous ceux de vos espaces :
+            Les mails reçus par les adresses de vos listes, et tous ceux que couvrent ces motifs :
             <?php foreach ($scope->patterns as $i => $pattern): ?><?= $i > 0 ? ', ' : '' ?><code><?= $e($pattern) ?></code><?php endforeach; ?>.
         <?php endif; ?>
         </p>

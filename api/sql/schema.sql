@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS mailpit_message_recipients (
 --  - super administrateurs (role = 'admin') : tous les mails, jetons d'instance, comptes,
 --    organisations, page Statut. Créés avec « php bin/create-admin.php » (voir le README), ou promus
 --    par un autre super administrateur.
---  - membres (role = 'member') : les mails des adresses qu'ils ont réservées, et ceux que leur donnent
+--  - membres (role = 'member') : les mails que leur donnent
 --    leurs organisations et leurs équipes (voir mailpit_organization_members). Ils s'inscrivent eux-mêmes
 --    (/v1/app/signup) et ne peuvent se connecter qu'une fois leur compte validé par un super administrateur.
 CREATE TABLE IF NOT EXISTS mailpit_users (
@@ -98,19 +98,6 @@ CREATE TABLE IF NOT EXISTS mailpit_users (
     UNIQUE KEY uq_username (username),
     KEY idx_status (status),
     KEY idx_signup_ip_created_at (signup_ip, created_at)
-) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4
-  COLLATE = utf8mb4_0900_ai_ci;
-
--- Adresses e-mail réservées par les comptes du Dashboard : un membre voit les mails reçus par ses
--- adresses. Une adresse n'est réservée que par un seul compte (clé primaire).
-CREATE TABLE IF NOT EXISTS mailpit_user_addresses (
-    address    VARCHAR(320) NOT NULL COMMENT 'Adresse e-mail, en minuscules',
-    user_id    INT UNSIGNED NOT NULL COMMENT 'mailpit_users.id',
-    created_at DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (address),
-    KEY idx_user_address (user_id, address),
-    CONSTRAINT fk_user_addresses_user FOREIGN KEY (user_id) REFERENCES mailpit_users (id) ON DELETE CASCADE
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;
@@ -229,18 +216,37 @@ CREATE TABLE IF NOT EXISTS mailpit_list_subscribers (
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;
 
--- Échecs de connexion au Dashboard, sur 30 minutes : au plus 3 par identifiant depuis une même
--- adresse, et 10 par adresse tous identifiants confondus (IPv6 : par préfixe /64).
+-- Échecs de connexion au Dashboard, comptés sur 24 heures (IPv6 : par préfixe /64) : 5 pour un
+-- identifiant depuis une même adresse le bloquent 72 heures depuis cette adresse, 30 pour une adresse,
+-- tous identifiants confondus, la bannissent (voir mailpit_login_blocks).
 CREATE TABLE IF NOT EXISTS mailpit_login_attempts (
     id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     username     VARCHAR(255)    NOT NULL COMMENT 'Identifiant saisi, en minuscules (même s''il n''existe pas)',
     ip           VARCHAR(45)     NOT NULL,
     ip_key       VARCHAR(45)     NOT NULL COMMENT 'Adresse comptée : IPv4 exacte, ou préfixe /64 d''une IPv6',
     attempted_at DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    cleared      TINYINT(1)      NOT NULL DEFAULT 0 COMMENT '1 = suivi d''une connexion réussie : ne compte plus pour l''identifiant, toujours pour l''adresse',
     PRIMARY KEY (id),
     KEY idx_ip_key_date (ip_key, attempted_at),
     KEY idx_username_ip_key_date (username, ip_key, attempted_at),
     KEY idx_attempted_at (attempted_at)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_0900_ai_ci;
+
+-- Blocages de connexion au Dashboard, posés par les échecs de mailpit_login_attempts :
+--  - un identifiant depuis une adresse (username renseigné), jusqu'à blocked_until : 72 heures ;
+--  - une adresse bannie (username vide, blocked_until NULL) : tous les identifiants, sans limite de
+--    durée. Pour la débannir : DELETE FROM mailpit_login_blocks WHERE ip_key = '…';
+CREATE TABLE IF NOT EXISTS mailpit_login_blocks (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    ip_key        VARCHAR(45)     NOT NULL COMMENT 'Adresse bloquée : IPv4 exacte, ou préfixe /64 d''une IPv6',
+    username      VARCHAR(255)    NOT NULL DEFAULT '' COMMENT 'Identifiant bloqué depuis cette adresse. Vide = adresse bannie, tous identifiants',
+    blocked_at    DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    blocked_until DATETIME(6)     NULL COMMENT 'Fin du blocage. NULL = sans limite de durée (adresse bannie)',
+    PRIMARY KEY (id),
+    UNIQUE KEY uniq_ip_key_username (ip_key, username),
+    KEY idx_blocked_until (blocked_until)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;

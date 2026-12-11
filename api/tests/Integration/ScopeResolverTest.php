@@ -12,7 +12,7 @@ use App\Tests\Support\DatabaseTestCase;
 
 /**
  * Ce que chaque rôle voit : super administrateur, administrateur d'organisation, manager d'équipe,
- * membre abonné à des listes, adresses réservées.
+ * membre abonné à des listes.
  */
 final class ScopeResolverTest extends DatabaseTestCase
 {
@@ -133,17 +133,21 @@ final class ScopeResolverTest extends DatabaseTestCase
         self::assertTrue($this->scopes->forUser($alice)->isEmpty());
     }
 
-    public function testReservedAddressesAddUp(): void
+    public function testRolesInSeveralOrganizationsAddUp(): void
     {
+        // Membre abonnée chez Acme, administratrice de Globex : les deux périmètres s'ajoutent.
         $alice = $this->user('alice');
-        $this->users->reserve($alice['id'], 'alice@mail.test.fr');
         $this->organizations->addMember($this->acme, $alice['id'], 'member');
         $this->teams->addMember($this->qa, $alice['id'], 'member');
         $this->teams->subscribe($this->list, $alice['id']);
+        $globex = (int) $this->organizations->create('Globex', 'globex.mail.test.fr');
+        $this->organizations->addMember($globex, $alice['id'], 'admin');
 
         $scope = $this->scopes->forUser($alice);
 
-        self::assertEqualsCanonicalizing(['alice@mail.test.fr', 'qa-inscription@acme.mail.test.fr'], $scope->addresses);
-        self::assertSame(['qa-inscription-*@fly.autredomaine.com'], $scope->patterns);
+        self::assertSame(['qa-inscription@acme.mail.test.fr'], $scope->addresses);
+        self::assertEqualsCanonicalizing(['qa-inscription-*@fly.autredomaine.com', '*@globex.mail.test.fr'], $scope->patterns);
+        self::assertTrue($scope->allows('qui-que-ce-soit@globex.mail.test.fr'));
+        self::assertFalse($scope->allows('qa-facture@acme.mail.test.fr'));
     }
 }

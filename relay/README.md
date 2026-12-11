@@ -87,7 +87,7 @@ Variables d'environnement (voir `relay.env.example`) :
 
 Un mail trop volumineux pour l'API est renvoyé raccourci, avec en plus `"Truncated": true` (voir [Mails trop volumineux](#mails-trop-volumineux)).
 
-**2. Les pièces** que l'API réclame dans sa réponse (`"missing"`), une par requête `POST /v1/messages/{id}/part/{partId}`, en binaire, avec l'en-tête `X-Content-SHA256`. L'API ne réclame pas les pièces au-delà de sa limite (5 Mo par défaut) : elle les liste dans `"too_large"`, et le relais l'écrit dans ses logs.
+**2. Les pièces** que l'API réclame dans sa réponse (`"missing"`), une par requête `POST /v1/messages/{id}/part/{partId}`, en binaire, avec l'en-tête `X-Content-SHA256`. L'API ne réclame pas les pièces au-delà de sa limite (8 Mo par défaut) : elle les liste dans `"too_large"`, et le relais l'écrit dans ses logs.
 
 **Réponses de l'API :**
 
@@ -101,7 +101,7 @@ Un mail trop volumineux pour l'API est renvoyé raccourci, avec en plus `"Trunca
 
 ### Mails trop volumineux
 
-L'API limite la taille du JSON d'un mail (`webhook.max_body_size`, 16 Mo par défaut ; les pièces jointes n'en font pas partie). Au-delà, elle répond `413` avec sa limite : `{"error":"…", "max_body_size":16777216}`. Plutôt que de refuser le mail, le relais renvoie aussitôt une version raccourcie :
+L'API limite la taille du JSON d'un mail (`webhook.max_body_size`, 8 Mo par défaut ; les pièces jointes n'en font pas partie). Au-delà, elle répond `413` avec sa limite : `{"error":"…", "max_body_size":8388608}`. Plutôt que de refuser le mail, le relais renvoie aussitôt une version raccourcie :
 
 1. **Taille visée** : la limite annoncée (`max_body_size`) moins 1 Ko de marge. Si la réponse n'en donne pas (`413` d'un proxy, API d'une version précédente), la moitié de ce qui vient d'être envoyé, moins 1 Ko.
 2. **Ce qui est raccourci**, dans l'ordre et seulement tant que le JSON dépasse : le **HTML**, puis le **texte**, puis les **valeurs d'en-têtes les plus longues** (terminées par `…`). Jamais au milieu d'un caractère UTF-8, ni d'une balise HTML. Le reste (adresses, sujet, description des pièces) est envoyé tel quel.
@@ -151,8 +151,8 @@ Si le processus du ping s'arrête (plantage), `bin/relay.php` s'arrête en erreu
 
 ## Limites
 
-- Un mail **supprimé de Mailpit** avant d'avoir été relayé (à la main, ou par `MP_MAX_MESSAGES` / `MP_MAX_AGE`) ne peut plus l'être : c'est la seule copie. Avec `MP_MAX_MESSAGES=1000` et `MP_MAX_AGE=7d`, cela n'arrive que si plus de 1000 mails arrivent pendant une panne de l'API, ou si elle dure plus de 7 jours (l'API supprimerait de toute façon ces mails au bout de 7 jours : `webhook.max_age_days`). Au retour de l'API, le relais commence par les plus anciens, les prochains à être supprimés.
-- Un passage lit au plus 20 lots de `RELAY_BATCH_SIZE` mails (1000 avec la valeur par défaut). Au-delà, si tous les mails lus attendent leur nouvel essai, les plus récents attendent le passage où les plus anciens sont réessayés.
+- Un mail **supprimé de Mailpit** avant d'avoir été relayé (à la main, ou par `MP_MAX_MESSAGES` / `MP_MAX_AGE`) ne peut plus l'être : c'est la seule copie. Avec `MP_MAX_MESSAGES=4096` et `MP_MAX_AGE=7d`, cela n'arrive que si plus de 4096 mails arrivent pendant une panne de l'API, ou si elle dure plus de 7 jours (l'API supprimerait de toute façon ces mails au bout de 7 jours : `webhook.max_age_days`). Au retour de l'API, le relais commence par les plus anciens, les prochains à être supprimés.
+- Un passage lit au plus 20 lots de `RELAY_BATCH_SIZE` mails (1000 avec la valeur par défaut, moins que les 4096 mails que Mailpit peut garder). Au-delà, si tous les mails lus attendent leur nouvel essai, les plus récents attendent le passage où les plus anciens sont réessayés.
 - Retirer le tag `relayed` d'un mail dans l'interface de Mailpit le fait renvoyer. C'est sans risque, car l'API le reconnaît comme un doublon.
 - Un mail trop volumineux pour l'API n'y est enregistré qu'en **version tronquée** (texte, HTML, voire en-têtes raccourcis) : le reste n'est que dans Mailpit, jusqu'à ce qu'il l'y supprime. Voir [Mails trop volumineux](#mails-trop-volumineux).
 - Le relais garde en mémoire seulement le délai avant le prochain essai de chaque mail en échec. Après un redémarrage, tous les mails en attente sont réessayés tout de suite.

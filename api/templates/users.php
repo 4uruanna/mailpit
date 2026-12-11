@@ -14,15 +14,16 @@
 
 $pending = array_values(array_filter($users, static fn (array $u): bool => $u['status'] === 'pending'));
 $accounts = array_values(array_filter($users, static fn (array $u): bool => $u['status'] !== 'pending'));
-$roles = ['admin' => 'Administrateur', 'member' => 'Membre'];
+$roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
 ?>
 <div class="page-head">
     <div>
         <h1>Utilisateurs</h1>
         <p class="page-desc">
             Les <strong>membres</strong> s'inscrivent eux-mêmes (<a href="<?= $e($url('/v1/app/signup')) ?>"><code><?= $e($url('/v1/app/signup')) ?></code></a>)
-            et ne peuvent se connecter qu'une fois leur inscription validée ici. Ils réservent leurs adresses de test et ne voient que leurs mails.
-            Les <strong>administrateurs</strong> voient tous les mails, gèrent les jetons et les comptes.
+            et ne peuvent se connecter qu'une fois leur inscription validée ici. Ils réservent leurs adresses de test, rejoignent des
+            <a href="<?= $e($url('/v1/app/organizations')) ?>">organisations</a> et leurs équipes, et ne voient que les mails qui en viennent.
+            Les <strong>super administrateurs</strong> voient tous les mails, gèrent les jetons d'instance, les comptes et les organisations.
         </p>
     </div>
 </div>

@@ -7,9 +7,11 @@ namespace App\Action\Dashboard;
 use App\Dashboard\Session;
 use App\Dashboard\View;
 use App\Mailpit\Address;
+use App\Mailpit\Domain;
 use App\Middleware\RequireUserMiddleware;
 use App\Persistence\FileStore;
 use App\Persistence\MessageRepository;
+use App\Persistence\OrganizationRepository;
 use App\Persistence\UserRepository;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -24,11 +26,15 @@ use Psr\Http\Message\ServerRequestInterface;
  *
  * Une adresse n'est réservée que par un seul compte. Un membre voit, dans Messages, les mails reçus
  * par ses adresses (To, Cc ou Bcc), y compris ceux arrivés avant la réservation.
+ *
+ * Les adresses du domaine d'une organisation ne se réservent pas : elles appartiennent à ses équipes
+ * (préfixes) et se suivent par leurs listes (voir ListsController).
  */
 final readonly class AddressesController
 {
     public function __construct(
         private UserRepository $users,
+        private OrganizationRepository $organizations,
         private MessageRepository $messages,
         private FileStore $files,
         private Session $session,
@@ -51,6 +57,13 @@ final readonly class AddressesController
         $address = Address::parse(((array) $request->getParsedBody())['address'] ?? null);
         if ($address === null) {
             return $this->back('error', 'Adresse e-mail invalide.');
+        }
+        // Les adresses du domaine d'une organisation ne se réservent pas : elles passent par les listes de ses équipes.
+        if ($this->organizations->domainOwner(Domain::of($address)) !== null) {
+            return $this->back('error', sprintf(
+                'Le domaine %s appartient à une organisation : ses adresses ne se réservent pas, abonnez-vous à une liste de votre équipe.',
+                Domain::of($address),
+            ));
         }
 
         return match ($this->users->reserve($this->userId($request), $address)) {

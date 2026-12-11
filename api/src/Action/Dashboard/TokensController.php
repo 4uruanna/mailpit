@@ -15,6 +15,9 @@ use Psr\Http\Message\ServerRequestInterface;
 use Slim\Exception\HttpNotFoundException;
 
 /**
+ * Jetons d'instance, pour les super administrateurs (les jetons des listes sont gérés par leurs
+ * équipes : voir ListsController) :
+ *
  * GET  /v1/app/tokens                          liste des jetons + formulaire de création
  * POST /v1/app/tokens                          crée un jeton (affiché une seule fois)
  * POST /v1/app/tokens/{id}/delete              supprime un jeton
@@ -120,12 +123,13 @@ final readonly class TokensController
 
     /**
      * @param array{id: string} $args
-     * @return array{id: int, name: string, hint: string, created_at: \DateTimeImmutable, last_used_at: ?\DateTimeImmutable}
+     * @return array{id: int, name: string, hint: string, created_at: \DateTimeImmutable, last_used_at: ?\DateTimeImmutable, list_id: ?int, created_by: ?int}
      */
     private function token(ServerRequestInterface $request, array $args): array
     {
         $token = ctype_digit($args['id']) && strlen($args['id']) <= 10 ? $this->tokens->find((int) $args['id']) : null;
-        if ($token === null) {
+        // Le jeton d'une liste se gère sur la page de sa liste : ici, il n'existe pas.
+        if ($token === null || $token['list_id'] !== null) {
             throw new HttpNotFoundException($request, 'Jeton inconnu.');
         }
 

@@ -63,7 +63,7 @@ final readonly class ApiTokenMiddleware implements MiddlewareInterface
                 ->withHeader('WWW-Authenticate', 'Bearer');
         }
 
-        $scope = ApiScope::token($token['id'], $this->tokens->addresses($token['id']));
+        $scope = ApiScope::token($token['id'], $this->tokens->scope($token['id']));
 
         return $handler->handle($request->withAttribute(ApiScope::ATTRIBUTE, $scope));
     }

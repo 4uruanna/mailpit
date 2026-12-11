@@ -28,12 +28,12 @@
             <?= $avatar($account['username'], null, 'me lg') ?>
             <span class="cell-stack">
                 <strong><?= $e($account['username']) ?></strong>
-                <span class="muted"><?= $account['role'] === 'admin' ? 'Administrateur' : 'Membre' ?></span>
+                <span class="muted"><?= $account['role'] === 'admin' ? 'Super administrateur' : 'Membre' ?></span>
             </span>
         </div>
         <dl class="meta">
             <dt>Identifiant</dt><dd><?= $e($account['username']) ?></dd>
-            <dt>Rôle</dt><dd><?= $account['role'] === 'admin' ? 'Administrateur : tous les mails, jetons et comptes' : 'Membre : les mails des adresses que vous avez réservées' ?></dd>
+            <dt>Rôle</dt><dd><?= $account['role'] === 'admin' ? 'Super administrateur : tous les mails, jetons d\'instance, comptes et organisations' : 'Membre : les mails de vos adresses réservées, de vos organisations et de vos équipes' ?></dd>
             <dt>Créé le</dt><dd><?= $e($date($account['created_at'])) ?></dd>
         </dl>
     </div>

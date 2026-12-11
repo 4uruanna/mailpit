@@ -18,7 +18,7 @@
 $base = '/v1/app/users/' . $account['id'];
 $self = $account['id'] === $me;
 $pending = $account['status'] === 'pending';
-$roles = ['admin' => 'Administrateur', 'member' => 'Membre'];
+$roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
 ?>
 <div class="page-head">
     <div>
@@ -91,7 +91,7 @@ $roles = ['admin' => 'Administrateur', 'member' => 'Membre'];
         <div class="card-head">
             <div>
                 <h2>Rôle</h2>
-                <p>Un administrateur voit tous les mails, gère les jetons et les comptes. Un membre ne voit que les mails de ses adresses réservées.</p>
+                <p>Un super administrateur voit tous les mails, gère les jetons d'instance, les comptes et les organisations. Un membre ne voit que les mails de ses adresses réservées, et ceux que lui donnent ses organisations et ses équipes.</p>
             </div>
         </div>
         <form method="post" action="<?= $e($url($base . '/role')) ?>" class="row">

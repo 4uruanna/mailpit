@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Action\Dashboard;
 
+use App\Auth\MailScope;
+use App\Auth\ScopeResolver;
 use App\Dashboard\MessageFilter;
 use App\Dashboard\Session;
 use App\Dashboard\View;
@@ -11,7 +13,6 @@ use App\Mailpit\Message;
 use App\Middleware\RequireUserMiddleware;
 use App\Persistence\FileStore;
 use App\Persistence\MessageRepository;
-use App\Persistence\UserRepository;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Slim\Exception\HttpNotFoundException;
@@ -28,8 +29,9 @@ use Slim\Psr7\Stream;
  * Une suppression efface le mail de la base (pièces et destinataires compris) et ses fichiers.
  * Le mail reste dans Mailpit. La confirmation est demandée dans le navigateur (dashboard.js).
  *
- * Un administrateur voit tous les mails. Un membre ne voit que ceux reçus (To, Cc ou Bcc) par ses
- * adresses réservées (page « Mes adresses ») : pour tout autre mail, page « Mail inconnu » (404), et
+ * Un super administrateur voit tous les mails. Un autre compte ne voit que ceux reçus (To, Cc ou Bcc)
+ * par les adresses que lui donnent ses organisations, ses équipes, ses abonnements aux listes et ses
+ * adresses réservées (voir ScopeResolver) : pour tout autre mail, page « Mail inconnu » (404), et
  * une suppression est sans effet. Un mail envoyé aussi à d'autres adresses est supprimé pour tous.
  */
 final readonly class MessagesController
@@ -45,7 +47,7 @@ final readonly class MessagesController
     public function __construct(
         private MessageRepository $messages,
         private FileStore $files,
-        private UserRepository $users,
+        private ScopeResolver $scopes,
         private Session $session,
         private View $view,
     ) {
@@ -55,18 +57,19 @@ final readonly class MessagesController
     {
         $filter = MessageFilter::fromQuery($request->getQueryParams());
         $scope = $this->scope($request);
-        // Un membre ne peut filtrer que sur ses adresses : une autre ne donne aucun mail.
-        $selected = $scope === null ? $filter->addresses : array_values(array_intersect($filter->addresses, $scope));
+        // Un compte ne peut filtrer que sur les adresses qu'il voit : une autre ne donne aucun mail.
+        $selected = array_values(array_filter($filter->addresses, $scope->allows(...)));
 
-        $result = $this->messages->list(
-            self::PER_PAGE,
-            ($filter->page - 1) * self::PER_PAGE,
-            $filter->addresses === [] ? $scope : $selected,
-            oldestFirst: $filter->oldestFirst,
-        );
+        $result = $filter->addresses === []
+            ? $this->messages->list(self::PER_PAGE, ($filter->page - 1) * self::PER_PAGE, $scope->addresses, oldestFirst: $filter->oldestFirst, patterns: $scope->patterns)
+            : $this->messages->list(self::PER_PAGE, ($filter->page - 1) * self::PER_PAGE, $selected, oldestFirst: $filter->oldestFirst);
 
-        // Une adresse sélectionnée qui n'a plus de mail reste proposée (cochée, à 0).
-        $recipients = ($scope === null ? $this->messages->recipients() : $this->messages->countByAddress($scope))
+        // Adresses proposées par le filtre : toutes pour un super administrateur ; sinon les adresses
+        // exactes du compte (même sans mail) et celles, ayant reçu un mail, de ses motifs. Une adresse
+        // sélectionnée qui n'a plus de mail reste proposée (cochée, à 0).
+        $recipients = ($scope->isAll()
+            ? $this->messages->recipients()
+            : $this->messages->countByAddress($scope->addresses) + $this->messages->recipientsMatching($scope->patterns))
             + array_fill_keys($selected, 0);
         ksort($recipients);
 
@@ -77,7 +80,7 @@ final readonly class MessagesController
             'perPage'    => self::PER_PAGE,
             'filter'     => $filter,
             'recipients' => $recipients,
-            'reserved'   => $scope,
+            'scope'      => $scope,
         ], title: 'Messages');
     }
 
@@ -225,14 +228,10 @@ final readonly class MessagesController
         return $this->back($back, 'success', '1 mail supprimé.');
     }
 
-    /**
-     * Supprime un mail de la base, puis ses fichiers. false s'il n'existait pas (ou hors des adresses du membre).
-     *
-     * @param list<string>|null $scope voir scope()
-     */
-    private function deleteMessage(string $id, ?array $scope): bool
+    /** Supprime un mail de la base, puis ses fichiers. false s'il n'existait pas (ou hors de ce que voit le compte). */
+    private function deleteMessage(string $id, MailScope $scope): bool
     {
-        if (!$this->messages->delete($id, $scope)) {
+        if (!$this->messages->delete($id, $scope->addresses, $scope->patterns)) {
             return false;
         }
         if (!$this->files->deleteMessage($id)) {
@@ -266,7 +265,8 @@ final readonly class MessagesController
     /** @return array<string, mixed> */
     private function message(ServerRequestInterface $request, string $id): array
     {
-        $message = preg_match(Message::ID_PATTERN, $id) === 1 ? $this->messages->find($id, $this->scope($request)) : null;
+        $scope = $this->scope($request);
+        $message = preg_match(Message::ID_PATTERN, $id) === 1 ? $this->messages->find($id, $scope->addresses, patterns: $scope->patterns) : null;
         if ($message === null) {
             throw new HttpNotFoundException($request, 'Mail inconnu.');
         }
@@ -274,18 +274,10 @@ final readonly class MessagesController
         return $message;
     }
 
-    /**
-     * Adresses dont le compte connecté voit les mails : null pour un administrateur (tous les mails),
-     * ses adresses réservées pour un membre (liste vide : aucun mail).
-     *
-     * @return list<string>|null
-     */
-    private function scope(ServerRequestInterface $request): ?array
+    /** Mails que le compte connecté a le droit de voir (voir ScopeResolver). */
+    private function scope(ServerRequestInterface $request): MailScope
     {
-        /** @var array{id: int, role: string} $user */
-        $user = $request->getAttribute(RequireUserMiddleware::USER);
-
-        return $user['role'] === UserRepository::ROLE_ADMIN ? null : $this->users->addresses($user['id']);
+        return $this->scopes->forUser($request->getAttribute(RequireUserMiddleware::USER));
     }
 
     /**

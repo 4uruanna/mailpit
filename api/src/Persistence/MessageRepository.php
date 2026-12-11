@@ -537,6 +537,34 @@ final readonly class MessageRepository
     }
 
     /**
+     * Adresses ayant reçu au moins un mail (To, Cc, Bcc) et qui correspondent à l'un des motifs,
+     * par ordre alphabétique : celles que propose le filtre de Messages à un compte qui voit des
+     * motifs (« *@acme.mail.amnesic.dev », « qa-*@… »).
+     *
+     * @param list<string> $patterns
+     * @return array<string, int> adresse => nombre de mails
+     */
+    public function recipientsMatching(array $patterns): array
+    {
+        if ($patterns === []) {
+            return [];
+        }
+
+        $statement = $this->database->pdo()->prepare(sprintf(
+            'SELECT address, COUNT(*) AS total FROM mailpit_message_recipients WHERE %s GROUP BY address ORDER BY address',
+            implode(' OR ', array_fill(0, count($patterns), sprintf("address COLLATE utf8mb4_bin LIKE ? ESCAPE '%s'", AddressPattern::LIKE_ESCAPE))),
+        ));
+        $statement->execute(array_map(AddressPattern::toLike(...), array_values($patterns)));
+
+        $recipients = [];
+        foreach ($statement->fetchAll() as $row) {
+            $recipients[(string) $row['address']] = (int) $row['total'];
+        }
+
+        return $recipients;
+    }
+
+    /**
      * Nombre de mails reçus par chacune des adresses.
      *
      * @param list<string> $addresses

@@ -12,15 +12,20 @@ use App\Action\Api\ShowMessageAction;
 use App\Action\CreateMessageAction;
 use App\Action\Dashboard\AccountController;
 use App\Action\Dashboard\AddressesController;
+use App\Action\Dashboard\ListsController;
 use App\Action\Dashboard\MessagesController;
+use App\Action\Dashboard\OrganizationsController;
 use App\Action\Dashboard\SignInController;
 use App\Action\Dashboard\SignUpController;
 use App\Action\Dashboard\StatusController;
+use App\Action\Dashboard\TeamsController;
 use App\Action\Dashboard\TokensController;
 use App\Action\Dashboard\UsersController;
 use App\Action\HealthAction;
 use App\Action\UploadPartAction;
+use App\Auth\Access;
 use App\Auth\LoginThrottle;
+use App\Auth\ScopeResolver;
 use App\Dashboard\ErrorPage;
 use App\Dashboard\LatencyChart;
 use App\Dashboard\SecurityHeaders;
@@ -47,6 +52,8 @@ use App\Persistence\HealthRepository;
 use App\Persistence\LoginAttemptRepository;
 use App\Persistence\Maintenance;
 use App\Persistence\MessageRepository;
+use App\Persistence\OrganizationRepository;
+use App\Persistence\TeamRepository;
 use App\Persistence\TokenRepository;
 use App\Persistence\UserRepository;
 use DateTimeZone;
@@ -84,6 +91,8 @@ final class Kernel
         $messages = new MessageRepository($database);
         $tokens = new TokenRepository($database);
         $users = new UserRepository($database);
+        $organizations = new OrganizationRepository($database);
+        $teams = new TeamRepository($database);
         $files = new FileStore($settings->storageDir);
 
         $ipResolver = new ClientIpResolver(new IpMatcher($settings->trustedProxies), $settings->proxyHeader);
@@ -124,15 +133,21 @@ final class Kernel
         $listAddresses = new ListAddressesAction($messages, $responseFactory);
         $deleteAddress = new DeleteAddressMessagesAction($messages, $files, $responseFactory);
 
-        // ── Dashboard : administrateurs et membres ───────────────────────────────────────────
+        // ── Dashboard : super administrateurs, organisations, équipes et membres ─────────────
         $session = new Session($settings->basePath . '/v1/app', $settings->sessionLifetime);
         $timezone = new DateTimeZone($settings->timezone);
         $view = new View(dirname(__DIR__) . '/templates', $settings->basePath, $timezone, $session, $responseFactory);
         $signIn = new SignInController(new LoginThrottle($users, new LoginAttemptRepository($database)), $session, $view, $ipResolver);
         $signUp = new SignUpController($users, $session, $view, $ipResolver);
         $accountPage = new AccountController($users, $session, $view);
-        $messagesPage = new MessagesController($messages, $files, $users, $session, $view);
-        $addressesPage = new AddressesController($users, $messages, $files, $session, $view);
+        $messagesPage = new MessagesController($messages, $files, new ScopeResolver($database), $session, $view);
+        $addressesPage = new AddressesController($users, $organizations, $messages, $files, $session, $view);
+        // Organisations (domaines), équipes (préfixes réservés) et listes de mails : chaque page vérifie
+        // elle-même le rôle du compte dans l'organisation ou l'équipe concernée (voir Access).
+        $access = new Access($organizations, $teams);
+        $organizationsPage = new OrganizationsController($organizations, $teams, $users, $access, $session, $view);
+        $teamsPage = new TeamsController($teams, $organizations, $access, $session, $view);
+        $listsPage = new ListsController($teams, $organizations, $tokens, $messages, $access, $session, $view, $https);
         $tokensPage = new TokensController($tokens, $messages, $session, $view, $https);
         $usersPage = new UsersController($users, $messages, $session, $view);
         $statusPage = new StatusController($healthPings, $view, new LatencyChart($timezone));
@@ -154,7 +169,7 @@ final class Kernel
             $create, $upload, $health, $ipFilter, $relayAuth, $maintenance,
             $list, $show, $deleteMessage, $listAddresses, $deleteAddress, $tokenAuth, $listAuth,
             $session, $view, $signIn, $signUp, $accountPage, $messagesPage, $addressesPage, $tokensPage, $usersPage, $statusPage,
-            $requireUser, $requireUserProvisional, $https,
+            $organizationsPage, $teamsPage, $listsPage, $requireUser, $requireUserProvisional, $https,
         ): void {
             // Middlewares de route : le dernier ajouté s'exécute en premier (filtre IP, jeton, puis
             // la route ; le nettoyage a lieu une fois la réponse calculée).
@@ -183,7 +198,7 @@ final class Kernel
 
             $v1->group('/app', function (RouteCollectorProxy $dashboard) use (
                 $view, $signIn, $signUp, $accountPage, $messagesPage, $addressesPage, $tokensPage, $usersPage, $statusPage,
-                $requireUser, $requireUserProvisional,
+                $organizationsPage, $teamsPage, $listsPage, $requireUser, $requireUserProvisional,
             ): void {
                 // Pages publiques : connexion et inscription (un compte inscrit attend la validation d'un administrateur).
                 $dashboard->get('/signin', [$signIn, 'show']);
@@ -198,8 +213,9 @@ final class Kernel
                     $account->post('/account/password', [$accountPage, 'changePassword']);
                 })->add($requireUserProvisional);
 
-                // Tout compte connecté : un membre ne voit que les mails de ses adresses réservées.
-                $dashboard->group('', function (RouteCollectorProxy $user) use ($view, $messagesPage, $addressesPage): void {
+                // Tout compte connecté : hors super administrateurs, un compte ne voit que les mails que lui
+                // donnent ses organisations, ses équipes, ses abonnements et ses adresses réservées.
+                $dashboard->group('', function (RouteCollectorProxy $user) use ($view, $messagesPage, $addressesPage, $organizationsPage, $teamsPage, $listsPage): void {
                     $user->get('', static fn (): ResponseInterface => $view->redirect('/v1/app/messages'));
                     $user->get('/messages', [$messagesPage, 'index']);
                     $user->get('/messages/{id:[A-Za-z0-9_-]+}', [$messagesPage, 'show']);
@@ -211,9 +227,35 @@ final class Kernel
                     $user->post('/addresses', [$addressesPage, 'reserve']);
                     $user->post('/addresses/delete', [$addressesPage, 'release']);
                     $user->post('/addresses/messages/delete', [$addressesPage, 'deleteMessages']);
+
+                    // Organisations, équipes et listes : le rôle demandé par chaque action est vérifié par sa page.
+                    $user->get('/organizations', [$organizationsPage, 'index']);
+                    $user->post('/organizations', [$organizationsPage, 'create']);
+                    $user->get('/organizations/{id:[0-9]+}', [$organizationsPage, 'show']);
+                    $user->post('/organizations/{id:[0-9]+}/delete', [$organizationsPage, 'delete']);
+                    $user->post('/organizations/{id:[0-9]+}/domains', [$organizationsPage, 'addDomain']);
+                    $user->post('/organizations/{id:[0-9]+}/domains/delete', [$organizationsPage, 'removeDomain']);
+                    $user->post('/organizations/{id:[0-9]+}/members', [$organizationsPage, 'addMember']);
+                    $user->post('/organizations/{id:[0-9]+}/members/role', [$organizationsPage, 'changeMemberRole']);
+                    $user->post('/organizations/{id:[0-9]+}/members/delete', [$organizationsPage, 'removeMember']);
+                    $user->post('/organizations/{id:[0-9]+}/teams', [$organizationsPage, 'createTeam']);
+                    $user->get('/teams/{id:[0-9]+}', [$teamsPage, 'show']);
+                    $user->post('/teams/{id:[0-9]+}/delete', [$teamsPage, 'delete']);
+                    $user->post('/teams/{id:[0-9]+}/members', [$teamsPage, 'addMember']);
+                    $user->post('/teams/{id:[0-9]+}/members/role', [$teamsPage, 'changeMemberRole']);
+                    $user->post('/teams/{id:[0-9]+}/members/delete', [$teamsPage, 'removeMember']);
+                    $user->post('/teams/{id:[0-9]+}/lists', [$teamsPage, 'createList']);
+                    $user->get('/lists/{id:[0-9]+}', [$listsPage, 'show']);
+                    $user->post('/lists/{id:[0-9]+}/delete', [$listsPage, 'delete']);
+                    $user->post('/lists/{id:[0-9]+}/addresses', [$listsPage, 'addAddress']);
+                    $user->post('/lists/{id:[0-9]+}/addresses/delete', [$listsPage, 'removeAddress']);
+                    $user->post('/lists/{id:[0-9]+}/subscribe', [$listsPage, 'subscribe']);
+                    $user->post('/lists/{id:[0-9]+}/unsubscribe', [$listsPage, 'unsubscribe']);
+                    $user->post('/lists/{id:[0-9]+}/tokens', [$listsPage, 'createToken']);
+                    $user->post('/lists/{id:[0-9]+}/tokens/{tokenId:[0-9]+}/delete', [$listsPage, 'deleteToken']);
                 })->add($requireUser);
 
-                // Administrateurs seulement : un membre reçoit une page 403.
+                // Super administrateurs seulement : un autre compte reçoit une page 403.
                 $dashboard->group('', function (RouteCollectorProxy $admin) use ($tokensPage, $usersPage, $statusPage): void {
                     $admin->get('/tokens', [$tokensPage, 'index']);
                     $admin->post('/tokens', [$tokensPage, 'create']);

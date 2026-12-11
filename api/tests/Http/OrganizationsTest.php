@@ -76,9 +76,6 @@ final class OrganizationsTest extends AppTestCase
     public function testSuperAdministratorCreatesOrganizationsAndGivesThemDomains(): void
     {
         $this->createUser('root', 'admin');
-        $bob = $this->createUser('bob');
-        $this->pdo->prepare('INSERT INTO mailpit_user_addresses (address, user_id) VALUES (?, ?), (?, ?)')
-            ->execute(['bob@fly.autredomaine.com', $bob, 'bob@mail.test.fr', $bob]);
 
         $this->signIn('root');
         $body = $this->page('/v1/app/organizations');
@@ -98,12 +95,11 @@ final class OrganizationsTest extends AppTestCase
         self::assertSame('Une organisation s\'appelle déjà « Acme ».', $this->flash($this->post($form, ['name' => 'Acme', 'domain' => 'autre.mail.test.fr'], $form)));
         self::assertSame('Le domaine acme.mail.test.fr appartient déjà à une organisation.', $this->flash($this->post($form, ['name' => 'Globex', 'domain' => 'acme.mail.test.fr'], $form)));
 
-        // Un autre domaine, hors du domaine de test : les réservations personnelles qui s'y trouvent sont libérées.
+        // Un autre domaine, hors du domaine de test.
         $page = '/v1/app/organizations/1';
         $flash = $this->flash($this->post($page . '/domains', ['domain' => 'fly.autredomaine.com'], $page));
-        self::assertSame('Domaine fly.autredomaine.com ajouté : l\'organisation reçoit les mails de *@fly.autredomaine.com. 1 adresse de ce domaine, réservée par un compte, a été libérée.', $flash);
+        self::assertSame('Domaine fly.autredomaine.com ajouté : l\'organisation reçoit les mails de *@fly.autredomaine.com.', $flash);
         self::assertSame('Le domaine fly.autredomaine.com est déjà à cette organisation.', $this->flash($this->post($page . '/domains', ['domain' => 'fly.autredomaine.com'], $page)));
-        self::assertSame(['bob@mail.test.fr'], array_map('strval', $this->pdo->query('SELECT address FROM mailpit_user_addresses')->fetchAll(\PDO::FETCH_COLUMN)));
 
         $body = $this->page($page);
         self::assertStringContainsString('<h1>Acme</h1>', $body);
@@ -354,7 +350,7 @@ final class OrganizationsTest extends AppTestCase
         $this->signIn('alice');
         self::assertSame(['Sujet m1', 'Sujet m2', 'Sujet m3', 'Sujet m4'], $this->subjects());
         $body = $this->page('/v1/app/messages');
-        self::assertStringContainsString('tous ceux de vos espaces', $body);
+        self::assertStringContainsString('tous ceux que couvrent ces motifs', $body);
         self::assertStringContainsString('<code>*@acme.mail.test.fr</code>', $body);
         self::assertStringContainsString('value="dev-1@acme.mail.test.fr"', $body, 'filtre : les adresses de ses domaines');
         self::assertStringNotContainsString('value="qa-inscription@globex.mail.test.fr"', $body);
@@ -424,15 +420,21 @@ final class OrganizationsTest extends AppTestCase
         self::assertSame([], $this->teams->subscribers($setup['list']));
     }
 
-    public function testAddressesOfAnOrganizationDomainCannotBeReserved(): void
+    public function testAccountOutsideEveryOrganizationSeesNoMail(): void
     {
         $this->acme();
+        $this->postMessage(self::payload('m1', ['qa-inscription@acme.mail.test.fr']));
+        $this->postMessage(self::payload('m2', ['zoe@mail.test.fr']));
 
+        // Les adresses ne se réservent plus : sans organisation, aucun mail, pas même « le sien ».
         $this->signIn('zoe');
-        $flash = $this->flash($this->post('/v1/app/addresses', ['address' => 'qa-inscription@Acme.Mail.Test.fr'], '/v1/app/addresses'));
-        self::assertSame('Le domaine acme.mail.test.fr appartient à une organisation : ses adresses ne se réservent pas, abonnez-vous à une liste de votre équipe.', $flash);
-        self::assertSame('Adresse zoe@mail.test.fr réservée : ses mails sont dans Messages.', $this->flash($this->post('/v1/app/addresses', ['address' => 'zoe@mail.test.fr'], '/v1/app/addresses')));
-        self::assertSame(1, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_user_addresses'));
+        self::assertSame([], $this->subjects());
+        $body = $this->page('/v1/app/messages');
+        self::assertStringContainsString("Aucun mail à afficher pour l'instant", $body);
+        self::assertStringNotContainsString('>Adresses</a>', $body);
+        self::assertSame(404, $this->get('/v1/app/messages/m2')->getStatusCode());
+        self::assertSame(404, $this->get('/v1/app/addresses')->getStatusCode());
+        self::assertStringContainsString("Vous n'êtes dans aucune organisation.", $this->page('/v1/app/organizations'));
     }
 
     // ── Jetons de liste ──────────────────────────────────────────────────────────────────────────

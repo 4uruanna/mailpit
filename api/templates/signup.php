@@ -28,6 +28,6 @@
         <input type="password" id="password_confirm" name="password_confirm" autocomplete="new-password" minlength="12" required>
         <button type="submit">Créer mon compte</button>
     </form>
-    <p class="auth-note"><?= $icon('clock') ?><span>Un administrateur doit valider votre compte avant votre première connexion. Vous pourrez ensuite réserver vos adresses de test et lire leurs mails.</span></p>
+    <p class="auth-note"><?= $icon('clock') ?><span>Un administrateur doit valider votre compte avant votre première connexion. Un administrateur d'organisation pourra ensuite vous ajouter à son organisation et à ses équipes : vous y lirez les mails de leurs listes.</span></p>
 </div>
 <p class="auth-foot">Déjà un compte ? <a href="<?= $e($url('/v1/app/signin')) ?>">Se connecter</a></p>

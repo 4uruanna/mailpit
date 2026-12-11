@@ -10,14 +10,13 @@ use PDO;
 use PDOException;
 
 /**
- * Accès aux tables mailpit_users (comptes du Dashboard) et mailpit_user_addresses (adresses réservées).
+ * Accès à la table mailpit_users (comptes du Dashboard).
  *
- * Deux rôles :
- *  - « admin »  : administrateur, voit tous les mails, gère les jetons et les comptes ;
- *  - « member » : membre, voit les mails des adresses qu'il a réservées.
+ * Deux rôles d'instance :
+ *  - « admin »  : super administrateur, voit tous les mails, gère les jetons, les comptes et les organisations ;
+ *  - « member » : membre, voit les mails que lui ouvrent ses rôles dans ses organisations (voir ScopeResolver).
  *
  * Un compte « pending » (inscription pas encore validée par un administrateur) ne peut pas se connecter.
- * Une adresse n'est réservée que par un seul compte.
  *
  * @phpstan-type User array{id: int, username: string, password: string, role: string, status: string,
  *     must_change_password: bool, created_at: DateTimeImmutable, approved_at: ?DateTimeImmutable, signup_ip: ?string}
@@ -30,9 +29,6 @@ final readonly class UserRepository
 
     public const string STATUS_PENDING = 'pending';
     public const string STATUS_ACTIVE = 'active';
-
-    /** Adresses réservées au plus par compte. */
-    public const int MAX_ADDRESSES = 50;
 
     private const string COLUMNS = 'id, username, password, role, status, must_change_password, created_at, approved_at, signup_ip';
 
@@ -62,7 +58,7 @@ final readonly class UserRepository
 
     /**
      * Tous les comptes : ceux en attente de validation d'abord (du plus ancien au plus récent), puis
-     * les autres par identifiant. Sans le haché du mot de passe ; avec le nombre d'adresses réservées.
+     * les autres par identifiant. Sans le haché du mot de passe ; avec le nombre de ses organisations.
      *
      * @return list<array<string, mixed>>
      */
@@ -70,15 +66,13 @@ final readonly class UserRepository
     {
         $rows = $this->database->pdo()->query(<<<'SQL'
             SELECT u.id, u.username, u.role, u.status, u.must_change_password, u.created_at, u.approved_at, u.signup_ip,
-                   COUNT(a.address) AS addresses
+                   (SELECT COUNT(*) FROM mailpit_organization_members m WHERE m.user_id = u.id) AS organizations
             FROM mailpit_users u
-            LEFT JOIN mailpit_user_addresses a ON a.user_id = u.id
-            GROUP BY u.id
             ORDER BY u.status = 'pending' DESC, IF(u.status = 'pending', u.created_at, NULL), u.username
             SQL)->fetchAll();
 
         return array_map(static function (array $row): array {
-            $user = self::row($row + ['password' => '']) + ['addresses' => (int) $row['addresses']];
+            $user = self::row($row + ['password' => '']) + ['organizations' => (int) $row['organizations']];
             unset($user['password']);
 
             return $user;
@@ -162,7 +156,7 @@ final readonly class UserRepository
         return $statement->rowCount() > 0;
     }
 
-    /** Supprime le compte et ses adresses réservées (les mails restent). false s'il n'existait pas. */
+    /** Supprime le compte : il quitte ses organisations, ses équipes et ses listes (les mails restent). false s'il n'existait pas. */
     public function delete(int $id): bool
     {
         $statement = $this->database->pdo()->prepare('DELETE FROM mailpit_users WHERE id = ?');
@@ -189,64 +183,6 @@ final readonly class UserRepository
         $statement->execute([$hash, $provisional ? 1 : 0, $id]);
 
         return $statement->rowCount() > 0;
-    }
-
-    /** @return list<string> adresses réservées par le compte, par ordre alphabétique */
-    public function addresses(int $userId): array
-    {
-        $statement = $this->database->pdo()->prepare('SELECT address FROM mailpit_user_addresses WHERE user_id = ? ORDER BY address');
-        $statement->execute([$userId]);
-
-        return array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
-    }
-
-    /**
-     * Réserve une adresse (déjà normalisée) pour ce compte.
-     *
-     * @return 'reserved'|'mine'|'taken'|'limit' « mine » : déjà réservée par ce compte ; « taken » : par
-     *         un autre ; « limit » : le compte a déjà MAX_ADDRESSES adresses
-     */
-    public function reserve(int $userId, string $address): string
-    {
-        $owner = $this->owner($address);
-        if ($owner !== null) {
-            return $owner === $userId ? 'mine' : 'taken';
-        }
-        if (count($this->addresses($userId)) >= self::MAX_ADDRESSES) {
-            return 'limit';
-        }
-
-        try {
-            $this->database->pdo()->prepare('INSERT INTO mailpit_user_addresses (address, user_id) VALUES (?, ?)')
-                ->execute([$address, $userId]);
-        } catch (PDOException $e) {
-            // 23000 : réservée entre-temps (clé primaire address).
-            if ($e->getCode() === '23000') {
-                return $this->owner($address) === $userId ? 'mine' : 'taken';
-            }
-            throw $e;
-        }
-
-        return 'reserved';
-    }
-
-    /** Libère une adresse réservée par ce compte. false si elle ne l'était pas. */
-    public function release(int $userId, string $address): bool
-    {
-        $statement = $this->database->pdo()->prepare('DELETE FROM mailpit_user_addresses WHERE user_id = ? AND address = ?');
-        $statement->execute([$userId, $address]);
-
-        return $statement->rowCount() > 0;
-    }
-
-    /** ID du compte qui a réservé cette adresse, ou null. */
-    public function owner(string $address): ?int
-    {
-        $statement = $this->database->pdo()->prepare('SELECT user_id FROM mailpit_user_addresses WHERE address = ?');
-        $statement->execute([$address]);
-        $id = $statement->fetchColumn();
-
-        return $id === false ? null : (int) $id;
     }
 
     /** @return User */

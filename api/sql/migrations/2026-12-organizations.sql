@@ -1,4 +1,5 @@
--- Migration : organisations (domaines), équipes (préfixes réservés), listes de mails et jetons de liste.
+-- Migration : organisations (domaines), équipes (préfixes réservés), listes de mails et jetons de liste ;
+-- fin des adresses réservées par compte ; blocage et bannissement des connexions au Dashboard.
 -- Pour une base créée AVANT cette version. Une nouvelle installation n'en a pas besoin :
 -- schema.sql contient déjà tout.
 -- À importer une fois via phpMyAdmin (onglet Importer), après 2026-12-members.sql.
@@ -7,9 +8,14 @@
 --  1. les tables des organisations, de leurs domaines et de leurs membres, des équipes et de leurs
 --     membres, des listes, de leurs adresses et de leurs abonnés sont créées ;
 --  2. mailpit_tokens reçoit les colonnes list_id (jeton d'une liste) et created_by (son créateur).
---     Les jetons existants restent des jetons d'instance (list_id NULL), inchangés.
+--     Les jetons existants restent des jetons d'instance (list_id NULL), inchangés ;
+--  3. mailpit_login_attempts reçoit la colonne cleared, et la table mailpit_login_blocks est créée
+--     (identifiants bloqués 72 heures depuis une adresse, adresses bannies) ;
+--  4. ⚠️ la table mailpit_user_addresses est SUPPRIMÉE, avec les adresses que les comptes avaient
+--     réservées : un compte ne voit plus que les mails des listes de ses équipes. Les mails, eux,
+--     ne sont pas touchés. Pour garder la liste des réservations, exportez la table avant.
 --
--- Rien d'autre ne change : comptes, adresses réservées et mails sont gardés tels quels.
+-- Comptes, jetons d'instance et mails sont gardés tels quels.
 
 -- Organisations : chacune reçoit ses mails sur ses propres domaines (un sous-domaine du domaine de
 -- test, « acme.mail.amnesic.dev », ou tout autre domaine dirigé vers Mailpit, « fly.gutilabcloud.com »).
@@ -189,3 +195,36 @@ SET @sql = (
 PREPARE migration FROM @sql;
 EXECUTE migration;
 DEALLOCATE PREPARE migration;
+
+-- 3. Connexion au Dashboard : colonne cleared de mailpit_login_attempts (échec suivi d'une connexion
+-- réussie : il ne compte plus pour l'identifiant, toujours pour l'adresse), et table des blocages.
+SET @sql = (
+    SELECT IF(COUNT(*) = 0,
+        'ALTER TABLE mailpit_login_attempts ADD COLUMN cleared TINYINT(1) NOT NULL DEFAULT 0 COMMENT ''1 = suivi d''''une connexion réussie : ne compte plus pour l''''identifiant, toujours pour l''''adresse'' AFTER attempted_at',
+        'DO 0')
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mailpit_login_attempts' AND COLUMN_NAME = 'cleared'
+);
+PREPARE migration FROM @sql;
+EXECUTE migration;
+DEALLOCATE PREPARE migration;
+
+-- Blocages de connexion au Dashboard, posés par les échecs de mailpit_login_attempts :
+--  - un identifiant depuis une adresse (username renseigné), jusqu'à blocked_until : 72 heures ;
+--  - une adresse bannie (username vide, blocked_until NULL) : tous les identifiants, sans limite de
+--    durée. Pour la débannir : DELETE FROM mailpit_login_blocks WHERE ip_key = '…';
+CREATE TABLE IF NOT EXISTS mailpit_login_blocks (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    ip_key        VARCHAR(45)     NOT NULL COMMENT 'Adresse bloquée : IPv4 exacte, ou préfixe /64 d''une IPv6',
+    username      VARCHAR(255)    NOT NULL DEFAULT '' COMMENT 'Identifiant bloqué depuis cette adresse. Vide = adresse bannie, tous identifiants',
+    blocked_at    DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    blocked_until DATETIME(6)     NULL COMMENT 'Fin du blocage. NULL = sans limite de durée (adresse bannie)',
+    PRIMARY KEY (id),
+    UNIQUE KEY uniq_ip_key_username (ip_key, username),
+    KEY idx_blocked_until (blocked_until)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_0900_ai_ci;
+
+-- 4. Fin des adresses réservées par compte.
+DROP TABLE IF EXISTS mailpit_user_addresses;

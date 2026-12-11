@@ -74,7 +74,6 @@ $showFlash = $flash !== null && !in_array($page, ['signin', 'signup'], true);
             <div class="nav-group">
                 <p class="nav-label">Boîte de test</p>
                 <?= $navItem('/v1/app/messages', 'inbox', 'Messages', ['messages', 'message']) ?>
-                <?= $navItem('/v1/app/addresses', 'at', 'Adresses', ['addresses']) ?>
                 <?= $navItem('/v1/app/organizations', 'building', 'Organisations', ['organizations', 'organization', 'team', 'mailing-list']) ?>
             </div>
             <?php if ($isAdmin): ?>

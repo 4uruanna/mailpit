@@ -7,9 +7,8 @@ namespace App\Action\Dashboard;
 use App\Auth\PasswordPolicy;
 use App\Dashboard\Session;
 use App\Dashboard\View;
-use App\Mailpit\Address;
 use App\Middleware\RequireUserMiddleware;
-use App\Persistence\MessageRepository;
+use App\Persistence\OrganizationRepository;
 use App\Persistence\UserRepository;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -19,13 +18,12 @@ use Slim\Exception\HttpNotFoundException;
  * Comptes du Dashboard, pour les administrateurs :
  *
  * GET  /v1/app/users                           tous les comptes, inscriptions en attente d'abord
- * GET  /v1/app/users/{id}                      détail : rôle, adresses réservées, actions
+ * GET  /v1/app/users/{id}                      détail : rôle, organisations, actions
  * POST /v1/app/users/{id}/approve              valide une inscription : le membre peut se connecter
  * POST /v1/app/users/{id}/delete               refuse une inscription, ou supprime un compte
  * POST /v1/app/users/{id}/role                 change le rôle (champ role : admin ou member)
  * POST /v1/app/users/{id}/password             réinitialise le mot de passe : un mot de passe provisoire,
  *                                              affiché une seule fois, à changer à la connexion
- * POST /v1/app/users/{id}/addresses/delete     libère une adresse réservée par ce compte
  *
  * Un administrateur ne peut ni supprimer son propre compte, ni changer son propre rôle, ni réinitialiser
  * son propre mot de passe (« Mon compte » sert à le changer) : il reste donc toujours un administrateur.
@@ -34,7 +32,7 @@ final readonly class UsersController
 {
     public function __construct(
         private UserRepository $users,
-        private MessageRepository $messages,
+        private OrganizationRepository $organizations,
         private Session $session,
         private View $view,
     ) {
@@ -57,7 +55,7 @@ final readonly class UsersController
 
         return $this->view->render('user', [
             'account'     => $user,
-            'addresses'   => $this->messages->countByAddress($this->users->addresses($user['id'])),
+            'organizations' => $this->organizations->forUser($user['id']),
             'me'          => $this->me($request),
             'provisional' => is_array($provisional) && ($provisional['id'] ?? null) === $user['id'] ? (string) $provisional['password'] : null,
         ], title: $user['username']);
@@ -88,7 +86,7 @@ final readonly class UsersController
         $this->log($request, sprintf($pending ? 'inscription de « %s » refusée' : 'compte « %s » supprimé', $user['username']));
 
         return $this->back('/v1/app/users', 'success', sprintf(
-            $pending ? 'Inscription de « %s » refusée.' : 'Compte « %s » supprimé, et ses adresses libérées (leurs mails restent).',
+            $pending ? 'Inscription de « %s » refusée.' : 'Compte « %s » supprimé : il quitte ses organisations, ses équipes et ses listes (les mails restent).',
             $user['username'],
         ));
     }
@@ -135,17 +133,6 @@ final readonly class UsersController
             'Mot de passe de « %s » réinitialisé : ses sessions ouvertes sont fermées.',
             $user['username'],
         ));
-    }
-
-    /** @param array{id: string} $args */
-    public function releaseAddress(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
-    {
-        $user = $this->user($request, $args);
-        $address = Address::normalize((string) (((array) $request->getParsedBody())['address'] ?? ''));
-
-        return $this->users->release($user['id'], $address)
-            ? $this->back($this->path($user), 'success', sprintf('Adresse %s libérée.', $address))
-            : $this->back($this->path($user), 'error', sprintf('L\'adresse %s n\'est pas réservée par ce compte.', $address));
     }
 
     /**

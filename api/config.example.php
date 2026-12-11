@@ -65,18 +65,18 @@ return [
         // Un mail plus gros n'est pas perdu : l'API répond 413 avec cette limite, et le relais
         // renvoie une version tronquée (badge « tronqué » dans le Dashboard).
         // MySQL accepte au plus 16 Mo par corps (texte, HTML).
-        'max_body_size' => 16 * 1024 * 1024,
+        'max_body_size' => 8 * 1024 * 1024,
 
         // Taille maximale d'UNE pièce jointe (ou image intégrée), en octets.
         // Une pièce plus grosse est décrite en base (nom, type, taille) mais son
         // contenu n'est pas enregistré (état « too_large »).
         // ⚠️ L'hébergement doit accepter des requêtes de cette taille (voir le README).
-        'max_attachment_size' => 5 * 1024 * 1024,
+        'max_attachment_size' => 8 * 1024 * 1024,
 
         // Nombre de mails gardés : à chaque nouveau mail, les plus anciens au-delà de
         // cette limite sont supprimés (base ET fichiers). Même valeur que MP_MAX_MESSAGES
         // de Mailpit, pour garder les mêmes mails des deux côtés. 0 = sans limite.
-        'max_messages' => 1000,
+        'max_messages' => 4096,
 
         // Les mails sont supprimés (base ET pièces jointes) ce nombre de jours après leur
         // réception par Mailpit. Mettez la même durée dans MP_MAX_AGE de Mailpit (ex. 7d).

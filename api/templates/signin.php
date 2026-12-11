@@ -22,6 +22,6 @@
         <input type="password" id="password" name="password" autocomplete="current-password" required>
         <button type="submit">Se connecter</button>
     </form>
-    <p class="auth-note"><?= $icon('shield') ?><span>Toutes les 30 minutes : 3 essais par identifiant, et 10 au total depuis votre adresse.</span></p>
+    <p class="auth-note"><?= $icon('shield') ?><span>5 échecs en 24 heures bloquent un identifiant 72 heures depuis votre adresse ; 30 échecs bannissent l'adresse.</span></p>
 </div>
 <p class="auth-foot">Pas encore de compte ? <a href="<?= $e($url('/v1/app/signup')) ?>">Créer un compte</a></p>

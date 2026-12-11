@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration;
 
+use App\Persistence\OrganizationRepository;
 use App\Persistence\UserRepository;
 use App\Tests\Support\DatabaseTestCase;
 
@@ -98,14 +99,15 @@ final class UserRepositoryTest extends DatabaseTestCase
         $this->users->register('yann', 'h', '203.0.113.10');
         $this->pdo->exec("UPDATE mailpit_users SET created_at = NOW(6) - INTERVAL 1 HOUR WHERE username = 'yann'");
         $this->users->register('alice', 'h', '203.0.113.10');
-        $this->users->reserve($member, 'bob@test.fr');
-        $this->users->reserve($member, 'bob2@test.fr');
+        $organizations = new OrganizationRepository($this->database);
+        $organizations->addMember((int) $organizations->create('Acme', 'acme.test.fr'), $member, 'member');
+        $organizations->addMember((int) $organizations->create('Globex', 'globex.test.fr'), $member, 'admin');
 
         $all = $this->users->all();
 
         // Inscriptions en attente, de la plus ancienne à la plus récente, puis les autres par identifiant.
         self::assertSame(['yann', 'alice', 'bob', 'zoe'], array_column($all, 'username'));
-        self::assertSame([0, 0, 2, 0], array_column($all, 'addresses'));
+        self::assertSame([0, 0, 2, 0], array_column($all, 'organizations'));
         self::assertSame($admin, $all[3]['id']);
         foreach ($all as $user) {
             self::assertArrayNotHasKey('password', $user);
@@ -129,48 +131,18 @@ final class UserRepositoryTest extends DatabaseTestCase
         self::assertFalse($this->users->find($id)['must_change_password']);
     }
 
-    public function testReserveAndReleaseAddresses(): void
+    public function testDeleteLeavesItsOrganizations(): void
     {
         $alice = (int) $this->users->register('alice', 'h', '203.0.113.10');
-        $bob = (int) $this->users->register('bob', 'h', '203.0.113.10');
-
-        self::assertSame('reserved', $this->users->reserve($alice, 'b@test.fr'));
-        self::assertSame('reserved', $this->users->reserve($alice, 'a@test.fr'));
-        self::assertSame('mine', $this->users->reserve($alice, 'a@test.fr'));
-        // Une adresse n'est réservée que par un seul compte.
-        self::assertSame('taken', $this->users->reserve($bob, 'a@test.fr'));
-        self::assertSame(['a@test.fr', 'b@test.fr'], $this->users->addresses($alice));
-        self::assertSame([], $this->users->addresses($bob));
-        self::assertSame($alice, $this->users->owner('a@test.fr'));
-        self::assertNull($this->users->owner('c@test.fr'));
-
-        self::assertFalse($this->users->release($bob, 'a@test.fr'), 'pas réservée par bob');
-        self::assertTrue($this->users->release($alice, 'a@test.fr'));
-        self::assertFalse($this->users->release($alice, 'a@test.fr'));
-        self::assertSame('reserved', $this->users->reserve($bob, 'a@test.fr'), 'libérée : réservable par un autre');
-    }
-
-    public function testReservationLimit(): void
-    {
-        $alice = (int) $this->users->register('alice', 'h', '203.0.113.10');
-        for ($i = 0; $i < UserRepository::MAX_ADDRESSES; $i++) {
-            self::assertSame('reserved', $this->users->reserve($alice, sprintf('a%d@test.fr', $i)));
-        }
-
-        self::assertSame('limit', $this->users->reserve($alice, 'encore@test.fr'));
-        self::assertSame('mine', $this->users->reserve($alice, 'a0@test.fr'));
-    }
-
-    public function testDeleteReleasesAddresses(): void
-    {
-        $alice = (int) $this->users->register('alice', 'h', '203.0.113.10');
-        $this->users->reserve($alice, 'a@test.fr');
+        $organizations = new OrganizationRepository($this->database);
+        $acme = (int) $organizations->create('Acme', 'acme.test.fr');
+        $organizations->addMember($acme, $alice, 'admin');
 
         self::assertTrue($this->users->delete($alice));
         self::assertFalse($this->users->delete($alice));
         self::assertNull($this->users->find($alice));
-        self::assertNull($this->users->owner('a@test.fr'));
-        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_user_addresses'));
+        self::assertSame([], $organizations->members($acme));
+        self::assertNotNull($organizations->find($acme), 'l\'organisation reste');
     }
 
     public function testSetRole(): void

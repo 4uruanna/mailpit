@@ -35,7 +35,7 @@ final readonly class TeamRepository
     public const int NAME_MAX_LENGTH = 100;
 
     /** Adresses et motifs au plus par liste. */
-    public const int MAX_LIST_ADDRESSES = 100;
+    public const int MAX_LIST_ADDRESSES = 255;
 
     public function __construct(private Database $database)
     {

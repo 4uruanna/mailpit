@@ -14,8 +14,9 @@ use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * GET  /v1/app/signin   formulaire de connexion
- * POST /v1/app/signin   connexion (sur 30 minutes, 3 échecs au plus par identifiant depuis une même
- *                        adresse, et 10 par adresse tous identifiants confondus : voir LoginThrottle).
+ * POST /v1/app/signin   connexion (sur 24 heures, 5 échecs par identifiant depuis une même adresse le
+ *                        bloquent 72 heures depuis cette adresse, et 30 échecs par adresse, tous
+ *                        identifiants confondus, la bannissent : voir LoginThrottle).
  *                        Si aucun administrateur n'existe encore, l'échec le dit. Un compte pas encore
  *                        validé par un administrateur est refusé (403), en le disant ; un compte au mot
  *                        de passe provisoire est connecté, puis envoyé sur « Mon compte » pour le changer.
@@ -28,6 +29,9 @@ final readonly class SignInController
      * le Dashboard. Les identifiants de Mailpit (MP_UI_AUTH) ne valent pas ici.
      */
     private const string NO_ADMIN = 'Aucun administrateur n\'existe encore : créez le premier compte avec « php bin/create-admin.php » (README de l\'API, étape 2 bis). Les identifiants de l\'interface de Mailpit ne fonctionnent pas ici.';
+
+    /** Adresse bannie : seul un super administrateur peut lever le bannissement (table mailpit_login_blocks). */
+    private const string BANNED = 'Trop de tentatives depuis votre adresse : elle est bannie. Contactez un super administrateur pour lever le bannissement.';
 
     public function __construct(
         private LoginThrottle $throttle,
@@ -60,17 +64,13 @@ final readonly class SignInController
 
         return match ($result['status']) {
             'ok'      => $this->success($result['user']),
-            'blocked' => $this->failure(
-                $username,
-                sprintf(
-                    '%s Réessayez dans %d minute(s).',
-                    $result['limit'] === 'ip'
-                        ? 'Trop de tentatives depuis votre adresse.'
-                        : 'Trop de tentatives pour cet identifiant depuis votre adresse.',
-                    (int) ceil($result['retry_after'] / 60),
-                ),
-                429,
-            )->withHeader('Retry-After', (string) $result['retry_after']),
+            'blocked' => $result['retry_after'] === null
+                ? $this->failure($username, self::BANNED, 403)
+                : $this->failure(
+                    $username,
+                    sprintf('Trop de tentatives pour cet identifiant depuis votre adresse. Réessayez dans %s.', self::delay($result['retry_after'])),
+                    429,
+                )->withHeader('Retry-After', (string) $result['retry_after']),
             default   => $this->failure(
                 $username,
                 self::invalidMessage($result['remaining'], $result['limit']) . ($result['no_admin'] ? ' ' . self::NO_ADMIN : ''),
@@ -113,15 +113,24 @@ final readonly class SignInController
     /** @param 'username'|'ip' $limit limite la plus proche */
     private static function invalidMessage(int $remaining, string $limit): string
     {
+        $hours = intdiv(LoginThrottle::BLOCK, 3600);
         if ($remaining > 0) {
             return $limit === 'ip'
-                ? sprintf('Identifiant ou mot de passe incorrect. Encore %d essai(s) depuis votre adresse avant blocage de 30 minutes.', $remaining)
-                : sprintf('Identifiant ou mot de passe incorrect. Encore %d essai(s) avant blocage de 30 minutes.', $remaining);
+                ? sprintf('Identifiant ou mot de passe incorrect. Encore %d essai(s) depuis votre adresse avant son bannissement.', $remaining)
+                : sprintf('Identifiant ou mot de passe incorrect. Encore %d essai(s) avant blocage de %d heures.', $remaining, $hours);
         }
 
         return $limit === 'ip'
-            ? 'Identifiant ou mot de passe incorrect. Votre adresse est bloquée pour 30 minutes.'
-            : 'Identifiant ou mot de passe incorrect. Identifiant bloqué pour 30 minutes depuis votre adresse.';
+            ? 'Identifiant ou mot de passe incorrect. ' . self::BANNED
+            : sprintf('Identifiant ou mot de passe incorrect. Identifiant bloqué pour %d heures depuis votre adresse.', $hours);
+    }
+
+    /** Durée arrondie au-dessus, en heures au-delà d'une heure, sinon en minutes. */
+    private static function delay(int $seconds): string
+    {
+        return $seconds > 3600
+            ? sprintf('%d heure(s)', (int) ceil($seconds / 3600))
+            : sprintf('%d minute(s)', (int) ceil($seconds / 60));
     }
 
     private function failure(string $username, string $message, int $status): ResponseInterface

@@ -33,7 +33,7 @@
         </div>
         <dl class="meta">
             <dt>Identifiant</dt><dd><?= $e($account['username']) ?></dd>
-            <dt>Rôle</dt><dd><?= $account['role'] === 'admin' ? 'Super administrateur : tous les mails, jetons d\'instance, comptes et organisations' : 'Membre : les mails de vos adresses réservées, de vos organisations et de vos équipes' ?></dd>
+            <dt>Rôle</dt><dd><?= $account['role'] === 'admin' ? 'Super administrateur : tous les mails, jetons d\'instance, comptes et organisations' : 'Membre : les mails de vos organisations et de vos équipes' ?></dd>
             <dt>Créé le</dt><dd><?= $e($date($account['created_at'])) ?></dd>
         </dl>
     </div>

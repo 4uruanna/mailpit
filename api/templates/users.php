@@ -2,7 +2,7 @@
 /**
  * Comptes du Dashboard (administrateurs) : inscriptions à valider, puis tous les comptes.
  *
- * @var list<array{id: int, username: string, role: string, status: string, must_change_password: bool, created_at: DateTimeImmutable, approved_at: ?DateTimeImmutable, signup_ip: ?string, addresses: int}> $users
+ * @var list<array{id: int, username: string, role: string, status: string, must_change_password: bool, created_at: DateTimeImmutable, approved_at: ?DateTimeImmutable, signup_ip: ?string, organizations: int}> $users
  * @var int $me ID de l'administrateur connecté
  * @var string $csrf
  * @var callable $e
@@ -21,7 +21,7 @@ $roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
         <h1>Utilisateurs</h1>
         <p class="page-desc">
             Les <strong>membres</strong> s'inscrivent eux-mêmes (<a href="<?= $e($url('/v1/app/signup')) ?>"><code><?= $e($url('/v1/app/signup')) ?></code></a>)
-            et ne peuvent se connecter qu'une fois leur inscription validée ici. Ils réservent leurs adresses de test, rejoignent des
+            et ne peuvent se connecter qu'une fois leur inscription validée ici. Ils rejoignent des
             <a href="<?= $e($url('/v1/app/organizations')) ?>">organisations</a> et leurs équipes, et ne voient que les mails qui en viennent.
             Les <strong>super administrateurs</strong> voient tous les mails, gèrent les jetons d'instance, les comptes et les organisations.
         </p>
@@ -79,7 +79,7 @@ $roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
 <?php else: ?>
 <div class="table-wrap">
     <table>
-        <thead><tr><th>Identifiant</th><th>Rôle</th><th>Adresses réservées</th><th>Créé le</th><th>Validé le</th></tr></thead>
+        <thead><tr><th>Identifiant</th><th>Rôle</th><th>Organisations</th><th>Créé le</th><th>Validé le</th></tr></thead>
         <tbody>
         <?php foreach ($accounts as $user): ?>
             <tr>
@@ -94,7 +94,7 @@ $roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
                     </div>
                 </td>
                 <td><span class="tag<?= $user['role'] === 'admin' ? ' accent' : '' ?>"><?= $e($roles[$user['role']] ?? $user['role']) ?></span></td>
-                <td><?= $e($user['addresses']) ?></td>
+                <td><?= $e($user['organizations']) ?></td>
                 <td class="nowrap muted"><?= $e($date($user['created_at'])) ?></td>
                 <td class="nowrap muted"><?= $e($date($user['approved_at'])) ?></td>
             </tr>

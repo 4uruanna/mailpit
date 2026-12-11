@@ -70,7 +70,7 @@ $copyField = static fn (string $code): string => '<div class="copy-field"><code 
         </div>
         <button type="submit"><?= $icon('plus') ?>Associer</button>
     </form>
-    <p class="hint" id="address-hint">Le joker <code>*</code> remplace n'importe quelle suite de caractères, avant le @ seulement (<?= $e(AddressPattern::MAX_WILDCARDS) ?> au plus) : <code>monapp-*@test.mondomaine.fr</code> couvre toutes les adresses de ce domaine qui commencent par <code>monapp-</code>.</p>
+    <p class="hint" id="address-hint">Le joker <code>*</code> remplace n'importe quelle suite de caractères, avant le @ seulement, et un seul par motif : <code>monapp-*@test.mondomaine.fr</code> couvre toutes les adresses de ce domaine qui commencent par <code>monapp-</code>.</p>
 </div>
 
 <?php if ($addresses === []): ?>

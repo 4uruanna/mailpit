@@ -211,7 +211,7 @@ Ce qui diffère des sections 2 et 3 :
 - **Équipe = préfixe réservé** (`qa-` → `qa-*@domaine`, sur chaque domaine de l'organisation), fixé à la création, sans chevauchement entre équipes ;
 - **Listes de mails** : un manager regroupe des adresses et des motifs de l'espace de son équipe dans une liste nommée ; les membres s'y **abonnent** eux-mêmes pour voir ses mails. C'est ce qui remplace les « adresses d'équipe » et les réservations de la proposition ;
 - **Jetons de liste** au lieu des jetons délégués : tout membre de l'équipe crée un jeton pour une liste ; il suit le contenu de la liste ;
-- **Limites** : 4096 mails gardés 7 jours, 8 Mo par corps de mail, 8 Mo par pièce jointe, 255 adresses et motifs par liste ;
+- **Limites** : 4096 mails gardés 7 jours, 8 Mo par corps de mail, 8 Mo par pièce jointe, 255 adresses et motifs par liste, un seul joker `*` par motif ;
 - **Connexion au Dashboard** : 5 échecs en 24 heures pour un identifiant le bloquent 72 heures depuis l'adresse (remis à zéro par une connexion réussie) ; 30 échecs en 24 heures depuis une adresse la bannissent sans limite de durée (jamais remis à zéro) ;
 - **Tables** : `mailpit_organizations`, `mailpit_organization_domains`, `mailpit_organization_members`, `mailpit_teams`, `mailpit_team_members`, `mailpit_lists`, `mailpit_list_addresses`, `mailpit_list_subscribers`, deux colonnes sur `mailpit_tokens` (`list_id`, `created_by`), la table `mailpit_login_blocks` et la colonne `mailpit_login_attempts.cleared` ; `mailpit_user_addresses` disparaît.
 

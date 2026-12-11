@@ -106,7 +106,7 @@ $filterQuery = http_build_query(['address' => array_values(array_column(array_fi
     <p class="hint" id="address-hint">
         Dans l'espace de l'équipe seulement :
         <?php foreach ($patterns as $i => $pattern): ?><?= $i > 0 ? ' ou ' : '' ?><code><?= $e($pattern) ?></code><?php endforeach; ?>.
-        Le joker <code>*</code> est permis avant le @ (<code><?= $e($team['prefix']) ?>inscription-*@…</code>) : il couvre aussi les adresses créées plus tard. <?= $e($maxAddresses) ?> adresses et motifs au plus.
+        Un seul joker <code>*</code> par motif, avant le @ (<code><?= $e($team['prefix']) ?>inscription-*@…</code>) : il couvre aussi les adresses créées plus tard. <?= $e($maxAddresses) ?> adresses et motifs au plus.
     </p>
 </div>
 <?php endif; ?>

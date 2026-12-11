@@ -100,8 +100,9 @@ final readonly class ListMessagesAction
                 return $this->error(400, '« address » est vide');
             }
             if (AddressPattern::isPattern($address)) {
-                // Un motif : seulement l'un de ceux du jeton, tel quel.
-                if (AddressPattern::parse($address) === null) {
+                // Un motif : seulement l'un de ceux du jeton, tel quel (même un ancien motif à plusieurs
+                // jokers, qui ne serait plus accepté aujourd'hui).
+                if (!in_array($address, $scope->patterns, true) && AddressPattern::parse($address) === null) {
                     return $this->error(400, sprintf('« address » : motif « %s » invalide (%s)', $address, AddressPattern::RULE));
                 }
                 if (!$scope->allowsPattern($address)) {

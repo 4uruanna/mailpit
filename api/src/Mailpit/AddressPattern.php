@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Mailpit;
 
 /**
- * Motifs d'adresses des jetons développeurs : « monapp-*@mail.amnesic.dev » couvre toutes les
- * adresses de mail.amnesic.dev qui commencent par « monapp- ».
+ * Motifs d'adresses des jetons développeurs et des listes de mails : « monapp-*@mail.amnesic.dev »
+ * couvre toutes les adresses de mail.amnesic.dev qui commencent par « monapp- ».
  *
  * Le joker « * » remplace n'importe quelle suite de caractères, même vide. Il n'est permis
- * qu'avant le « @ » (le domaine est toujours exact), et MAX_WILDCARDS fois au plus. Comme les
- * adresses, les motifs sont comparés en minuscules (voir Address::normalize()).
+ * qu'avant le « @ » (le domaine est toujours exact), et une seule fois par motif (MAX_WILDCARDS).
+ * Comme les adresses, les motifs sont comparés en minuscules (voir Address::normalize()).
+ *
+ * Un motif à plusieurs jokers, enregistré quand ils étaient permis, n'est plus accepté par parse()
+ * mais reste compris par matches() et toLike() : il continue de fonctionner jusqu'à son retrait.
  *
  * Une valeur sans « * » est une adresse ordinaire, comparée telle quelle.
  */
@@ -18,11 +21,11 @@ final class AddressPattern
 {
     public const string WILDCARD = '*';
 
-    /** Nombre maximal de jokers dans un motif (après fusion des « ** » en « * »). */
-    public const int MAX_WILDCARDS = 5;
+    /** Nombre maximal de jokers dans un motif (après fusion des « ** » en « * ») : un seul. */
+    public const int MAX_WILDCARDS = 1;
 
     /** Règle des motifs, rappelée dans les messages d'erreur. */
-    public const string RULE = 'joker « * » seulement avant le @, ' . self::MAX_WILDCARDS . ' au plus';
+    public const string RULE = 'un seul joker « * », avant le @';
 
     /** Caractère d'échappement des motifs LIKE de MySQL (voir toLike()). */
     public const string LIKE_ESCAPE = '!';
@@ -40,8 +43,8 @@ final class AddressPattern
 
     /**
      * Adresse ou motif normalisé, ou null si invalide : une adresse doit avoir la forme d'une adresse
-     * e-mail (Address::parse()) ; un motif aussi, ses jokers seulement avant le dernier « @ », et
-     * MAX_WILDCARDS au plus. « * » étant permis dans une adresse e-mail, « *@test.fr » est valide.
+     * e-mail (Address::parse()) ; un motif aussi, avec un seul joker (MAX_WILDCARDS), placé avant le
+     * dernier « @ ». « * » étant permis dans une adresse e-mail, « *@test.fr » est valide.
      */
     public static function parse(mixed $value): ?string
     {

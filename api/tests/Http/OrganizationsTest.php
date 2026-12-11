@@ -286,6 +286,7 @@ final class OrganizationsTest extends AppTestCase
         self::assertSame('Motif qa-facture-*@acme.mail.test.fr ajouté à la liste.', $this->flash($this->post($list . '/addresses', ['address' => 'qa-facture-**@acme.mail.test.fr'], $list)));
         self::assertSame('Adresse e-mail invalide.', $this->flash($this->post($list . '/addresses', ['address' => 'pas-une-adresse'], $list)));
         self::assertStringContainsString('Motif invalide', $this->flash($this->post($list . '/addresses', ['address' => 'qa-x@*.test.fr'], $list)));
+        self::assertSame('Motif invalide (un seul joker « * », avant le @).', $this->flash($this->post($list . '/addresses', ['address' => 'qa-*-facture-*@acme.mail.test.fr'], $list)));
         foreach ([
             'dev-1@acme.mail.test.fr'  => 'L\'adresse dev-1@acme.mail.test.fr est hors de l\'espace de l\'équipe : attendu sous la forme qa-*@acme.mail.test.fr.',
             'qa-1@mail.test.fr'        => 'L\'adresse qa-1@mail.test.fr est hors de l\'espace de l\'équipe : attendu sous la forme qa-*@acme.mail.test.fr.',

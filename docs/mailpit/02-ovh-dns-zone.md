@@ -46,6 +46,27 @@ Il faut **deux enregistrements** :
 2. Ajoutez un MX avec le **sous-domaine vide**, priorité `10` et la cible `mail.mondomaine.fr.`
 3. Dans `/etc/mailpit/mailpit.env` (créé en [Partie 1, étape 3](01-podman.md#étape-3--créer-le-fichier-de-configuration-de-mailpit)), remplacez la règle par `MP_SMTP_ALLOWED_RECIPIENTS=@mondomaine\.fr$`, puis lancez `sudo systemctl restart mailpit`.
 
+## Plusieurs domaines : organisations
+
+Facultatif : à faire seulement si vous utilisez les **organisations** du Dashboard ([README de l'API](../../api/README.md#organisations-équipes-et-listes)). Chaque domaine attribué à une organisation doit avoir un MX vers ce serveur, sinon aucun mail n'arrive.
+
+| Domaine de l'organisation | Enregistrement à ajouter | Dans la zone de |
+|---|---|---|
+| Un sous-domaine du domaine de test : `acme.test.mondomaine.fr` | **MX**, sous-domaine `acme.test`, priorité `10`, cible `mail.mondomaine.fr.` | `mondomaine.fr` |
+| Tous les sous-domaines d'un coup : `…test.mondomaine.fr` | **MX**, sous-domaine `*.test`, priorité `10`, cible `mail.mondomaine.fr.` (MX « joker ») | `mondomaine.fr` |
+| Un domaine d'une autre zone : `fly.autredomaine.com` | **MX**, sous-domaine `fly`, priorité `10`, cible `mail.mondomaine.fr.` | `autredomaine.com` (chez son propre hébergeur DNS) |
+
+Un MX par organisation est le plus simple à suivre. Le MX joker évite d'y revenir à chaque nouvelle organisation : `*.test` répond pour tout sous-domaine de `test.mondomaine.fr` qui n'a **aucun** enregistrement à lui (un sous-domaine qui a déjà un A, un TXT… ne reçoit pas le joker : il lui faut son propre MX), et ne couvre pas `test.mondomaine.fr` lui-même, qui garde le MX de l'étape 3. Si le formulaire d'OVH refuse `*.test` pour un MX, ajoutez la ligne `*.test 3600 IN MX 10 mail.mondomaine.fr.` depuis **Modifier en mode textuel**.
+
+La cible peut être un nom d'une autre zone : pour `fly.autredomaine.com`, elle reste `mail.mondomaine.fr.`, inutile de créer un autre enregistrement A.
+
+Dites ensuite à Mailpit d'accepter ces domaines : [Partie 1, « Plusieurs domaines »](01-podman.md#plusieurs-domaines).
+
+```bash
+dig +short MX acme.test.mondomaine.fr   # doit afficher : 10 mail.mondomaine.fr.
+dig +short MX fly.autredomaine.com      # doit afficher : 10 mail.mondomaine.fr.
+```
+
 ## Étape 4 — Vérifier la propagation
 
 Une modification de zone DNS peut mettre de quelques minutes à 24 h pour être visible partout. Depuis n'importe quelle machine Linux ou Mac (paquet `bind9-dnsutils` sous Debian) :

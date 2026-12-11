@@ -63,6 +63,22 @@ sudo chmod 600 /etc/mailpit/mailpit.env
 
 > ⚠️ Gardez les `\` devant les points dans `MP_SMTP_ALLOWED_RECIPIENTS` (sans eux, un point veut dire « n'importe quel caractère »), et ne mettez pas de guillemets autour des valeurs.
 
+### Plusieurs domaines
+
+Facultatif : à faire seulement si vous utilisez les **organisations** du Dashboard ([README de l'API](../../api/README.md#organisations-équipes-et-listes)), où chaque organisation a son domaine (`acme.test.mondomaine.fr`, `fly.autredomaine.com`…). Mailpit doit accepter les destinataires de chacun. La règle reste **une seule** expression régulière :
+
+```ini
+# Le sous-domaine de test, tous ses sous-domaines (un par organisation), et un autre domaine
+MP_SMTP_ALLOWED_RECIPIENTS=@(([a-z0-9-]+\.)*test\.mondomaine\.fr|fly\.autredomaine\.com)$
+```
+
+| Partie | Accepte |
+|---|---|
+| `([a-z0-9-]+\.)*test\.mondomaine\.fr` | `@test.mondomaine.fr`, `@acme.test.mondomaine.fr`, et tout autre sous-domaine |
+| `\|fly\.autredomaine\.com` | `@fly.autredomaine.com` exactement. Ajoutez un `\|…` par domaine supplémentaire |
+
+Après chaque changement : `sudo systemctl restart mailpit`. Chaque domaine a aussi besoin de son enregistrement **MX** ([Partie 2](02-ovh-dns-zone.md#plusieurs-domaines--organisations)). Le certificat TLS de la [Partie 4](04-tls.md), lui, ne change pas : il porte le nom du serveur (`mail.mondomaine.fr`), pas celui des domaines qui reçoivent.
+
 ## Étape 4 — Créer le service systemd (Quadlet)
 
 ```bash

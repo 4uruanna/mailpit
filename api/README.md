@@ -4,7 +4,8 @@ Petite API **PHP 8.5 / Slim 4 / MySQL 8.4** pour un hébergement **OVH Perso**. 
 
 Elle comprend aussi :
 
-- un **Dashboard** (`/v1/app/…`) : les **administrateurs** y voient tous les mails, gèrent les comptes, les jetons développeurs, et suivent la connexion du relais (page **Statut**) ; les **membres**, inscrits depuis `/v1/app/signup` puis validés par un administrateur, y voient les mails des adresses qu'ils ont réservées ;
+- un **Dashboard** (`/v1/app/…`) : les **super administrateurs** y voient tous les mails, gèrent les comptes, les organisations, les jetons développeurs, et suivent la connexion du relais (page **Statut**) ; les **membres**, inscrits depuis `/v1/app/signup` puis validés par un super administrateur, y voient les mails des adresses qu'ils ont réservées et ceux de leurs organisations ;
+- des **organisations**, **équipes** et **listes de mails** : une organisation possède un ou plusieurs domaines (`acme.mail.amnesic.dev`, `fly.gutilabcloud.com`…), chaque équipe y réserve un préfixe (`qa-*@…`), et ses membres s'abonnent aux listes créées par ses managers. Voir [Organisations, équipes et listes](#organisations-équipes-et-listes) ;
 - des **jetons développeurs** : chacun lit (et supprime) par l'API les mails des adresses qui lui sont associées, ou que couvrent ses **motifs** (`monapp-*@mail.amnesic.dev` : toutes les adresses qui commencent par `monapp-`).
 
 ```
@@ -15,8 +16,8 @@ relais (serveur Mailpit) ── 1. POST /v1/messages                     mail en
                         ── POST /v1/health toutes les 30 s   ping de santé ──► table mailpit_health_pings (page Statut)
 
 développeurs ── GET /v1/messages, GET /v1/messages/{id}…  jeton « mpt_… » créé dans le Dashboard
-administrateurs ── https://api.amnesic.dev/v1/app/signin  Dashboard (identifiant + mot de passe)
-membres ────────── https://api.amnesic.dev/v1/app/signup  inscription, puis validation par un administrateur
+super administrateurs ── https://api.amnesic.dev/v1/app/signin  Dashboard (identifiant + mot de passe)
+membres ──────────────── https://api.amnesic.dev/v1/app/signup  inscription, puis validation par un super administrateur
 ```
 
 Quatre sortes d'accès :
@@ -24,9 +25,9 @@ Quatre sortes d'accès :
 | Qui | Comment | Peut |
 |---|---|---|
 | **Relais** | IP dans `webhook.allowed_ips` (sinon `403`) **et** jeton `webhook.token` (sinon `401`). Ce jeton est configuré des deux côtés : dans `config.php` ici, et dans `RELAY_API_TOKEN` côté relais | **Seul** à pouvoir envoyer des mails et des pings de santé (`POST`). Peut aussi lire tous les mails (`GET /v1/messages` et `GET /v1/messages/{id}`) |
-| **Développeurs** | Jeton `mpt_…` créé dans le Dashboard, depuis n'importe quelle IP | Lire et supprimer les mails des adresses associées à son jeton, ou couvertes par ses motifs (`monapp-*@…`) |
-| **Administrateurs** | Identifiant et mot de passe (table `mailpit_users`, rôle `admin`), depuis n'importe quelle IP. Sur 30 minutes : 3 essais par identifiant depuis une même adresse, 10 par adresse tous identifiants confondus | Voir et supprimer tous les mails ; créer et supprimer les jetons, leur associer des adresses et des motifs ; valider les inscriptions, changer le rôle d'un compte, réinitialiser son mot de passe, le supprimer |
-| **Membres** | Identifiant et mot de passe (table `mailpit_users`, rôle `member`), comme les administrateurs, mais seulement une fois leur inscription validée | Réserver des adresses, voir et supprimer les mails qu'elles reçoivent |
+| **Développeurs** | Jeton `mpt_…` créé dans le Dashboard, depuis n'importe quelle IP | Lire et supprimer les mails des adresses associées à son jeton, ou couvertes par ses motifs (`monapp-*@…`). Un **jeton de liste**, créé par un membre d'équipe, lit ceux des adresses de sa liste |
+| **Super administrateurs** | Identifiant et mot de passe (table `mailpit_users`, rôle `admin`), depuis n'importe quelle IP. Sur 30 minutes : 3 essais par identifiant depuis une même adresse, 10 par adresse tous identifiants confondus | Voir et supprimer tous les mails ; créer et supprimer les organisations, leur attribuer des domaines ; créer et supprimer les jetons, leur associer des adresses et des motifs ; valider les inscriptions, changer le rôle d'un compte, réinitialiser son mot de passe, le supprimer |
+| **Membres** | Identifiant et mot de passe (table `mailpit_users`, rôle `member`), comme les super administrateurs, mais seulement une fois leur inscription validée | Réserver des adresses, voir et supprimer les mails qu'elles reçoivent. Dans une organisation, selon leur rôle (**administrateur d'organisation**, **manager d'équipe**, **membre d'équipe**) : voir les mails de ses domaines, du préfixe de leur équipe ou des listes auxquelles ils sont abonnés, et créer un jeton pour une liste |
 
 Le mail complet est envoyé par le [relais](../relay/README.md), installé sur le serveur Mailpit ([Partie 7 du tutoriel](../docs/mailpit/07-relay.md)) : en-têtes, texte, HTML, pièces jointes et images intégrées. Le relais ne garde rien de son côté : il ne considère un mail comme livré que lorsque l'API répond `"complete": true`.
 
@@ -99,14 +100,14 @@ Pour toutes : `401` jeton absent, inconnu ou supprimé.
 
 ### Dashboard
 
-Pages HTML pour les administrateurs et les membres, dans un navigateur. Voir [Dashboard](#dashboard-1). La colonne **Accès** dit qui peut ouvrir la page : **tous** (sans compte), **connecté** (administrateur ou membre), **admin** (administrateurs seulement ; `403` « Accès refusé » pour un membre).
+Pages HTML pour les super administrateurs et les membres, dans un navigateur. Voir [Dashboard](#dashboard-1). La colonne **Accès** dit qui peut ouvrir la page : **tous** (sans compte), **connecté** (super administrateur ou membre), **admin** (super administrateurs seulement ; `403` « Accès refusé » pour un membre), **organisation**, **équipe** (comptes de cette organisation ou de cette équipe, et super administrateurs ; `404` pour les autres : voir [Organisations, équipes et listes](#organisations-équipes-et-listes)).
 
 | URL | Accès | Page |
 |---|---|---|
 | `/v1/app/signin` | tous | Connexion |
 | `/v1/app/signup` | tous | Inscription : crée un compte membre **en attente**, qui ne peut se connecter qu'une fois validé par un administrateur |
 | `/v1/app/account` | connecté | **Mon compte** (clic sur votre identifiant, dans le header) : rôle, changement de mot de passe (`POST /v1/app/account/password`). Seule page ouverte avec un mot de passe provisoire |
-| `/v1/app/messages` | connecté | Mails, 50 par page : tous pour un administrateur, ceux de ses adresses réservées pour un membre. Filtres : adresses destinataires (`?address[]=…`, plusieurs possibles), ordre (`?sort=asc` : du plus ancien au plus récent), page (`?page=2`) |
+| `/v1/app/messages` | connecté | Mails, 50 par page : tous pour un super administrateur ; pour un membre, ceux de ses adresses réservées, des listes auxquelles il est abonné, du préfixe des équipes dont il est manager et des domaines des organisations dont il est administrateur. Filtres : adresses destinataires (`?address[]=…`, plusieurs possibles), ordre (`?sort=asc` : du plus ancien au plus récent), page (`?page=2`) |
 | `/v1/app/messages/{id}` | connecté | Un mail, en onglets : **Mail** (par défaut ; version texte, `?view=html` pour le HTML), **Pièces jointes** (`?tab=attachments`), **En-têtes** (`?tab=headers`) |
 | `/v1/app/messages/{id}/html` | connecté | Corps HTML du mail seul, isolé (affiché dans la page précédente) |
 | `/v1/app/messages/{id}/parts/{partId}` | connecté | Téléchargement d'une pièce jointe ou d'une image intégrée |
@@ -114,7 +115,11 @@ Pages HTML pour les administrateurs et les membres, dans un navigateur. Voir [Da
 | `/v1/app/messages/{id}/delete` (`POST`) | connecté | Supprime un mail |
 | `/v1/app/assets/{fichier}` | tous | Fichiers statiques du Dashboard, servis depuis `templates/assets/` : `dashboard.css` (design system), `dashboard.js` (confirmations, sélection, thème clair / sombre, menu sur mobile, copie), police Inter (`.woff2`). Les pages les demandent avec leur version (`?v=…`, empreinte du contenu) : mis en cache un an, rechargés dès qu'ils changent. N'ouvrent pas de session |
 | `/v1/app/addresses` | connecté | **Adresses** : réserver une adresse (`POST`), la libérer (`POST /v1/app/addresses/delete`), supprimer tous ses mails (`POST /v1/app/addresses/messages/delete`) |
-| `/v1/app/tokens` | admin | Liste des jetons, création, suppression |
+| `/v1/app/organizations` | connecté | **Organisations** : celles du compte, avec ses équipes (toutes pour un super administrateur). Création (`POST`, super administrateur) |
+| `/v1/app/organizations/{id}` | organisation (ses administrateurs) | Détail d'une organisation : domaines (`POST …/domains`, `POST …/domains/delete`, super administrateur), membres et rôles (`POST …/members`, `…/members/role`, `…/members/delete`), équipes (`POST …/teams`), suppression (`POST …/delete`, super administrateur). `403` pour un membre de l'organisation qui n'en est pas administrateur |
+| `/v1/app/teams/{id}` | équipe (ses membres, et les administrateurs de l'organisation) | Détail d'une équipe : listes (`POST …/lists`, manager), membres (`POST …/members`, `…/members/delete`, manager ; `…/members/role`, administrateur de l'organisation), suppression (`POST …/delete`, administrateur de l'organisation) |
+| `/v1/app/lists/{id}` | équipe | Détail d'une liste : adresses et motifs (`POST …/addresses`, `…/addresses/delete`, manager), abonnement (`POST …/subscribe`, `…/unsubscribe`, membres de l'équipe), jetons de la liste (`POST …/tokens`, tout membre de l'équipe ; `POST …/tokens/{tokenId}/delete`, son créateur ou un manager), suppression (`POST …/delete`, manager) |
+| `/v1/app/tokens` | admin | Liste des jetons d'instance, création, suppression |
 | `/v1/app/tokens/{id}` | admin | Détail d'un jeton : associer et retirer des adresses et des motifs (`monapp-*@…`) |
 | `/v1/app/users` | admin | **Utilisateurs** : comptes, inscriptions en attente en tête de liste |
 | `/v1/app/users/{id}` | admin | Détail d'un compte : valider (`POST …/approve`), refuser ou supprimer (`POST …/delete`), changer le rôle (`POST …/role`), réinitialiser le mot de passe (`POST …/password`), libérer une adresse (`POST …/addresses/delete`) |
@@ -124,7 +129,7 @@ Toute autre URL renvoie `404`. Les erreurs (`404`, `405`, `500`…) ont deux for
 
 | URL | Réponse d'erreur |
 |---|---|
-| `/v1/app` et tout ce qui est en dessous, même une URL inconnue | Page HTML du Dashboard (`templates/error.php`), avec le bon code : « Page introuvable » ou le message précis (« Mail inconnu. », « Jeton inconnu. », « Compte inconnu. »), « Accès refusé » (`403`, page réservée aux administrateurs), « Méthode non autorisée », « Erreur interne ». Lien **Retour aux mails**. Voir [Dashboard](#dashboard-1) |
+| `/v1/app` et tout ce qui est en dessous, même une URL inconnue | Page HTML du Dashboard (`templates/error.php`), avec le bon code : « Page introuvable » ou le message précis (« Mail inconnu. », « Jeton inconnu. », « Compte inconnu. », « Organisation inconnue. », « Équipe inconnue. », « Liste inconnue. »), « Accès refusé » (`403`, page réservée aux super administrateurs, aux administrateurs de l'organisation ou aux managers de l'équipe), « Méthode non autorisée », « Erreur interne ». Lien **Retour aux mails**. Voir [Dashboard](#dashboard-1) |
 | Toutes les autres (`/v1/messages`, `/v1/addresses`, URL inconnues…) | JSON, comme avant : `{"error":"…"}` pour les erreurs prévues par une route, sinon `{"message":"404 Not Found"}` (ou `405 Method Not Allowed`, `500 Internal Server Error`) |
 
 **Champs envoyés par le relais**, en plus du résumé de Mailpit (`ID`, `MessageID`, `From`, `To`, `Cc`, `Bcc`, `ReplyTo`, `Subject`, `Created`, `Size`, `Attachments`, `Tags`, `Snippet`…) :
@@ -227,7 +232,7 @@ curl -6 -s https://ifconfig.me; echo
 
 ### 2. Créer les tables
 
-Espace client OVH → **Bases de données** → **…** → **Aller sur phpMyAdmin**. Sélectionnez la base dans la colonne de gauche, puis onglet **Importer** → fichier `sql/schema.sql`. Il crée les tables `mailpit_messages`, `mailpit_parts` et `mailpit_message_recipients` (mails), `mailpit_users`, `mailpit_user_addresses` et `mailpit_login_attempts` (Dashboard : comptes, adresses réservées par les membres, échecs de connexion), `mailpit_tokens` et `mailpit_token_addresses` (jetons développeurs), `mailpit_health_pings` (pings de santé du relais, page **Statut**).
+Espace client OVH → **Bases de données** → **…** → **Aller sur phpMyAdmin**. Sélectionnez la base dans la colonne de gauche, puis onglet **Importer** → fichier `sql/schema.sql`. Il crée les tables `mailpit_messages`, `mailpit_parts` et `mailpit_message_recipients` (mails), `mailpit_users`, `mailpit_user_addresses` et `mailpit_login_attempts` (Dashboard : comptes, adresses réservées par les membres, échecs de connexion), `mailpit_tokens` et `mailpit_token_addresses` (jetons développeurs), `mailpit_organizations`, `mailpit_organization_domains`, `mailpit_organization_members`, `mailpit_teams`, `mailpit_team_members`, `mailpit_lists`, `mailpit_list_addresses` et `mailpit_list_subscribers` (organisations, équipes et listes de mails), `mailpit_health_pings` (pings de santé du relais, page **Statut**).
 
 > **Mise à jour d'une installation existante** : importez plutôt les fichiers de `sql/migrations/`, dans l'ordre, en sautant ceux déjà importés. Chacun peut être importé plusieurs fois sans risque.
 >
@@ -238,8 +243,11 @@ Espace client OVH → **Bases de données** → **…** → **Aller sur phpMyAdm
 > | `2026-11-health-pings.sql` | avant la page **Statut** | Crée la table `mailpit_health_pings` (pings de santé du relais) |
 > | `2026-11-message-truncated.sql` | avant les mails tronqués | Ajoute la colonne `truncated` à `mailpit_messages` (`0` pour les mails déjà enregistrés) |
 > | `2026-12-members.sql` | avant les membres | Renomme `mailpit_admins` en `mailpit_users` et lui ajoute le rôle, l'état de l'inscription, le mot de passe provisoire… (les comptes existants restent des administrateurs actifs, avec le même mot de passe), puis crée `mailpit_user_addresses` (adresses réservées) |
+> | `2026-12-organizations.sql` | avant les organisations | Crée les huit tables des organisations, équipes et listes, et ajoute à `mailpit_tokens` les colonnes `list_id` (jeton d'une liste) et `created_by` (compte qui l'a créé), vides pour les jetons existants |
 >
 > ⚠️ `2026-12-members.sql` et les fichiers de l'API vont ensemble : l'ancienne version cherche `mailpit_admins`, la nouvelle `mailpit_users`. Importez la migration juste avant ou juste après l'envoi FTP : entre les deux, le Dashboard répond `500` (le relais et les jetons développeurs ne sont pas concernés).
+>
+> ⚠️ `2026-12-organizations.sql` s'importe **avant** l'envoi FTP de la nouvelle version : l'ancienne fonctionne avec les nouvelles tables, mais la nouvelle répond `500` sans elles (Dashboard **et** jetons développeurs ; le relais n'est pas concerné). Rien ne change pour les comptes, les adresses réservées et les jetons existants tant qu'aucune organisation n'est créée.
 >
 > ⚠️ La suppression des mails au bout de 7 jours ne demande aucune migration, mais elle s'applique **dès la mise à jour** : sans clé `max_age_days` dans votre `config.php`, les mails reçus il y a plus de 7 jours sont supprimés (base et pièces jointes) après la première requête du relais. Pour les garder, ajoutez `'max_age_days' => 0` (ou une autre durée) dans la section `webhook` **avant** d'envoyer les nouveaux fichiers. Voir [Rétention](#rétention--7-jours-et-1000-mails-au-plus).
 
@@ -255,7 +263,7 @@ Le script demande un identifiant et un mot de passe (12 caractères minimum, 72 
 
 > ⚠️ **Étape obligatoire** : `schema.sql` crée la table `mailpit_users` **vide**, et les identifiants de l'interface de Mailpit (`MP_UI_AUTH`) ne valent pas pour le Dashboard. Sans ce compte, personne ne peut se connecter ni valider d'inscription : la page de connexion répond « Identifiant ou mot de passe incorrect… Aucun administrateur n'existe encore ».
 
-Ce premier compte suffit : les autres s'inscrivent depuis `/v1/app/signup`, et un administrateur les valide, les promeut administrateurs, réinitialise leur mot de passe ou les supprime depuis la page **Utilisateurs** du Dashboard ([Comptes](#comptes-administrateurs-et-membres)). Un compte supprimé, ou dont le mot de passe a changé, est déconnecté à sa requête suivante.
+Ce premier compte, **super administrateur**, suffit : les autres s'inscrivent depuis `/v1/app/signup`, et un super administrateur les valide, les promeut super administrateurs, réinitialise leur mot de passe ou les supprime depuis la page **Utilisateurs** du Dashboard ([Administrateurs et membres](#administrateurs-et-membres)). Un compte supprimé, ou dont le mot de passe a changé, est déconnecté à sa requête suivante.
 
 ### 3. Envoyer en FTP
 
@@ -375,9 +383,9 @@ Les tests **PHPUnit** vérifient le code sur votre ordinateur, sans rien déploy
 
 | Suite | Dossier | Ce qui est testé | Base MySQL |
 |---|---|---|---|
-| `unit` | `tests/Unit/` | classes sans base : filtre IP (`IpMatcher`, `ClientIpResolver`), adresses et motifs d'adresses (`AddressPattern` : jokers `*` seulement avant le `@`, 5 au plus, correspondance, échappement pour `LIKE`), validation du JSON des mails et des pièces (chaque erreur `422`, champ `Truncated`), configuration (`Settings`), HTTPS (`HttpsDetector` : `HTTPS`, port 443, `X-Forwarded-Proto` d'un proxy de confiance ; `ForceHttpsMiddleware` : `301`, `403`, HSTS), filtres du Dashboard, pages d'erreur du Dashboard (`ErrorPage` : URL concernées, titres et messages selon le code, page minimale si le gabarit ne peut pas être rendu), jetons (`ApiScope`, `Authorization: Bearer`, jeton du relais refusé dans l'URL et avertissement sans sa valeur), page Statut (`HealthReport` : état connecté / déconnecté, créneaux de 5 minutes, disponibilité depuis le premier ping, coupures de plus de 90 s ; `LatencyChart` : graphique SVG, axes à l'heure du Dashboard, résumé accessible), adresse comptée par la limite de connexion (`LoginThrottle::ipKey`), règles des mots de passe (`PasswordPolicy` : 12 caractères, 72 octets, caractères de contrôle, mot de passe provisoire), rotation du log (`LogRotator` : seuil, archive remplacée, fichier absent, `log_file` à `null`, verrou pris, échec sans exception, requêtes simultanées dans plusieurs processus), paramètres `since` (dates ISO 8601 acceptées et refusées) et `wait` (limite de durée de PHP), horloge de l'attente (`SystemWaitClock`) | non |
-| `integration` | `tests/Integration/` | accès à la base : mails, pièces, version tronquée puis complète (et l'inverse), purge, suppression par âge (`created_at`), pièce d'un mail supprimé, nettoyage (`Maintenance` : mails trop anciens ou en trop, fichiers temporaires vieux ou récents, dossiers et fichiers sans ligne en base, au plus toutes les 15 minutes, verrou, erreur seulement écrite dans le log), liste par adresse (sans corps) et par motif (`LIKE` exact : `_` et `%` littéraux, accents distingués), comptage et suppression par motif, filtres `since` (strictement après, à la milliseconde) et « mails complets seulement », vérification légère `exists()`, mail complet limité aux adresses d'un jeton, suppression, jetons développeurs, limite de connexion au Dashboard (par identifiant et adresse, plafond par adresse, IPv6 par `/64`, inscription en attente, aucun administrateur actif), comptes du Dashboard (`UserRepository` : inscription, identifiant déjà pris, validation, rôles, mot de passe provisoire, suppression qui libère les adresses, adresses réservées par un seul compte, limite de 50), pings de santé (`HealthRepository` : heures en UTC, ping précédent, purge) | oui |
-| `http` | `tests/Http/` | l'application complète (`Kernel::create`) avec de fausses requêtes : routes du relais (`403`, `401`, `401` avec `?token=…`, `415`, `400`, `413` avec `max_body_size`, corps vidé par PHP (`413` avec la limite effective), `422`, `201`, `200`, mail tronqué enregistré et exposé : `"truncated": true`), ping de santé (`POST /v1/health` : `403`, `401`, `415`, `413`, `400`, `422`, `200` et ligne enregistrée, pings de plus de 48 h supprimés, nettoyage lancé sans jamais faire échouer le ping), envoi des pièces jusqu'à `"complete": true`, routes des développeurs (liste sans corps, mail complet par son ID, `404` hors des adresses du jeton, jeton du relais selon l'IP, motifs : adresses couvertes, filtre et suppression par motif, `403` pour un motif plus étroit ou plus large), attente d'un mail (`?wait=` avec une fausse horloge : retour au bout du délai avec `"count": 0`, retour anticipé quand un mail arrive, adresse neuve couverte par un motif, mail incomplet ignoré jusqu'à sa dernière pièce, client parti, `since`, paramètres invalides, et une attente réelle d'une seconde), Dashboard (redirection vers la connexion, fichiers statiques (URL versionnées, cache d'un an, aucune session ouverte, `404` pour un fichier inconnu), refus sans jeton anti-CSRF, cases de la suppression non restaurées par le navigateur (`autocomplete="off"`), messages de blocage, badge « tronqué », cookie de session `Secure`, exemples `curl` de la page du jeton (dont l'attente d'un mail) en `https://` derrière le frontal OVH, pages d'erreur HTML `404` / `405` / `500` avec les en-têtes de sécurité, menu seulement si connecté, base injoignable, détail seulement avec `debug`, page **Statut** : « Aucun ping reçu », puis « Connecté », compteurs, graphique, coupure, rechargement automatique qui ne prolonge pas la session), membres (inscription puis connexion refusée jusqu'à la validation, erreurs du formulaire, limite d'inscriptions par adresse, mails limités aux adresses réservées, `403` sur les pages d'administration, mot de passe réinitialisé puis changement obligatoire, autres sessions fermées après un changement de mot de passe, rôles et suppression de comptes), erreurs de l'API toujours en JSON (`404`, `405`, `500`, `base_path`), requêtes en clair (`301`, `403` sans rien enregistrer, proxy de confiance, `force_https` désactivé), nettoyage après les requêtes acceptées du relais (et pas après les autres), pièce d'un mail supprimé pendant l'envoi (`404`, fichier effacé), rotation du log au démarrage d'une requête (et requête servie quand l'archivage échoue) | oui |
+| `unit` | `tests/Unit/` | classes sans base : filtre IP (`IpMatcher`, `ClientIpResolver`), adresses et motifs d'adresses (`AddressPattern` : jokers `*` seulement avant le `@`, 5 au plus, correspondance, échappement pour `LIKE`), validation du JSON des mails et des pièces (chaque erreur `422`, champ `Truncated`), configuration (`Settings`), HTTPS (`HttpsDetector` : `HTTPS`, port 443, `X-Forwarded-Proto` d'un proxy de confiance ; `ForceHttpsMiddleware` : `301`, `403`, HSTS), filtres du Dashboard, pages d'erreur du Dashboard (`ErrorPage` : URL concernées, titres et messages selon le code, page minimale si le gabarit ne peut pas être rendu), jetons (`ApiScope`, `Authorization: Bearer`, jeton du relais refusé dans l'URL et avertissement sans sa valeur), page Statut (`HealthReport` : état connecté / déconnecté, créneaux de 5 minutes, disponibilité depuis le premier ping, coupures de plus de 90 s ; `LatencyChart` : graphique SVG, axes à l'heure du Dashboard, résumé accessible), adresse comptée par la limite de connexion (`LoginThrottle::ipKey`), règles des mots de passe (`PasswordPolicy` : 12 caractères, 72 octets, caractères de contrôle, mot de passe provisoire), rotation du log (`LogRotator` : seuil, archive remplacée, fichier absent, `log_file` à `null`, verrou pris, échec sans exception, requêtes simultanées dans plusieurs processus), paramètres `since` (dates ISO 8601 acceptées et refusées) et `wait` (limite de durée de PHP), horloge de l'attente (`SystemWaitClock`), domaines (`Domain` : forme acceptée, minuscules, domaine d'une adresse), préfixes d'équipe (`Prefix` : caractères permis, chevauchement, adresses couvertes), périmètre d'un compte (`MailScope`) | non |
+| `integration` | `tests/Integration/` | accès à la base : mails, pièces, version tronquée puis complète (et l'inverse), purge, suppression par âge (`created_at`), pièce d'un mail supprimé, nettoyage (`Maintenance` : mails trop anciens ou en trop, fichiers temporaires vieux ou récents, dossiers et fichiers sans ligne en base, au plus toutes les 15 minutes, verrou, erreur seulement écrite dans le log), liste par adresse (sans corps) et par motif (`LIKE` exact : `_` et `%` littéraux, accents distingués), comptage et suppression par motif, filtres `since` (strictement après, à la milliseconde) et « mails complets seulement », vérification légère `exists()`, mail complet limité aux adresses d'un jeton, suppression, jetons développeurs, limite de connexion au Dashboard (par identifiant et adresse, plafond par adresse, IPv6 par `/64`, inscription en attente, aucun administrateur actif), comptes du Dashboard (`UserRepository` : inscription, identifiant déjà pris, validation, rôles, mot de passe provisoire, suppression qui libère les adresses, adresses réservées par un seul compte, limite de 50), pings de santé (`HealthRepository` : heures en UTC, ping précédent, purge), organisations (`OrganizationRepository` : nom et domaine déjà pris, un domaine pour une seule organisation, limite de 20 domaines, réservations libérées par l'ajout d'un domaine, retrait d'un membre qui le sort de ses équipes et de ses listes), équipes et listes (`TeamRepository` : préfixes qui se chevauchent refusés, abonnements, limite de 100 adresses, jetons de liste), périmètre de chaque rôle (`ScopeResolver`) | oui |
+| `http` | `tests/Http/` | l'application complète (`Kernel::create`) avec de fausses requêtes : routes du relais (`403`, `401`, `401` avec `?token=…`, `415`, `400`, `413` avec `max_body_size`, corps vidé par PHP (`413` avec la limite effective), `422`, `201`, `200`, mail tronqué enregistré et exposé : `"truncated": true`), ping de santé (`POST /v1/health` : `403`, `401`, `415`, `413`, `400`, `422`, `200` et ligne enregistrée, pings de plus de 48 h supprimés, nettoyage lancé sans jamais faire échouer le ping), envoi des pièces jusqu'à `"complete": true`, routes des développeurs (liste sans corps, mail complet par son ID, `404` hors des adresses du jeton, jeton du relais selon l'IP, motifs : adresses couvertes, filtre et suppression par motif, `403` pour un motif plus étroit ou plus large), attente d'un mail (`?wait=` avec une fausse horloge : retour au bout du délai avec `"count": 0`, retour anticipé quand un mail arrive, adresse neuve couverte par un motif, mail incomplet ignoré jusqu'à sa dernière pièce, client parti, `since`, paramètres invalides, et une attente réelle d'une seconde), Dashboard (redirection vers la connexion, fichiers statiques (URL versionnées, cache d'un an, aucune session ouverte, `404` pour un fichier inconnu), refus sans jeton anti-CSRF, cases de la suppression non restaurées par le navigateur (`autocomplete="off"`), messages de blocage, badge « tronqué », cookie de session `Secure`, exemples `curl` de la page du jeton (dont l'attente d'un mail) en `https://` derrière le frontal OVH, pages d'erreur HTML `404` / `405` / `500` avec les en-têtes de sécurité, menu seulement si connecté, base injoignable, détail seulement avec `debug`, page **Statut** : « Aucun ping reçu », puis « Connecté », compteurs, graphique, coupure, rechargement automatique qui ne prolonge pas la session), membres (inscription puis connexion refusée jusqu'à la validation, erreurs du formulaire, limite d'inscriptions par adresse, mails limités aux adresses réservées, `403` sur les pages d'administration, mot de passe réinitialisé puis changement obligatoire, autres sessions fermées après un changement de mot de passe, rôles et suppression de comptes), organisations (création et domaines réservés aux super administrateurs, membres et équipes gérés par l'administrateur d'organisation, listes et membres gérés par le manager, pages fermées aux autres comptes (`404`) et aux rôles insuffisants (`403`), mails visibles selon le rôle, abonnement réservé aux membres de l'équipe, adresse d'un domaine d'organisation non réservable, jeton de liste créé dans le Dashboard puis utilisé par l'API), erreurs de l'API toujours en JSON (`404`, `405`, `500`, `base_path`), requêtes en clair (`301`, `403` sans rien enregistrer, proxy de confiance, `force_https` désactivé), nettoyage après les requêtes acceptées du relais (et pas après les autres), pièce d'un mail supprimé pendant l'envoi (`404`, fichier effacé), rotation du log au démarrage d'une requête (et requête servie quand l'archivage échoue) | oui |
 
 **Prérequis** : PHP 8.4 minimum avec `pdo_mysql` et `mbstring`, Composer, et une base MySQL **de test** (8.4 comme l'hébergement ; 8.0.19 minimum).
 
@@ -461,6 +469,10 @@ Les pièces jointes des tests sont écrites dans un dossier temporaire, supprim�
 | Dashboard : « Mot de passe provisoire : choisissez un nouveau mot de passe pour continuer » | Un administrateur a réinitialisé votre mot de passe : saisissez le mot de passe provisoire qu'il vous a transmis comme mot de passe actuel, puis le nouveau. Le reste du Dashboard est inaccessible d'ici là |
 | Dashboard : « Session fermée : reconnectez-vous » | Votre mot de passe a changé (dans une autre session, ou réinitialisé par un administrateur), ou votre compte a été supprimé |
 | Membre : la liste **Messages** est vide | Aucune adresse réservée (page **Adresses**), ou aucun mail reçu par ces adresses (`To`, `Cc` ou `Bcc`). Un membre ne voit jamais les mails des autres adresses |
+| Adresses : « Le domaine … appartient à une organisation » | Les adresses d'un domaine d'organisation ne se réservent pas : elles se lisent par les listes de ses équipes. Demandez à un manager d'ajouter l'adresse à une liste, puis abonnez-vous ([Organisations, équipes et listes](#organisations-équipes-et-listes)) |
+| Membre d'équipe : les mails d'une liste n'apparaissent pas dans **Messages** | Vous n'êtes pas abonné à la liste (bouton **S'abonner**, sur la page de l'équipe), ou l'adresse du mail n'est pas dans la liste (ni couverte par un de ses motifs) |
+| Aucun mail n'arrive sur le domaine d'une organisation | Le domaine n'a pas d'enregistrement MX vers le serveur Mailpit, ou Mailpit le refuse (`MP_SMTP_ALLOWED_RECIPIENTS`) : voir [Brancher un domaine](#brancher-un-domaine). L'attribuer à une organisation dans le Dashboard ne suffit pas |
+| Dashboard ou jetons développeurs : erreur `500` avec `Table '…mailpit_lists' doesn't exist` ou `Unknown column '…list_id'` dans le log | La migration `sql/migrations/2026-12-organizations.sql` n'a pas été importée |
 | Adresses : « L'adresse … est déjà réservée par un autre compte » | Une adresse n'appartient qu'à un compte. Un administrateur retrouve ce compte ([Requêtes utiles](#requêtes-utiles)) et peut libérer l'adresse depuis son détail (page **Utilisateurs**) |
 | Dashboard : « Trop de tentatives pour cet identifiant depuis votre adresse » | 3 échecs en moins de 30 minutes pour cet identifiant depuis votre adresse : attendez la fin du délai affiché, ou connectez-vous depuis une autre adresse. Pour débloquer tout de suite : `DELETE FROM mailpit_login_attempts WHERE username = 'identifiant';` dans phpMyAdmin. Les échecs sont dans `var/log/api.log` (`[signin] …`) |
 | Dashboard : « Trop de tentatives depuis votre adresse » | 10 échecs en moins de 30 minutes depuis votre adresse, tous identifiants confondus (IPv6 : tout le `/64`). Pour débloquer tout de suite : `DELETE FROM mailpit_login_attempts WHERE ip_key = 'adresse';` (adresse IPv4, ou préfixe comme `2001:db8:1:2::/64`, écrit entre parenthèses après l'adresse IPv6 dans le log `[signin] …`) |
@@ -528,16 +540,33 @@ FROM mailpit_users ORDER BY status = 'active', created_at;
 SELECT a.address, u.username, u.role, a.created_at FROM mailpit_user_addresses a
 JOIN mailpit_users u ON u.id = a.user_id ORDER BY a.address;
 
+-- Organisations, leurs domaines et leurs équipes (préfixe réservé)
+SELECT o.name AS organisation, d.domain, t.name AS equipe, CONCAT(t.prefix, '*@', d.domain) AS espace
+FROM mailpit_organizations o
+JOIN mailpit_organization_domains d ON d.organization_id = o.id
+LEFT JOIN mailpit_teams t ON t.organization_id = o.id ORDER BY o.name, d.domain, t.prefix;
+
+-- Listes d'une équipe, leurs adresses et leurs abonnés
+SELECT l.name AS liste, a.address, u.username AS abonne FROM mailpit_lists l
+LEFT JOIN mailpit_list_addresses a ON a.list_id = l.id
+LEFT JOIN mailpit_list_subscribers s ON s.list_id = l.id
+LEFT JOIN mailpit_users u ON u.id = s.user_id
+WHERE l.team_id = 1 ORDER BY l.name, a.address, u.username;
+
+-- Jetons de liste, et le compte qui les a créés
+SELECT t.id, t.name, l.name AS liste, u.username AS cree_par, t.last_used_at FROM mailpit_tokens t
+JOIN mailpit_lists l ON l.id = t.list_id LEFT JOIN mailpit_users u ON u.id = t.created_by;
+
 -- Derniers pings de santé du relais (heures en UTC)
 SELECT received_at, latency_ms, pending, failed, source_ip, label FROM mailpit_health_pings ORDER BY id DESC LIMIT 20;
 ```
 
 ## Dashboard
 
-`https://api.amnesic.dev/v1/app/signin`, avec un compte de la table `mailpit_users` : le premier administrateur est créé à l'[étape 2 bis](#2-bis-créer-un-administrateur-du-dashboard), les autres comptes s'inscrivent depuis `/v1/app/signup` (voir [Administrateurs et membres](#administrateurs-et-membres)). Le menu, dans la barre latérale, n'affiche que les pages du rôle du compte : **Messages** et **Adresses** pour tous, **Tokens**, **Utilisateurs** et **Statut** en plus pour les administrateurs. En bas de la barre : votre compte, le thème clair / sombre et **Déconnexion**. Sur un écran étroit (téléphone), la barre latérale se replie : le bouton ☰ du bandeau l'ouvre.
+`https://api.amnesic.dev/v1/app/signin`, avec un compte de la table `mailpit_users` : le premier administrateur est créé à l'[étape 2 bis](#2-bis-créer-un-administrateur-du-dashboard), les autres comptes s'inscrivent depuis `/v1/app/signup` (voir [Administrateurs et membres](#administrateurs-et-membres)). Le menu, dans la barre latérale, n'affiche que les pages du rôle du compte : **Messages**, **Adresses** et **Organisations** pour tous, **Tokens**, **Utilisateurs** et **Statut** en plus pour les super administrateurs. En bas de la barre : votre compte, le thème clair / sombre et **Déconnexion**. Sur un écran étroit (téléphone), la barre latérale se replie : le bouton ☰ du bandeau l'ouvre.
 
-- **Messages** : tous les mails enregistrés pour un administrateur, ceux reçus par ses adresses réservées pour un membre ; 50 par page : date de réception, expéditeur, destinataires (`To`, `Cc`, `Bcc`), sujet et début du texte, nombre de pièces jointes. Un mail dont des pièces sont encore attendues est marqué « incomplet », un mail raccourci par le relais parce qu'il était trop volumineux est marqué « tronqué » ([Mails trop volumineux](#mails-trop-volumineux--tronqués-par-le-relais)). Deux filtres :
-  - **Adresses** : liste déroulante de toutes les adresses ayant reçu un mail (`To`, `Cc` ou `Bcc`), avec leur nombre de mails (pour un membre : ses adresses réservées). Cochez-en une ou plusieurs puis **Filtrer** : seuls les mails reçus par l'une d'elles restent ;
+- **Messages** : tous les mails enregistrés pour un super administrateur ; pour un membre, ceux reçus par ses adresses réservées et par les adresses de ses organisations que son rôle lui ouvre ([périmètre de chaque rôle](#organisations-équipes-et-listes)) ; 50 par page : date de réception, expéditeur, destinataires (`To`, `Cc`, `Bcc`), sujet et début du texte, nombre de pièces jointes. Un mail dont des pièces sont encore attendues est marqué « incomplet », un mail raccourci par le relais parce qu'il était trop volumineux est marqué « tronqué » ([Mails trop volumineux](#mails-trop-volumineux--tronqués-par-le-relais)). Deux filtres :
+  - **Adresses** : liste déroulante de toutes les adresses ayant reçu un mail (`To`, `Cc` ou `Bcc`), avec leur nombre de mails (pour un membre : ses adresses réservées, celles des listes auxquelles il est abonné, et celles de ses espaces qui ont déjà reçu un mail). Cochez-en une ou plusieurs puis **Filtrer** : seuls les mails reçus par l'une d'elles restent ;
   - **Ordre** : du plus récent au plus ancien (par défaut) ou l'inverse. Un clic sur l'en-tête de colonne « Reçu le » inverse aussi l'ordre.
 
   Les filtres sont dans l'URL : la pagination et le retour depuis un mail les conservent, et une liste filtrée peut être mise en favori.
@@ -551,10 +580,11 @@ SELECT received_at, latency_ms, pending, failed, source_ip, label FROM mailpit_h
 
 Une suppression efface le mail de la base (pièces jointes et destinataires compris) et ses fichiers dans `var/messages/`, comme `DELETE /v1/messages/{id}` côté jetons. Le mail reste dans **Mailpit**. Si le relais l'y renvoyait (mail pas encore complet au moment de la suppression), il réapparaîtrait.
 - **Adresses** (« Mes adresses ») : réserver les adresses e-mail de ses tests, voir combien de mails chacune a reçus, supprimer tous ses mails, la libérer. Voir [Administrateurs et membres](#administrateurs-et-membres).
-- **Tokens** (administrateurs) : création (un nom suffit) et suppression des jetons développeurs (après confirmation). Un jeton supprimé est refusé (`401`) dès l'appel suivant.
+- **Organisations** : vos organisations et vos équipes, puis leurs listes de mails. Voir [Organisations, équipes et listes](#organisations-équipes-et-listes).
+- **Tokens** (super administrateurs) : création (un nom suffit) et suppression des jetons développeurs d'instance (après confirmation). Un jeton supprimé est refusé (`401`) dès l'appel suivant. Les jetons de liste n'y figurent pas : ils se gèrent sur la page de leur liste.
 - **Détail d'un jeton** : associer ou retirer des adresses et des [motifs](#motifs--monapp-mailamnesicdev) (`monapp-*@…`, marqués « motif »), et voir combien de mails chacun a reçus.
-- **Utilisateurs** (administrateurs) : les comptes, inscriptions à valider en tête. Le nombre d'inscriptions en attente est affiché dans le menu, à côté de **Utilisateurs**. Voir [Administrateurs et membres](#administrateurs-et-membres).
-- **Statut** (administrateurs) : connexion du relais sur les dernières 24 heures, d'après ses pings de santé : voir [Page Statut](#page-statut).
+- **Utilisateurs** (super administrateurs) : les comptes, inscriptions à valider en tête. Le nombre d'inscriptions en attente est affiché dans le menu, à côté de **Utilisateurs**. Voir [Administrateurs et membres](#administrateurs-et-membres).
+- **Statut** (super administrateurs) : connexion du relais sur les dernières 24 heures, d'après ses pings de santé : voir [Page Statut](#page-statut).
 - **Mon compte** (clic sur votre identifiant, en bas de la barre latérale) : votre rôle, et le changement de votre mot de passe.
 
 **Thème clair / sombre.** Par défaut, le Dashboard suit le thème du système. Le bouton lune / soleil, en bas de la barre latérale, passe en mode sombre ou clair. Le choix est gardé par le navigateur (`localStorage`), pour toutes les pages, la page de connexion comprise, et pour les autres onglets.
@@ -573,12 +603,14 @@ Le Dashboard est accessible depuis **n'importe quelle IP** : `webhook.allowed_ip
 
 ### Administrateurs et membres
 
-Les comptes du Dashboard sont dans la table `mailpit_users`, avec un **rôle** (colonne `role`) :
+Les comptes du Dashboard sont dans la table `mailpit_users`, avec un **rôle** d'instance (colonne `role`) :
 
 | Rôle | Voit | Pages |
 |---|---|---|
-| **Administrateur** (`admin`) | Tous les mails | Messages, Adresses, Tokens, Utilisateurs, Statut, Mon compte |
-| **Membre** (`member`) | Les mails reçus par **ses** adresses réservées (`To`, `Cc` ou `Bcc`) | Messages, Adresses, Mon compte. Les autres pages répondent `403` « Accès refusé » |
+| **Super administrateur** (`admin`) | Tous les mails | Messages, Adresses, Organisations (toutes), Tokens, Utilisateurs, Statut, Mon compte |
+| **Membre** (`member`) | Les mails reçus par **ses** adresses réservées (`To`, `Cc` ou `Bcc`), et ceux que lui ouvrent ses rôles dans ses organisations | Messages, Adresses, Organisations (les siennes), Mon compte. Les autres pages répondent `403` « Accès refusé » |
+
+> ℹ️ Le super administrateur s'appelait « administrateur » avant l'arrivée des organisations : seul le libellé a changé (la valeur en base reste `admin`), pour le distinguer de l'**administrateur d'organisation**. Dans la suite de cette section, « administrateur » désigne le super administrateur. Les rôles d'organisation et d'équipe (administrateur d'organisation, manager, membre d'équipe) s'ajoutent au rôle d'instance : voir [Organisations, équipes et listes](#organisations-équipes-et-listes).
 
 **Inscription.** N'importe qui peut créer un compte depuis `https://api.amnesic.dev/v1/app/signup` (lien **Créer un compte** sous le formulaire de connexion) : identifiant de 3 à 64 caractères (lettres minuscules sans accent, chiffres, `.` `_` `@` `-`, majuscules converties en minuscules), mot de passe de 12 caractères minimum, saisi deux fois. Le compte est créé **membre** et **en attente** (`status = 'pending'`) : la connexion répond « Votre inscription n'a pas encore été validée par un administrateur » (`403`) tant qu'un administrateur ne l'a pas validé. Pour éviter qu'un robot remplisse la table, une même adresse (IPv4, ou `/64` d'une IPv6) ne peut créer que **5 comptes par heure**, et plus aucune inscription n'est acceptée tant que **100** attendent leur validation (`429`, en-tête `Retry-After`). Chaque inscription est écrite dans `var/log/api.log` (`[signup] …`).
 
@@ -586,7 +618,9 @@ Les comptes du Dashboard sont dans la table `mailpit_users`, avec un **rôle** (
 
 **Adresses réservées.** Depuis la page **Adresses**, chaque compte réserve les adresses e-mail de ses tests (50 au plus). Une adresse n'est réservée que par **un seul** compte : le premier qui la réserve. Les mails qu'elle reçoit apparaissent alors dans **Messages**, y compris ceux arrivés **avant** la réservation, et le filtre par adresse ne propose que les adresses réservées. Un membre peut ouvrir, télécharger et supprimer ces mails (un par un, par sélection, ou tous ceux d'une adresse avec **Supprimer ses mails**). Un mail reçu par plusieurs adresses est visible par chacun de leurs comptes, et sa suppression l'efface pour tout le monde, comme pour un administrateur. **Libérer** une adresse ne supprime pas ses mails : elle redevient simplement libre. Les administrateurs voient déjà tous les mails, mais peuvent aussi réserver des adresses, pour empêcher un membre de les prendre.
 
-> ℹ️ Les adresses réservées par un compte et celles associées à un jeton développeur sont indépendantes : un jeton peut lire les mails d'une adresse réservée par un membre. Pour lire ses mails par l'API, un membre demande un jeton à un administrateur.
+> ℹ️ Les adresses réservées par un compte et celles associées à un jeton développeur sont indépendantes : un jeton peut lire les mails d'une adresse réservée par un membre. Pour lire ses mails par l'API, un membre demande un jeton à un administrateur, ou crée lui-même un jeton pour une liste de son équipe.
+
+> ⚠️ Une adresse dont le domaine appartient à une **organisation** ne se réserve pas : ses mails se lisent par les listes de ses équipes. Attribuer un domaine à une organisation **libère** les adresses de ce domaine déjà réservées (leur nombre est indiqué au super administrateur).
 
 **Gestion des comptes** (page **Utilisateurs**, puis clic sur un identifiant). Un administrateur peut, pour un **autre** compte que le sien :
 
@@ -598,6 +632,67 @@ Les comptes du Dashboard sont dans la table `mailpit_users`, avec un **rôle** (
 Pour son propre compte, un administrateur change son mot de passe dans **Mon compte**. Il ne peut ni se supprimer ni changer son propre rôle, pour ne pas perdre son accès par erreur. Si le dernier administrateur perd son mot de passe, relancez `php bin/create-admin.php` avec son identifiant ([étape 2 bis](#2-bis-créer-un-administrateur-du-dashboard)).
 
 **Mots de passe.** 12 caractères minimum et **72 octets** maximum (limite de `password_hash()`, qui ignorerait la suite sans rien dire ; un caractère accentué compte pour 2 octets). Changer son mot de passe dans **Mon compte** demande le mot de passe actuel, et ferme les **autres** sessions ouvertes du compte (autre navigateur, autre ordinateur) ; une réinitialisation par un administrateur les ferme toutes. Les actions des administrateurs sur les comptes sont écrites dans `var/log/api.log` (`[users] … par « identifiant »`), les changements de mot de passe aussi (`[account] …`).
+
+### Organisations, équipes et listes
+
+Pour partager des adresses de test entre plusieurs personnes, sans que chacun voie les mails des autres :
+
+```
+organisation « Acme »          domaines : acme.mail.amnesic.dev, fly.gutilabcloud.com
+ ├─ équipe « QA »              préfixe qa-   →  qa-*@acme.mail.amnesic.dev, qa-*@fly.gutilabcloud.com
+ │   ├─ liste « Inscriptions »   qa-inscription@acme.mail.amnesic.dev, qa-inscription-*@fly.gutilabcloud.com
+ │   └─ liste « Factures »       qa-facture@acme.mail.amnesic.dev
+ └─ équipe « Développement »   préfixe dev-  →  dev-*@…
+```
+
+| Objet | Ce que c'est | Règles |
+|---|---|---|
+| **Organisation** | Un nom, et un ou plusieurs **domaines** : un sous-domaine du domaine de test (`acme.mail.amnesic.dev`) ou un tout autre domaine (`fly.gutilabcloud.com`) | Un domaine n'appartient qu'à **une** organisation. 20 domaines au plus, toujours au moins un. Le domaine doit aussi arriver jusqu'à Mailpit : [Brancher un domaine](#brancher-un-domaine) |
+| **Équipe** | Un nom, et un **préfixe** réservé sur **tous** les domaines de son organisation : `qa-` réserve `qa-*@acme.mail.amnesic.dev` et `qa-*@fly.gutilabcloud.com` | Préfixe de 32 caractères au plus (lettres minuscules, chiffres, `.` `_` `+` `-`, commençant par une lettre ou un chiffre), **définitif**. Deux équipes d'une organisation n'ont jamais de préfixes qui se chevauchent : `qa-` interdit `qa`, `q` et `qa-web-` aux autres |
+| **Liste de mails** | Un nom, et des adresses ou des [motifs](#motifs--monapp-mailamnesicdev) pris dans l'espace de l'équipe : `qa-inscription@…`, `qa-inscription-*@…` | 100 adresses et motifs au plus par liste. Une adresse hors du préfixe ou des domaines de l'équipe est refusée. Une adresse peut figurer dans plusieurs listes de l'équipe |
+
+Un compte peut appartenir à **plusieurs organisations**, et à plusieurs équipes, avec un rôle différent dans chacune. Quatre rôles :
+
+| Rôle | Attribué par | Voit dans **Messages** | Peut |
+|---|---|---|---|
+| **Super administrateur** (rôle d'instance `admin`) | `bin/create-admin.php`, ou un autre super administrateur (page **Utilisateurs**) | Tous les mails | Créer et supprimer les organisations, leur attribuer et leur retirer des domaines, et tout ce que peuvent les rôles suivants, dans toutes les organisations |
+| **Administrateur d'organisation** | Un super administrateur, ou un administrateur de l'organisation | Tous les mails des domaines de l'organisation (`*@domaine`) | Ajouter et retirer des membres de l'organisation, changer leur rôle ; créer et supprimer les équipes ; nommer et retirer leurs managers |
+| **Manager d'équipe** | Un administrateur de l'organisation | Tous les mails de l'espace de l'équipe (`préfixe*@domaine`) | Ajouter des membres à l'équipe (parmi ceux de l'organisation) et retirer les simples membres ; créer et supprimer les listes, leurs adresses et leurs jetons |
+| **Membre d'équipe** | Un manager de l'équipe | Les mails des adresses des listes auxquelles il est **abonné** | S'abonner aux listes de l'équipe et s'en désabonner ; créer un jeton pour une liste, supprimer ceux qu'il a créés |
+
+Chacun voit en plus les mails de ses propres [adresses réservées](#administrateurs-et-membres), hors des domaines d'organisation.
+
+**Mise en place**, dans l'ordre :
+
+1. un **super administrateur** crée l'organisation avec son premier domaine (page **Organisations**), puis lui ajoute ses autres domaines et un premier administrateur ;
+2. un **administrateur de l'organisation** y ajoute les comptes (par leur identifiant exact : le compte doit déjà exister et être validé), crée les équipes avec leur préfixe, et nomme leurs managers ;
+3. un **manager** ajoute les membres de son équipe, crée les listes et leurs adresses ;
+4. chaque **membre** ouvre l'équipe, s'abonne aux listes qui le concernent (leurs mails apparaissent alors dans **Messages**, y compris ceux déjà reçus), et crée au besoin un jeton pour une liste.
+
+**Jetons de liste.** Sur la page d'une liste, tout membre de l'équipe crée un jeton `mpt_…` (un nom suffit). Il s'utilise comme un [jeton développeur](#jetons-développeurs), sur les mêmes routes, et voit les mails des adresses et des motifs de la liste **telle qu'elle est au moment de l'appel** : une adresse ajoutée à la liste lui est ouverte aussitôt, une adresse retirée lui est fermée. Comme les autres, il n'est affiché qu'une fois. Son créateur, les managers de l'équipe et les administrateurs de l'organisation peuvent le supprimer. Il est supprimé avec sa liste ; il **survit** au départ de son créateur (c'est le jeton de la liste, pas celui d'un compte) : après un départ, supprimez les jetons qu'il connaissait.
+
+**Ce qui se passe quand…**
+
+| Action | Effet |
+|---|---|
+| Un domaine est attribué à une organisation | Les adresses de ce domaine réservées par des comptes sont libérées, et ne peuvent plus être réservées. Les mails déjà reçus sur ce domaine deviennent visibles par les administrateurs de l'organisation |
+| Un domaine est retiré d'une organisation | Les adresses de ce domaine sont retirées des listes. Ses mails restent en base, visibles des seuls super administrateurs |
+| Un membre est retiré d'une organisation | Il quitte aussi ses équipes et ses listes. Son compte et ses adresses réservées restent |
+| Un membre est retiré d'une équipe | Il est désabonné de ses listes : leurs mails disparaissent de ses **Messages** |
+| Une liste, une équipe ou une organisation est supprimée | Tout ce qu'elle contient l'est aussi (équipes, listes, abonnements, jetons de liste). Les **mails restent** en base, jusqu'à la [rétention](#rétention--7-jours-et-1000-mails-au-plus) |
+
+Un mail visible par plusieurs personnes (liste partagée, manager, administrateur) est le même pour tous : sa suppression par l'une d'elles, ou par un jeton de liste, l'efface pour tout le monde. La rétention (7 jours, 1000 mails) reste commune à toute l'instance.
+
+**Pages fermées.** Une organisation, une équipe ou une liste dont vous n'êtes pas membre répond `404`, comme si elle n'existait pas ; une action au-dessus de votre rôle répond `403`. Un administrateur d'organisation ne peut pas se retirer lui-même ni changer son propre rôle. Chaque action est écrite dans `var/log/api.log` (`[organizations] … par « identifiant »`).
+
+#### Brancher un domaine
+
+Attribuer un domaine à une organisation dans le Dashboard ne fait que **répartir** les mails déjà reçus par l'API. Pour que les mails de ce domaine arrivent, il faut aussi, côté serveur Mailpit :
+
+1. un enregistrement **MX** pour ce domaine, vers le serveur Mailpit ([Partie 2 du tutoriel](../docs/mailpit/02-ovh-dns-zone.md#plusieurs-domaines--organisations)) : un par sous-domaine d'organisation, ou un MX joker ; et, pour un domaine d'une autre zone (`fly.gutilabcloud.com`), un MX dans **sa** zone ;
+2. que Mailpit accepte ses destinataires : `MP_SMTP_ALLOWED_RECIPIENTS` ([Partie 1](../docs/mailpit/01-podman.md#plusieurs-domaines)).
+
+Le relais et l'API n'ont rien à configurer : ils transmettent et enregistrent tous les mails que Mailpit accepte.
 
 ## Page Statut
 
@@ -626,6 +721,13 @@ Les heures sont celles de l'horloge de PHP, en UTC dans la base. Le ping enregis
 Un développeur reçoit un jeton `mpt_…` et la liste des adresses de test qui lui sont associées. Il l'envoie dans l'en-tête `Authorization: Bearer …`, depuis n'importe quelle IP.
 
 Le jeton voit les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une de ses adresses, ou correspond à l'un de ses [motifs](#motifs--monapp-mailamnesicdev). Les adresses sont comparées sans tenir compte des majuscules. Une adresse peut être associée à plusieurs jetons.
+
+Deux sortes de jetons, pour les mêmes routes :
+
+| Jeton | Créé par | Ses adresses |
+|---|---|---|
+| **Jeton d'instance** | Un super administrateur, page **Tokens** | Celles (et les motifs) qu'il lui associe, sur n'importe quel domaine |
+| **Jeton de liste** | Un membre d'équipe, sur la page d'une liste ([Organisations, équipes et listes](#organisations-équipes-et-listes)) | Celles de la liste, suivies en direct : elles changent avec la liste |
 
 ### Motifs : `monapp-*@mail.amnesic.dev`
 

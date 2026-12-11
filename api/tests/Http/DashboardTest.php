@@ -327,7 +327,9 @@ final class DashboardTest extends AppTestCase
         $add('monapp-*@test.fr');
         self::assertStringContainsString('Le motif monapp-*@test.fr est déjà associé à ce jeton.', $page());
         $add('monapp@*.test.fr');
-        self::assertStringContainsString('Motif invalide (joker « * » seulement avant le @, 5 au plus).', $page());
+        self::assertStringContainsString('Motif invalide (un seul joker « * », avant le @).', $page());
+        $add('monapp-*-*@test.fr');
+        self::assertStringContainsString('Motif invalide (un seul joker « * », avant le @).', $page());
         $add('pas-une-adresse');
         self::assertStringContainsString('Adresse e-mail invalide.', $page());
         $add('autre@test.fr');

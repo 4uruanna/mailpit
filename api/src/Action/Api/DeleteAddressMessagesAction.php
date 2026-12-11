@@ -47,7 +47,8 @@ final readonly class DeleteAddressMessagesAction
         }
 
         if (AddressPattern::isPattern($address)) {
-            if (AddressPattern::parse($address) === null) {
+            // Seulement l'un des motifs du jeton, tel quel (même un ancien motif à plusieurs jokers).
+            if (!in_array($address, $scope->patterns, true) && AddressPattern::parse($address) === null) {
                 return Json::response($this->responseFactory, 400, [
                     'error' => sprintf('« address » : motif « %s » invalide (%s)', $address, AddressPattern::RULE),
                 ]);

@@ -266,7 +266,9 @@ final class DeveloperRoutesTest extends AppTestCase
 
         $response = $this->get('/v1/messages?address=' . rawurlencode('monapp@*.fr'), $token);
         self::assertSame(400, $response->getStatusCode());
-        self::assertSame(['error' => '« address » : motif « monapp@*.fr » invalide (joker « * » seulement avant le @, 5 au plus)'], self::json($response));
+        self::assertSame(['error' => '« address » : motif « monapp@*.fr » invalide (un seul joker « * », avant le @)'], self::json($response));
+        $response = $this->get('/v1/messages?address=' . rawurlencode('monapp-*-*@test.fr'), $token);
+        self::assertSame(400, $response->getStatusCode(), 'un seul joker par motif');
 
         foreach (['bob@test.fr', 'monapp-1@test.fr.evil.com', 'autre-1@test.fr'] as $address) {
             self::assertSame(403, $this->get('/v1/messages?address=' . rawurlencode($address), $token)->getStatusCode(), $address);
@@ -289,6 +291,24 @@ final class DeveloperRoutesTest extends AppTestCase
         self::assertSame(['a1/part-2', 'p1/part-2'], TempDir::files($this->storageDir));
         self::assertSame(['id' => 'p1', 'deleted' => true], self::json($this->delete('/v1/messages/p1', $token)));
         self::assertSame(['a1/part-2'], TempDir::files($this->storageDir), 'pièces de p1 effacées du disque');
+    }
+
+    public function testLegacyPatternWithSeveralWildcardsStillWorks(): void
+    {
+        // Motif enregistré quand plusieurs jokers étaient permis : il ne peut plus être ajouté, mais
+        // il continue de couvrir ses adresses, et s'utilise tel quel jusqu'à son retrait.
+        $token = $this->patternToken();
+        $this->pdo->exec("UPDATE mailpit_token_addresses SET address = 'mon*-*@test.fr' WHERE address = 'monapp-*@test.fr'");
+
+        $data = self::json($this->get('/v1/messages?address=' . rawurlencode('monapp-2@test.fr'), $token));
+        self::assertSame(['p2'], array_column($data['messages'], 'id'));
+        $data = self::json($this->get('/v1/messages?address=' . rawurlencode('mon*-*@test.fr'), $token));
+        self::assertSame(['p2', 'p1'], array_column($data['messages'], 'id'));
+        self::assertSame(400, $this->get('/v1/messages?address=' . rawurlencode('mon*-*-*@test.fr'), $token)->getStatusCode(), 'pas celui du jeton, et invalide');
+
+        $response = $this->delete('/v1/addresses?address=' . rawurlencode('mon*-*@test.fr'), $token);
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(2, self::json($response)['deleted']);
     }
 
     public function testPatternInAddresses(): void

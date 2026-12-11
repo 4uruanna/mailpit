@@ -16,10 +16,10 @@ use PDO;
  *  - administrateur d'une organisation   : toutes les adresses de ses domaines (« *@domaine ») ;
  *  - manager d'une équipe                : toutes les adresses du préfixe de l'équipe (« qa-*@domaine »),
  *                                          sur chaque domaine de l'organisation ;
- *  - membre d'une équipe                 : les adresses des listes de l'équipe auxquelles il est abonné ;
- *  - tout compte                         : les adresses qu'il a réservées (page « Adresses »).
+ *  - membre d'une équipe                 : les adresses des listes de l'équipe auxquelles il est abonné.
  *
- * Un abonnement ne compte que tant que le compte est membre de l'équipe de la liste.
+ * Un abonnement ne compte que tant que le compte est membre de l'équipe de la liste. Un compte sans
+ * organisation ne voit donc aucun mail.
  */
 final readonly class ScopeResolver
 {
@@ -52,10 +52,8 @@ final readonly class ScopeResolver
             JOIN mailpit_team_members tm ON tm.team_id = l.team_id AND tm.user_id = s.user_id
             JOIN mailpit_list_addresses a ON a.list_id = l.id
             WHERE s.user_id = ?
-            UNION ALL
-            SELECT address FROM mailpit_user_addresses WHERE user_id = ?
             SQL);
-        $statement->execute([$user['id'], $user['id'], $user['id'], $user['id']]);
+        $statement->execute([$user['id'], $user['id'], $user['id']]);
 
         return MailScope::of(array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN)));
     }

@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace App\Tests\Http;
 
 use App\Action\Dashboard\SignUpController;
+use App\Persistence\OrganizationRepository;
+use App\Persistence\TeamRepository;
 use App\Tests\Support\AppTestCase;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Psr\Http\Message\ResponseInterface;
 
 /**
  * Comptes du Dashboard : inscription validée par un administrateur, membres limités aux mails de leurs
- * adresses réservées, rôles, réinitialisation du mot de passe par un administrateur, « Mon compte ».
+ * mails de ses listes, rôles, réinitialisation du mot de passe par un administrateur, « Mon compte ».
  *
  * Plusieurs navigateurs dans un même test : chacun est une session PHP, reprise par son identifiant
  * (browser()). Un processus par test, comme DashboardTest.
@@ -154,12 +156,15 @@ final class MembersTest extends AppTestCase
         // Le membre se connecte : menu sans Tokens, Utilisateurs ni Statut.
         $this->signIn('alice.dupont');
         $body = (string) $this->get('/v1/app/messages')->getBody();
-        self::assertStringContainsString('>Adresses</a>', $body);
+        self::assertStringContainsString('>Organisations</a>', $body);
+        self::assertStringNotContainsString('>Adresses</a>', $body);
         self::assertStringContainsString('<span class="name">alice.dupont</span>', $body);
         self::assertStringNotContainsString('>Tokens</a>', $body);
         self::assertStringNotContainsString('>Utilisateurs', $body);
         self::assertStringNotContainsString('>Statut</a>', $body);
-        self::assertStringContainsString("Vous n'avez réservé aucune adresse", $body);
+        // Sans organisation, un membre ne voit aucun mail.
+        self::assertStringContainsString("Aucun mail à afficher pour l'instant", $body);
+        self::assertSame(404, $this->get('/v1/app/addresses')->getStatusCode(), 'plus d\'adresses réservées par compte');
         self::assertNotSame($adminId, (int) $row['id']);
     }
 
@@ -221,36 +226,48 @@ final class MembersTest extends AppTestCase
         self::assertSame([], $this->row('bob'));
     }
 
-    // ── Membres : adresses réservées et mails ───────────────────────────────────────────────────
+    // ── Membres : mails de leurs listes ──────────────────────────────────────────────────────────
 
-    public function testMemberOnlySeesAndDeletesMailsOfReservedAddresses(): void
+    public function testMemberOnlySeesAndDeletesMailsOfHisLists(): void
     {
-        $this->postMessage(self::payload('m1', ['alice@test.fr']));
-        $this->postMessage(self::payload('m2', ['bob@test.fr'], [['2', 5]]));
+        $this->postMessage(self::payload('m1', ['qa-alice@test.fr']));
+        $this->postMessage(self::payload('m2', ['dev-bob@test.fr'], [['2', 5]]));
         $this->postPart('m2', '2', 'hello');
-        $this->postMessage(self::payload('m3', ['alice@test.fr', 'bob@test.fr']));
-        $this->createUser('alice');
-        $this->createUser('bob');
+        $this->postMessage(self::payload('m3', ['qa-alice@test.fr', 'dev-bob@test.fr']));
+        $aliceId = $this->createUser('alice');
+        $bobId = $this->createUser('bob');
 
+        // Organisation test.fr, équipe QA (qa-) et sa liste « Alice » : alice en est membre, bob non.
+        $organizations = new OrganizationRepository($this->database);
+        $teams = new TeamRepository($this->database);
+        $organization = (int) $organizations->create('Test', 'test.fr');
+        $organizations->addMember($organization, $aliceId, 'member');
+        $organizations->addMember($organization, $bobId, 'member');
+        $team = (int) $teams->create($organization, 'QA', 'qa-');
+        $teams->addMember($team, $aliceId, 'member');
+        $list = (int) $teams->createList($team, 'Alice');
+        $teams->addListAddress($list, 'qa-alice@test.fr');
+        $listPath = sprintf('/v1/app/lists/%d', $list);
+
+        // Membre de l'équipe, mais pas encore abonnée : aucun mail.
         $alice = $this->signIn('alice');
-        $response = $this->post('/v1/app/addresses', ['address' => ' Alice@Test.fr ']);
-        self::assertSame('/v1/app/addresses', $response->getHeaderLine('Location'));
-        self::assertSame('Adresse alice@test.fr réservée : ses mails sont dans Messages.', $this->flash($response));
-        self::assertSame('Vous avez déjà réservé l\'adresse alice@test.fr.', $this->flash($this->post('/v1/app/addresses', ['address' => 'alice@test.fr'])));
-        self::assertSame('Adresse e-mail invalide.', $this->flash($this->post('/v1/app/addresses', ['address' => 'pas-une-adresse'])));
-        $body = (string) $this->get('/v1/app/addresses')->getBody();
-        self::assertMatchesRegularExpression('#<code>alice@test\.fr</code></a></td>\s*<td>2</td>#', $body);
+        $body = (string) $this->get('/v1/app/messages')->getBody();
+        self::assertStringContainsString("Aucun mail à afficher pour l'instant", $body);
+        self::assertStringNotContainsString('Sujet m', $body);
+        self::assertSame(404, $this->get('/v1/app/messages/m1')->getStatusCode());
 
-        // Liste : seulement les mails de ses adresses, et seulement ses adresses dans le filtre.
+        self::assertSame(303, $this->post($listPath . '/subscribe', [], $listPath)->getStatusCode());
+
+        // Liste : seulement les mails des adresses de sa liste, et seulement elles dans le filtre.
         $body = (string) $this->get('/v1/app/messages')->getBody();
         self::assertStringContainsString('Sujet m1', $body);
         self::assertStringContainsString('Sujet m3', $body);
         self::assertStringNotContainsString('Sujet m2', $body);
-        self::assertStringContainsString('value="alice@test.fr"', $body);
-        self::assertStringNotContainsString('value="bob@test.fr"', $body);
-        self::assertStringContainsString('Les mails reçus par vos adresses', $body);
-        // Filtrer sur une adresse qui n'est pas la sienne ne montre rien d'autre.
-        $body = (string) $this->get('/v1/app/messages?address[]=bob@test.fr')->getBody();
+        self::assertStringContainsString('value="qa-alice@test.fr"', $body);
+        self::assertStringNotContainsString('value="dev-bob@test.fr"', $body);
+        self::assertStringContainsString('Les mails reçus par les adresses des listes auxquelles vous êtes abonné', $body);
+        // Filtrer sur une adresse qui n'est pas dans ses listes ne montre rien d'autre.
+        $body = (string) $this->get('/v1/app/messages?address[]=dev-bob@test.fr')->getBody();
         self::assertStringContainsString('Aucun mail pour ces adresses.', $body);
         self::assertStringNotContainsString('Sujet m', $body);
 
@@ -260,29 +277,30 @@ final class MembersTest extends AppTestCase
             self::assertSame(404, $response->getStatusCode(), $path);
             self::assertStringContainsString('<p>Mail inconnu.</p>', (string) $response->getBody(), $path);
         }
-        self::assertSame(200, $this->get('/v1/app/messages/m3')->getStatusCode(), 'reçu aussi par alice');
+        self::assertSame(200, $this->get('/v1/app/messages/m3')->getStatusCode(), 'reçu aussi par qa-alice');
 
-        // Suppressions : sans effet hors de ses adresses.
+        // Suppressions : sans effet hors de ses listes.
         self::assertSame('Ce mail n\'existe plus.', $this->flash($this->post('/v1/app/messages/m2/delete', [], '/v1/app/messages')));
         self::assertSame('1 mail supprimé.', $this->flash($this->post('/v1/app/messages/delete', ['ids' => ['m1', 'm2']], '/v1/app/messages')));
         self::assertSame(['m2', 'm3'], $this->mailpitIds());
 
-        // Une adresse réservée par un autre compte.
+        // bob, dans l'organisation mais dans aucune équipe : aucun mail, pas même ceux de dev-bob@test.fr,
+        // et la liste d'une équipe qui n'est pas la sienne n'existe pas pour lui.
         $this->signIn('bob');
-        self::assertSame('L\'adresse alice@test.fr est déjà réservée par un autre compte.', $this->flash($this->post('/v1/app/addresses', ['address' => 'alice@test.fr'])));
-        self::assertSame('L\'adresse alice@test.fr n\'est pas dans vos adresses.', $this->flash($this->post('/v1/app/addresses/messages/delete', ['address' => 'alice@test.fr'])));
+        $body = (string) $this->get('/v1/app/messages')->getBody();
+        self::assertStringContainsString("Aucun mail à afficher pour l'instant", $body);
+        self::assertStringNotContainsString('Sujet m', $body);
+        self::assertSame(404, $this->get('/v1/app/messages/m2')->getStatusCode());
+        self::assertSame(404, $this->get($listPath)->getStatusCode());
+        self::assertSame('Ce mail n\'existe plus.', $this->flash($this->post('/v1/app/messages/m3/delete', [], '/v1/app/messages')));
         self::assertSame(['m2', 'm3'], $this->mailpitIds());
-
-        // Supprimer tous les mails d'une de ses adresses (m3 l'est aussi pour bob@test.fr).
-        $this->browser($alice);
-        self::assertSame('1 mail de alice@test.fr supprimé.', $this->flash($this->post('/v1/app/addresses/messages/delete', ['address' => 'alice@test.fr'])));
-        self::assertSame(['m2'], $this->mailpitIds());
         self::assertDirectoryExists($this->storageDir . '/m2');
 
-        // Libérer l'adresse : ses mails ne sont plus visibles, et elle est réservable par un autre.
-        self::assertSame('Adresse alice@test.fr libérée.', $this->flash($this->post('/v1/app/addresses/delete', ['address' => 'alice@test.fr'])));
-        self::assertStringContainsString("Vous n'avez réservé aucune adresse", (string) $this->get('/v1/app/messages')->getBody());
-        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_user_addresses'));
+        // Désabonnée : les mails de la liste ne sont plus visibles.
+        $this->browser($alice);
+        self::assertSame(303, $this->post($listPath . '/unsubscribe', [], $listPath)->getStatusCode());
+        self::assertStringContainsString("Aucun mail à afficher pour l'instant", (string) $this->get('/v1/app/messages')->getBody());
+        self::assertSame(404, $this->get('/v1/app/messages/m3')->getStatusCode());
     }
 
     /** @return list<string> */
@@ -298,7 +316,6 @@ final class MembersTest extends AppTestCase
         $this->createUser('admin', 'admin');
 
         $this->signIn('admin');
-        $this->post('/v1/app/addresses', ['address' => 'alice@test.fr']);
 
         $body = (string) $this->get('/v1/app/messages')->getBody();
         self::assertStringContainsString('Sujet m1', $body);
@@ -366,7 +383,7 @@ final class MembersTest extends AppTestCase
         $this->browser();
         self::assertSame(401, $this->post('/v1/app/signin', ['username' => 'alice', 'password' => self::PASSWORD], '/v1/app/signin')->getStatusCode());
         $this->signIn('alice', $provisional, '/v1/app/account');
-        foreach (['/v1/app/messages', '/v1/app/addresses', '/v1/app'] as $path) {
+        foreach (['/v1/app/messages', '/v1/app/organizations', '/v1/app'] as $path) {
             self::assertSame('/v1/app/account', $this->get($path)->getHeaderLine('Location'), $path);
         }
         $body = (string) $this->get('/v1/app/account')->getBody();
@@ -383,7 +400,7 @@ final class MembersTest extends AppTestCase
         self::assertSame('/v1/app/messages', $response->getHeaderLine('Location'));
         self::assertSame('Mot de passe changé.', $this->flash($response));
         self::assertSame(0, (int) $this->row('alice')['must_change_password']);
-        self::assertSame(200, $this->get('/v1/app/addresses')->getStatusCode(), 'session gardée après le changement');
+        self::assertSame(200, $this->get('/v1/app/organizations')->getStatusCode(), 'session gardée après le changement');
 
         // Un autre administrateur aussi ; mais pas son propre compte.
         $this->browser($admin);
@@ -417,17 +434,23 @@ final class MembersTest extends AppTestCase
         $adminId = $this->createUser('admin', 'admin');
         $aliceId = $this->createUser('alice');
         $pendingId = $this->createUser('nouveau', status: 'pending');
-        $this->pdo->prepare('INSERT INTO mailpit_user_addresses (address, user_id) VALUES (?, ?), (?, ?)')
-            ->execute(['alice@test.fr', $aliceId, 'alice2@test.fr', $aliceId]);
+        $organizations = new OrganizationRepository($this->database);
+        $organization = (int) $organizations->create('Acme', 'acme.test.fr');
+        $organizations->addMember($organization, $aliceId, 'admin');
 
         $alice = $this->signIn('alice');
         $admin = $this->signIn('admin');
 
-        // Détail : adresses réservées ; l'administrateur en libère une.
+        // Liste des comptes : nombre d'organisations ; détail : ses organisations, avec son rôle et leurs domaines.
+        self::assertMatchesRegularExpression('#>alice</a>.*?<td><span class="tag">Membre</span></td>\s*<td>1</td>#s', (string) $this->get('/v1/app/users')->getBody());
         $body = (string) $this->get(sprintf('/v1/app/users/%d', $aliceId))->getBody();
-        self::assertStringContainsString('<code>alice2@test.fr</code>', $body);
-        self::assertSame('Adresse alice2@test.fr libérée.', $this->flash($this->post(sprintf('/v1/app/users/%d/addresses/delete', $aliceId), ['address' => 'alice2@test.fr'])));
-        self::assertSame(1, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_user_addresses'));
+        self::assertStringContainsString('<h2>Organisations</h2>', $body);
+        self::assertStringContainsString(sprintf('href="/v1/app/organizations/%d">Acme</a>', $organization), $body);
+        self::assertStringContainsString('<span class="tag accent">Administrateur</span>', $body);
+        self::assertStringContainsString('<code>acme.test.fr</code>', $body);
+        self::assertStringNotContainsString('Adresses réservées', $body);
+        self::assertStringContainsString('Aucune organisation.', (string) $this->get(sprintf('/v1/app/users/%d', $pendingId))->getBody());
+        self::assertSame(404, $this->post(sprintf('/v1/app/users/%d/addresses/delete', $aliceId), ['address' => 'alice@test.fr'])->getStatusCode());
 
         // Promotion : alice voit les pages d'administration dès sa requête suivante.
         self::assertSame('« alice » est maintenant administrateur.', $this->flash($this->post(sprintf('/v1/app/users/%d/role', $aliceId), ['role' => 'admin'])));
@@ -442,14 +465,14 @@ final class MembersTest extends AppTestCase
         self::assertSame('Vous ne pouvez pas supprimer votre propre compte.', $this->flash($this->post(sprintf('/v1/app/users/%d/delete', $adminId))));
         self::assertSame('admin', $this->row('admin')['role']);
 
-        // Refus d'une inscription, suppression d'un compte (ses adresses sont libérées, sa session fermée).
+        // Refus d'une inscription, suppression d'un compte (il quitte ses organisations, sa session est fermée).
         self::assertSame('Inscription de « nouveau » refusée.', $this->flash($this->post(sprintf('/v1/app/users/%d/delete', $pendingId))));
         self::assertSame(
-            'Compte « alice » supprimé, et ses adresses libérées (leurs mails restent).',
+            'Compte « alice » supprimé : il quitte ses organisations, ses équipes et ses listes (les mails restent).',
             $this->flash($this->post(sprintf('/v1/app/users/%d/delete', $aliceId))),
         );
         self::assertSame(['admin'], array_map('strval', $this->pdo->query('SELECT username FROM mailpit_users')->fetchAll(\PDO::FETCH_COLUMN)));
-        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_user_addresses'));
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_organization_members'));
         $this->browser($alice);
         self::assertSame('/v1/app/signin', $this->get('/v1/app/messages')->getHeaderLine('Location'));
 

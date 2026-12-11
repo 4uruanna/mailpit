@@ -142,7 +142,7 @@ final class DashboardTest extends AppTestCase
         $response = $this->request('POST', '/v1/app/signin', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'username' => 'admin', 'password' => 'faux']);
 
         self::assertSame(401, $response->getStatusCode());
-        self::assertStringContainsString('Encore 2 essai(s)', (string) $response->getBody());
+        self::assertStringContainsString('Encore 4 essai(s) avant blocage de 72 heures.', (string) $response->getBody());
         self::assertStringNotContainsString('Aucun administrateur', (string) $response->getBody());
         self::assertSame(1, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_login_attempts'));
     }
@@ -156,7 +156,7 @@ final class DashboardTest extends AppTestCase
 
         self::assertSame(401, $response->getStatusCode());
         $body = (string) $response->getBody();
-        self::assertStringContainsString('Identifiant ou mot de passe incorrect. Encore 2 essai(s) avant blocage de 30 minutes.', $body);
+        self::assertStringContainsString('Identifiant ou mot de passe incorrect. Encore 4 essai(s) avant blocage de 72 heures.', $body);
         self::assertStringContainsString('Aucun administrateur n&#039;existe encore : créez le premier compte avec « php bin/create-admin.php »', $body);
         self::assertSame(1, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_login_attempts'));
     }
@@ -166,27 +166,41 @@ final class DashboardTest extends AppTestCase
         $this->createAdmin();
         $csrf = self::csrf($this->request('GET', '/v1/app/signin', ip: self::OTHER_IP));
         $insert = $this->pdo->prepare('INSERT INTO mailpit_login_attempts (username, ip, ip_key) VALUES (?, ?, ?)');
+        $signIn = fn (string $ip, string $password): ResponseInterface => $this->request('POST', '/v1/app/signin', ip: $ip, form: ['_csrf' => $csrf, 'username' => 'admin', 'password' => $password]);
 
-        // 3 échecs pour admin depuis cette adresse : identifiant bloqué pour elle seule.
-        for ($i = 0; $i < 3; $i++) {
+        // 5e échec pour admin depuis cette adresse : identifiant bloqué 72 heures, pour elle seule.
+        for ($i = 0; $i < 4; $i++) {
             $insert->execute(['admin', self::OTHER_IP, self::OTHER_IP]);
         }
-        $response = $this->request('POST', '/v1/app/signin', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'username' => 'admin', 'password' => self::PASSWORD]);
-        self::assertSame(429, $response->getStatusCode());
-        self::assertStringContainsString('Trop de tentatives pour cet identifiant depuis votre adresse.', (string) $response->getBody());
-        self::assertGreaterThan(1700, (int) $response->getHeaderLine('Retry-After'));
+        $response = $signIn(self::OTHER_IP, 'faux');
+        self::assertSame(401, $response->getStatusCode());
+        self::assertStringContainsString('Identifiant ou mot de passe incorrect. Identifiant bloqué pour 72 heures depuis votre adresse.', (string) $response->getBody());
 
-        // 10 échecs depuis une autre adresse, sur des identifiants différents : adresse bloquée.
-        for ($i = 0; $i < 10; $i++) {
+        $response = $signIn(self::OTHER_IP, self::PASSWORD);
+        self::assertSame(429, $response->getStatusCode());
+        self::assertStringContainsString('Trop de tentatives pour cet identifiant depuis votre adresse. Réessayez dans 72 heure(s).', (string) $response->getBody());
+        self::assertGreaterThan(72 * 3600 - 60, (int) $response->getHeaderLine('Retry-After'));
+        self::assertLessThanOrEqual(72 * 3600, (int) $response->getHeaderLine('Retry-After'));
+
+        // Dernière heure du blocage : le délai est donné en minutes.
+        $this->pdo->exec('UPDATE mailpit_login_blocks SET blocked_until = NOW(6) + INTERVAL 10 MINUTE');
+        self::assertStringContainsString('Réessayez dans 10 minute(s).', (string) $signIn(self::OTHER_IP, self::PASSWORD)->getBody());
+
+        // 30e échec depuis une autre adresse, sur des identifiants différents : adresse bannie.
+        for ($i = 0; $i < 29; $i++) {
             $insert->execute(['inconnu' . $i, '192.0.2.50', '192.0.2.50']);
         }
-        $response = $this->request('POST', '/v1/app/signin', ip: '192.0.2.50', form: ['_csrf' => $csrf, 'username' => 'admin', 'password' => self::PASSWORD]);
-        self::assertSame(429, $response->getStatusCode());
-        self::assertStringContainsString('Trop de tentatives depuis votre adresse.', (string) $response->getBody());
-        self::assertNotSame('', $response->getHeaderLine('Retry-After'));
+        $response = $signIn('192.0.2.50', 'faux');
+        self::assertSame(401, $response->getStatusCode());
+        self::assertStringContainsString('Identifiant ou mot de passe incorrect. Trop de tentatives depuis votre adresse : elle est bannie.', (string) $response->getBody());
+
+        $response = $signIn('192.0.2.50', self::PASSWORD);
+        self::assertSame(403, $response->getStatusCode());
+        self::assertStringContainsString('Trop de tentatives depuis votre adresse : elle est bannie. Contactez un super administrateur', (string) $response->getBody());
+        self::assertSame('', $response->getHeaderLine('Retry-After'), 'pas de date de fin');
 
         // Depuis une troisième adresse, l'administrateur se connecte.
-        $response = $this->request('POST', '/v1/app/signin', ip: '192.0.2.51', form: ['_csrf' => $csrf, 'username' => 'admin', 'password' => self::PASSWORD]);
+        $response = $signIn('192.0.2.51', self::PASSWORD);
         self::assertSame(303, $response->getStatusCode());
         self::assertSame('/v1/app/messages', $response->getHeaderLine('Location'));
     }

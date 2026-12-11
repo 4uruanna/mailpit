@@ -57,7 +57,7 @@ final class OrganizationRepositoryTest extends DatabaseTestCase
         $acme = (int) $this->organizations->create('Acme', 'acme.mail.test.fr');
         $globex = (int) $this->organizations->create('Globex', 'globex.mail.test.fr');
 
-        self::assertSame(['released' => 0], $this->organizations->addDomain($acme, 'fly.autredomaine.com'));
+        self::assertSame('added', $this->organizations->addDomain($acme, 'fly.autredomaine.com'));
         self::assertSame('mine', $this->organizations->addDomain($acme, 'fly.autredomaine.com'));
         self::assertSame('taken', $this->organizations->addDomain($globex, 'fly.autredomaine.com'));
         self::assertSame(['acme.mail.test.fr', 'fly.autredomaine.com'], $this->organizations->domains($acme));
@@ -70,30 +70,18 @@ final class OrganizationRepositoryTest extends DatabaseTestCase
         self::assertFalse($this->organizations->removeDomain($globex, 'fly.autredomaine.com'), 'pas le sien');
         self::assertTrue($this->organizations->removeDomain($acme, 'fly.autredomaine.com'));
         self::assertNull($this->organizations->domainOwner('fly.autredomaine.com'));
-        self::assertSame(['released' => 0], $this->organizations->addDomain($globex, 'fly.autredomaine.com'), 'de nouveau libre');
+        self::assertSame('added', $this->organizations->addDomain($globex, 'fly.autredomaine.com'), 'de nouveau libre');
     }
 
     public function testDomainLimit(): void
     {
         $acme = (int) $this->organizations->create('Acme', 'd0.test.fr');
         for ($i = 1; $i < OrganizationRepository::MAX_DOMAINS; $i++) {
-            self::assertIsArray($this->organizations->addDomain($acme, sprintf('d%d.test.fr', $i)));
+            self::assertSame('added', $this->organizations->addDomain($acme, sprintf('d%d.test.fr', $i)));
         }
 
         self::assertSame('limit', $this->organizations->addDomain($acme, 'de-trop.test.fr'));
         self::assertSame('mine', $this->organizations->addDomain($acme, 'd0.test.fr'), 'déjà le sien : pas une question de limite');
-    }
-
-    public function testAddingADomainReleasesPersonalReservationsOnIt(): void
-    {
-        $alice = $this->user('alice');
-        self::assertSame('reserved', $this->users->reserve($alice, 'alice@fly.test.fr'));
-        self::assertSame('reserved', $this->users->reserve($alice, 'alice@mail.test.fr'));
-        self::assertSame('reserved', $this->users->reserve($alice, 'alice@sous.fly.test.fr'));
-        $acme = (int) $this->organizations->create('Acme', 'acme.mail.test.fr');
-
-        self::assertSame(['released' => 1], $this->organizations->addDomain($acme, 'fly.test.fr'));
-        self::assertSame(['alice@mail.test.fr', 'alice@sous.fly.test.fr'], $this->users->addresses($alice), 'seulement le domaine exact');
     }
 
     public function testRemovingADomainEmptiesItsAddressesFromTheLists(): void

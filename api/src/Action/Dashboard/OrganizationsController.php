@@ -172,20 +172,16 @@ final readonly class OrganizationsController
         }
 
         $result = $this->organizations->addDomain($organization['id'], $domain);
-        if (!is_array($result)) {
+        if ($result !== 'added') {
             return $this->back($path, 'error', match ($result) {
                 'mine'  => sprintf('Le domaine %s est déjà à cette organisation.', $domain),
                 'taken' => sprintf('Le domaine %s appartient déjà à une autre organisation.', $domain),
                 default => sprintf('%d domaines au maximum par organisation.', OrganizationRepository::MAX_DOMAINS),
             });
         }
-        $this->log($user, sprintf('organisation « %s » : domaine %s ajouté (%d réservation(s) libérée(s))', $organization['name'], $domain, $result['released']));
+        $this->log($user, sprintf('organisation « %s » : domaine %s ajouté', $organization['name'], $domain));
 
-        return $this->back($path, 'success', sprintf('Domaine %s ajouté : l\'organisation reçoit les mails de *@%s.', $domain, $domain) . match ($result['released']) {
-            0       => '',
-            1       => ' 1 adresse de ce domaine, réservée par un compte, a été libérée.',
-            default => sprintf(' %d adresses de ce domaine, réservées par des comptes, ont été libérées.', $result['released']),
-        });
+        return $this->back($path, 'success', sprintf('Domaine %s ajouté : l\'organisation reçoit les mails de *@%s.', $domain, $domain));
     }
 
     /** @param array{id: string} $args */

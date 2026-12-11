@@ -32,9 +32,9 @@ final class SettingsTest extends TestCase
         self::assertSame(['host' => 'localhost', 'port' => 3306, 'name' => 'mailpit', 'user' => 'mailpit', 'password' => ''], $settings->db);
         self::assertSame([], $settings->allowedIps);
         self::assertSame(self::TOKEN, $settings->token);
-        self::assertSame(16 * 1024 * 1024, $settings->maxBodySize);
-        self::assertSame(5 * 1024 * 1024, $settings->maxPartSize);
-        self::assertSame(1000, $settings->maxMessages);
+        self::assertSame(8 * 1024 * 1024, $settings->maxBodySize);
+        self::assertSame(8 * 1024 * 1024, $settings->maxPartSize);
+        self::assertSame(4096, $settings->maxMessages);
         self::assertSame(7, $settings->maxAgeDays, 'mails supprimés au bout de 7 jours par défaut');
         self::assertSame(dirname(__DIR__, 2) . '/var/messages', $settings->storageDir);
         self::assertSame([], $settings->trustedProxies);
@@ -147,7 +147,9 @@ final class SettingsTest extends TestCase
         $settings = Settings::fromArray($config);
 
         self::assertSame(['203.0.113.10'], $settings->allowedIps);
-        self::assertSame(1000, $settings->maxMessages);
+        self::assertSame(8 * 1024 * 1024, $settings->maxBodySize);
+        self::assertSame(8 * 1024 * 1024, $settings->maxPartSize);
+        self::assertSame(4096, $settings->maxMessages);
         self::assertSame(7, $settings->maxAgeDays);
         self::assertTrue($settings->forceHttps);
     }

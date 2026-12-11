@@ -201,7 +201,7 @@ Découpage proposé, chaque lot livrable seul :
 | 1. Quelle proposition ? | La 3, **sous-domaines**, et d'autres domaines possibles (`fly.gutilabcloud.com`) | Une organisation possède un ou plusieurs **domaines** entiers (20 au plus), sous-domaine du domaine de test ou tout autre domaine. Un domaine n'appartient qu'à une organisation |
 | 2. Plusieurs organisations par compte ? | Oui | Rôle propre à chaque organisation. Pas de sélecteur : la page **Organisations** les liste toutes, et **Messages** réunit leurs mails |
 | 3. Adresses hors équipe | Sans objet | Pas d'« adresse commune » : hors du préfixe d'une équipe, seuls les administrateurs de l'organisation voient les mails du domaine |
-| 4. Adresses personnelles | Sans objet sur un domaine d'organisation | Les réservations personnelles n'existent plus sur ces domaines (elles restent ailleurs). Elles sont remplacées par l'**abonnement à une liste** |
+| 4. Adresses personnelles | Supprimées | Les adresses réservées par compte n'existent plus (table `mailpit_user_addresses` supprimée par la migration). Elles sont remplacées par l'**abonnement à une liste** : un compte sans organisation ne voit aucun mail |
 | 5. Un rôle par équipe ? | Oui : **manager d'équipe** | Quatre rôles : super administrateur, administrateur d'organisation, manager d'équipe, membre d'équipe |
 | 6. Qui crée les organisations ? | Le **super administrateur** | L'ancien rôle « administrateur » de l'instance, renommé à l'affichage |
 | 7. Suppression | Non tranchée | Inchangée : un mail supprimé l'est pour tout le monde |
@@ -211,6 +211,8 @@ Ce qui diffère des sections 2 et 3 :
 - **Équipe = préfixe réservé** (`qa-` → `qa-*@domaine`, sur chaque domaine de l'organisation), fixé à la création, sans chevauchement entre équipes ;
 - **Listes de mails** : un manager regroupe des adresses et des motifs de l'espace de son équipe dans une liste nommée ; les membres s'y **abonnent** eux-mêmes pour voir ses mails. C'est ce qui remplace les « adresses d'équipe » et les réservations de la proposition ;
 - **Jetons de liste** au lieu des jetons délégués : tout membre de l'équipe crée un jeton pour une liste ; il suit le contenu de la liste ;
-- **Tables** : `mailpit_organizations`, `mailpit_organization_domains`, `mailpit_organization_members`, `mailpit_teams`, `mailpit_team_members`, `mailpit_lists`, `mailpit_list_addresses`, `mailpit_list_subscribers`, et deux colonnes sur `mailpit_tokens` (`list_id`, `created_by`).
+- **Limites** : 4096 mails gardés 7 jours, 8 Mo par corps de mail, 8 Mo par pièce jointe, 255 adresses et motifs par liste ;
+- **Connexion au Dashboard** : 5 échecs en 24 heures pour un identifiant le bloquent 72 heures depuis l'adresse (remis à zéro par une connexion réussie) ; 30 échecs en 24 heures depuis une adresse la bannissent sans limite de durée (jamais remis à zéro) ;
+- **Tables** : `mailpit_organizations`, `mailpit_organization_domains`, `mailpit_organization_members`, `mailpit_teams`, `mailpit_team_members`, `mailpit_lists`, `mailpit_list_addresses`, `mailpit_list_subscribers`, deux colonnes sur `mailpit_tokens` (`list_id`, `created_by`), la table `mailpit_login_blocks` et la colonne `mailpit_login_attempts.cleared` ; `mailpit_user_addresses` disparaît.
 
 Restent à faire, si le besoin se confirme (lot 5 de la section 5) : invitations par lien, suppression par périmètre, rétention et quotas par organisation, journal des actions consultable dans le Dashboard.

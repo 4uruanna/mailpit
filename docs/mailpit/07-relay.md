@@ -23,12 +23,12 @@ Le **relais** (dossier [`relay/`](../../relay/README.md) du dépôt) comble ce m
 
 Ce que le relais apporte :
 
-- **Le mail complet** : en-têtes, texte, HTML, pièces jointes et images intégrées (5 Mo maximum par pièce, réglable côté API). Tout est enregistré par l'API : le relais ne garde rien.
+- **Le mail complet** : en-têtes, texte, HTML, pièces jointes et images intégrées (8 Mo maximum par pièce, réglable côté API). Tout est enregistré par l'API : le relais ne garde rien.
 - **Aucun mail perdu.** Le relais ne pose le tag `relayed` sur un mail dans Mailpit qu'une fois que l'API a confirmé avoir **tout** enregistré. Tant que ce n'est pas le cas, il réessaie (30 s, 1 min, 2 min… puis toutes les heures, sans limite), y compris après un redémarrage. C'est Mailpit qui sert de file d'attente. Mailpit seul, lui, n'essaie qu'une fois.
 - **Un mail à la fois.** Le relais termine un mail (message, pièces jointes une par une, tag) avant de passer au suivant : il n'envoie jamais deux requêtes en même temps à l'API pour les mails. Seul le ping de santé (ci-dessous) part à côté.
 - **Un ping de santé toutes les 30 secondes.** Depuis un processus à part, le relais envoie à l'API sa latence et le nombre de mails en attente et refusés. La page **Statut** du Dashboard de l'API montre ainsi si le relais est connecté, et ses coupures sur 24 heures.
 - **Les plus anciens d'abord.** Après une panne de l'API, le relais rattrape son retard du plus ancien au plus récent : ce sont les plus anciens que Mailpit supprime en premier. Un mail qui attend son nouvel essai ne bloque pas les suivants.
-- **7 jours et 1000 mails au plus, des deux côtés.** Mailpit (`MP_MAX_MESSAGES=1000` et `MP_MAX_AGE=7d`, [Partie 1](01-podman.md#étape-3--créer-le-fichier-de-configuration-de-mailpit)) et l'API (`webhook.max_messages` et `webhook.max_age_days`) suppriment les plus anciens au-delà de 1000, et ceux reçus il y a plus de 7 jours. Côté API, ce nettoyage a lieu après les requêtes du relais (mails et pings de santé), au plus toutes les 15 minutes : aucune tâche planifiée à créer sur l'hébergement.
+- **7 jours et 4096 mails au plus, des deux côtés.** Mailpit (`MP_MAX_MESSAGES=4096` et `MP_MAX_AGE=7d`, [Partie 1](01-podman.md#étape-3--créer-le-fichier-de-configuration-de-mailpit)) et l'API (`webhook.max_messages` et `webhook.max_age_days`) suppriment les plus anciens au-delà de 4096, et ceux reçus il y a plus de 7 jours. Côté API, ce nettoyage a lieu après les requêtes du relais (mails et pings de santé), au plus toutes les 15 minutes : aucune tâche planifiée à créer sur l'hébergement.
 - **Un jeton des deux côtés.** Le relais s'authentifie auprès de l'API avec un jeton configuré dans `relay.env` **et** dans le `config.php` de l'API, envoyé dans un en-tête (jamais dans l'URL : l'API refuse un `?token=…`, qui finirait dans les logs d'accès de l'hébergement).
 - **Rien n'est exposé.** L'interface de Mailpit reste sur `127.0.0.1`, et le relais n'ouvre aucun port sur le serveur.
 
@@ -317,9 +317,9 @@ sudo systemctl restart mailpit mailpit-relay
 
 **Changer le jeton** : générez-en un nouveau (`openssl rand -hex 32`), mettez-le dans le `config.php` de l'API, puis dans `RELAY_API_TOKEN`, et lancez `sudo systemctl restart mailpit-relay`. Entre les deux, le relais reçoit des `401` et réessaie : aucun mail n'est perdu.
 
-Un arrêt du relais ne fait perdre **aucun** mail, même ceux arrivés pendant l'arrêt : au redémarrage, il relaie tous les mails qui n'ont pas encore le tag `relayed`. La seule perte possible est un mail **supprimé de Mailpit** avant d'avoir été relayé (à la main, ou par `MP_MAX_MESSAGES` / `MP_MAX_AGE`). Avec `MP_MAX_MESSAGES=1000` et `MP_MAX_AGE=7d`, cela n'arrive que si plus de 1000 mails arrivent pendant une panne de l'API, ou si elle dure plus de 7 jours.
+Un arrêt du relais ne fait perdre **aucun** mail, même ceux arrivés pendant l'arrêt : au redémarrage, il relaie tous les mails qui n'ont pas encore le tag `relayed`. La seule perte possible est un mail **supprimé de Mailpit** avant d'avoir été relayé (à la main, ou par `MP_MAX_MESSAGES` / `MP_MAX_AGE`). Avec `MP_MAX_MESSAGES=4096` et `MP_MAX_AGE=7d`, cela n'arrive que si plus de 4096 mails arrivent pendant une panne de l'API, ou si elle dure plus de 7 jours.
 
-**Rétention** : gardez la même valeur dans `MP_MAX_MESSAGES` (`/etc/mailpit/mailpit.env`) et dans `webhook.max_messages` (`config.php` de l'API), 1000 par défaut, ainsi que dans `MP_MAX_AGE` et `webhook.max_age_days` (`7d` et `7`). Les deux côtés conservent alors les mêmes mails.
+**Rétention** : gardez la même valeur dans `MP_MAX_MESSAGES` (`/etc/mailpit/mailpit.env`) et dans `webhook.max_messages` (`config.php` de l'API), 4096 par défaut, ainsi que dans `MP_MAX_AGE` et `webhook.max_age_days` (`7d` et `7`). Les deux côtés conservent alors les mêmes mails.
 
 ---
 
@@ -344,9 +344,9 @@ Un arrêt du relais ne fait perdre **aucun** mail, même ceux arrivés pendant l
 | Relais : `HTTP 401` | Jeton différent entre `RELAY_API_TOKEN` et `webhook.token` de l'API, ou `.htaccess` de l'API pas à jour (l'en-tête `Authorization` n'arrive pas à PHP). Le relais réessaie : corrigez, il n'y a rien à relancer |
 | Relais : `HTTP 403` | IP du serveur absente de `allowed_ips` (pensez à l'IPv6). Le relais réessaie : corrigez l'API, il n'y a rien à relancer |
 | Relais : `HTTP 500` | Souvent la base : `sql/schema.sql` pas importé, ou identifiants MySQL faux dans `config.php`. Détail dans `var/log/api.log` |
-| Relais : `trop volumineux pour l'API (…) : envoi d'une version tronquée` | Le JSON du mail (texte + HTML + en-têtes) dépasse `max_body_size` de l'API (16 Mo par défaut) : le relais l'envoie raccourci, avec une note à la fin du texte, et l'API le marque « tronqué ». Le mail complet reste dans Mailpit. Pour le garder entier : augmentez `max_body_size` dans le `config.php` de l'API, puis retirez le tag `relayed` du mail dans Mailpit ([relais](../../relay/README.md#mails-trop-volumineux)) |
+| Relais : `trop volumineux pour l'API (…) : envoi d'une version tronquée` | Le JSON du mail (texte + HTML + en-têtes) dépasse `max_body_size` de l'API (8 Mo par défaut) : le relais l'envoie raccourci, avec une note à la fin du texte, et l'API le marque « tronqué ». Le mail complet reste dans Mailpit. Pour le garder entier : augmentez `max_body_size` dans le `config.php` de l'API, puis retirez le tag `relayed` du mail dans Mailpit ([relais](../../relay/README.md#mails-trop-volumineux)) |
 | Relais : `refusé par l'API (API (message tronqué) refus définitif : HTTP 413 …)` | Même après 3 versions tronquées, l'API (ou un proxy devant elle) refuse le mail. Vérifiez `max_body_size` et `post_max_size` de l'API, puis lancez `retry-failed.php` |
-| Relais : `au-delà de la limite de l'API, seule sa description est enregistrée` | Pièce jointe de plus de 5 Mo (`max_attachment_size`). Normal : le mail est livré sans ce contenu |
+| Relais : `au-delà de la limite de l'API, seule sa description est enregistrée` | Pièce jointe de plus de 8 Mo (`max_attachment_size`). Normal : le mail est livré sans ce contenu |
 | Relais : `API (message) injoignable : …` | Hébergement en panne, DNS ou certificat : le relais réessaie tout seul |
 | Relais : `supprimé de Mailpit avant d'avoir été relayé` | Mail supprimé avant d'être relayé (à la main, ou par `MP_MAX_MESSAGES` / `MP_MAX_AGE`) : il ne peut plus être envoyé |
 | Relais : `Mailpit … : HTTP 400` sur la recherche | Filtre `RELAY_QUERY` mal écrit (syntaxe de recherche de Mailpit) |

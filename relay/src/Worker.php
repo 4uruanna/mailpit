@@ -33,7 +33,7 @@ final class Worker
     /** Marge sur la taille annoncée par Mailpit lors du téléchargement d'une pièce (octets). */
     private const int DOWNLOAD_MARGIN = 1024 * 1024;
 
-    /** Lots lus au plus par passage : 20 × 50 = les 1000 mails que garde Mailpit (MP_MAX_MESSAGES). */
+    /** Lots lus au plus par passage : 20 × 50 = 1000 mails avec le lot par défaut (voir « Limites » dans le README). */
     private const int MAX_WINDOWS = 20;
 
     /**

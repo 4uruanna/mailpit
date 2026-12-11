@@ -33,10 +33,11 @@ final class AddressPatternTest extends TestCase
         yield 'préfixe'                      => ['MonApp-*@mail.amnesic.dev', 'monapp-*@mail.amnesic.dev'];
         yield 'suffixe'                      => ['*-monapp@test.fr', '*-monapp@test.fr'];
         yield 'tout le domaine'              => ['*@test.fr', '*@test.fr'];
-        yield 'plusieurs jokers'             => ['monapp-*-*@test.fr', 'monapp-*-*@test.fr'];
+        yield 'joker au milieu'              => ['monapp-*-test@test.fr', 'monapp-*-test@test.fr'];
         yield 'jokers consécutifs fusionnés' => ['monapp-**@test.fr', 'monapp-*@test.fr'];
-        yield '5 jokers'                     => ['*a*b*c*d*@test.fr', '*a*b*c*d*@test.fr'];
-        yield '6 jokers'                     => ['*a*b*c*d*e*@test.fr', null];
+        yield 'deux jokers'                  => ['monapp-*-*@test.fr', null];
+        yield 'deux jokers, début et fin'    => ['*-monapp-*@test.fr', null];
+        yield 'cinq jokers'                  => ['*a*b*c*d*@test.fr', null];
         yield 'joker dans le domaine'        => ['monapp@*.test.fr', null];
         yield 'joker des deux côtés'         => ['*@*', null];
         yield 'joker seul'                   => ['*', null];

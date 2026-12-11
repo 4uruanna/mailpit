@@ -75,6 +75,7 @@ $showFlash = $flash !== null && !in_array($page, ['signin', 'signup'], true);
                 <p class="nav-label">Boîte de test</p>
                 <?= $navItem('/v1/app/messages', 'inbox', 'Messages', ['messages', 'message']) ?>
                 <?= $navItem('/v1/app/addresses', 'at', 'Adresses', ['addresses']) ?>
+                <?= $navItem('/v1/app/organizations', 'building', 'Organisations', ['organizations', 'organization', 'team', 'mailing-list']) ?>
             </div>
             <?php if ($isAdmin): ?>
             <div class="nav-group">
@@ -93,7 +94,7 @@ $showFlash = $flash !== null && !in_array($page, ['signin', 'signup'], true);
                 <?= $avatar($currentUser, null, 'me') ?>
                 <span class="who">
                     <span class="name"><?= $e($currentUser) ?></span>
-                    <span class="role"><?= $isAdmin ? 'Administrateur' : 'Membre' ?> · Mon compte</span>
+                    <span class="role"><?= $isAdmin ? 'Super administrateur' : 'Membre' ?> · Mon compte</span>
                 </span>
             </a>
             <div class="sidebar-actions">

@@ -1,0 +1,517 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Http;
+
+use App\Persistence\OrganizationRepository;
+use App\Persistence\TeamRepository;
+use App\Tests\Support\AppTestCase;
+use App\Tests\Support\DashboardBrowser;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+
+/**
+ * Organisations (domaines), équipes (préfixes réservés), listes de mails et jetons de liste, avec les
+ * quatre rôles : super administrateur, administrateur d'organisation, manager d'équipe, membre d'équipe.
+ *
+ * Un processus par test, comme MembersTest (plusieurs sessions PHP).
+ */
+#[RunTestsInSeparateProcesses]
+final class OrganizationsTest extends AppTestCase
+{
+    use DashboardBrowser;
+
+    private OrganizationRepository $organizations;
+    private TeamRepository $teams;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        ini_set('session.save_path', $this->storageDir);
+        $this->organizations = new OrganizationRepository($this->database);
+        $this->teams = new TeamRepository($this->database);
+    }
+
+    /**
+     * Acme (acme.mail.test.fr), son équipe QA (qa-), sa liste Inscriptions (qa-inscription@…,
+     * qa-inscription-*@…), et les comptes : root (super administrateur), alice (administratrice d'Acme),
+     * marc (manager de QA), bob et carol (membres de QA), zoe (hors d'Acme).
+     *
+     * @return array{acme: int, qa: int, list: int, users: array<string, int>}
+     */
+    private function acme(): array
+    {
+        $users = ['root' => $this->createUser('root', 'admin')];
+        foreach (['alice', 'marc', 'bob', 'carol', 'zoe'] as $username) {
+            $users[$username] = $this->createUser($username);
+        }
+
+        $acme = (int) $this->organizations->create('Acme', 'acme.mail.test.fr');
+        $this->organizations->addMember($acme, $users['alice'], 'admin');
+        foreach (['marc', 'bob', 'carol'] as $username) {
+            $this->organizations->addMember($acme, $users[$username], 'member');
+        }
+        $qa = (int) $this->teams->create($acme, 'QA', 'qa-');
+        $this->teams->addMember($qa, $users['marc'], 'manager');
+        $this->teams->addMember($qa, $users['bob'], 'member');
+        $this->teams->addMember($qa, $users['carol'], 'member');
+        $list = (int) $this->teams->createList($qa, 'Inscriptions');
+        $this->teams->addListAddress($list, 'qa-inscription@acme.mail.test.fr');
+        $this->teams->addListAddress($list, 'qa-inscription-*@acme.mail.test.fr');
+
+        return ['acme' => $acme, 'qa' => $qa, 'list' => $list, 'users' => $users];
+    }
+
+    /** @return list<string> sujets des mails de la page Messages */
+    private function subjects(string $query = ''): array
+    {
+        preg_match_all('#<a class="subject" href="[^"]*">(Sujet [^<]+)</a>#', $this->page('/v1/app/messages' . $query), $matches);
+        sort($matches[1]);
+
+        return $matches[1];
+    }
+
+    // ── Super administrateur : organisations et domaines ─────────────────────────────────────────
+
+    public function testSuperAdministratorCreatesOrganizationsAndGivesThemDomains(): void
+    {
+        $this->createUser('root', 'admin');
+        $bob = $this->createUser('bob');
+        $this->pdo->prepare('INSERT INTO mailpit_user_addresses (address, user_id) VALUES (?, ?), (?, ?)')
+            ->execute(['bob@fly.autredomaine.com', $bob, 'bob@mail.test.fr', $bob]);
+
+        $this->signIn('root');
+        $body = $this->page('/v1/app/organizations');
+        self::assertStringContainsString('href="/v1/app/organizations" class="nav-item active"', $body);
+        self::assertStringContainsString('Super administrateur · Mon compte', $body);
+        self::assertStringContainsString("Aucune organisation pour l'instant.", $body);
+        self::assertStringContainsString('<label for="name">Nouvelle organisation</label>', $body);
+
+        $form = '/v1/app/organizations';
+        self::assertStringContainsString('Donnez un nom', $this->flash($this->post($form, ['name' => '  ', 'domain' => 'acme.mail.test.fr'], $form)));
+        self::assertStringContainsString('Nom de domaine invalide', $this->flash($this->post($form, ['name' => 'Acme', 'domain' => 'acme'], $form)));
+        self::assertStringContainsString('Nom de domaine invalide', $this->flash($this->post($form, ['name' => 'Acme', 'domain' => '*.mail.test.fr'], $form)));
+
+        $response = $this->post($form, ['name' => ' Acme ', 'domain' => ' @Acme.Mail.Test.fr '], $form);
+        self::assertSame('/v1/app/organizations/1', $response->getHeaderLine('Location'));
+        self::assertSame('Organisation « Acme » créée : elle reçoit les mails de *@acme.mail.test.fr. Ajoutez-lui maintenant un administrateur.', $this->flash($response));
+        self::assertSame('Une organisation s\'appelle déjà « Acme ».', $this->flash($this->post($form, ['name' => 'Acme', 'domain' => 'autre.mail.test.fr'], $form)));
+        self::assertSame('Le domaine acme.mail.test.fr appartient déjà à une organisation.', $this->flash($this->post($form, ['name' => 'Globex', 'domain' => 'acme.mail.test.fr'], $form)));
+
+        // Un autre domaine, hors du domaine de test : les réservations personnelles qui s'y trouvent sont libérées.
+        $page = '/v1/app/organizations/1';
+        $flash = $this->flash($this->post($page . '/domains', ['domain' => 'fly.autredomaine.com'], $page));
+        self::assertSame('Domaine fly.autredomaine.com ajouté : l\'organisation reçoit les mails de *@fly.autredomaine.com. 1 adresse de ce domaine, réservée par un compte, a été libérée.', $flash);
+        self::assertSame('Le domaine fly.autredomaine.com est déjà à cette organisation.', $this->flash($this->post($page . '/domains', ['domain' => 'fly.autredomaine.com'], $page)));
+        self::assertSame(['bob@mail.test.fr'], array_map('strval', $this->pdo->query('SELECT address FROM mailpit_user_addresses')->fetchAll(\PDO::FETCH_COLUMN)));
+
+        $body = $this->page($page);
+        self::assertStringContainsString('<h1>Acme</h1>', $body);
+        self::assertStringContainsString('<code>*@acme.mail.test.fr</code>', $body);
+        self::assertStringContainsString('<code>*@fly.autredomaine.com</code>', $body);
+        self::assertStringContainsString("Supprimer l'organisation</button>", $body);
+
+        // Retrait : jamais le dernier domaine.
+        self::assertStringContainsString('Domaine fly.autredomaine.com retiré', $this->flash($this->post($page . '/domains/delete', ['domain' => 'fly.autredomaine.com'], $page)));
+        self::assertSame('Une organisation garde au moins un domaine : ajoutez-en un autre avant de retirer celui-ci.', $this->flash($this->post($page . '/domains/delete', ['domain' => 'acme.mail.test.fr'], $page)));
+        self::assertSame('Ce domaine n\'est pas à cette organisation.', $this->flash($this->post($page . '/domains/delete', ['domain' => 'inconnu.test.fr'], $page)));
+
+        // La liste : toutes les organisations, même sans en être membre.
+        $body = $this->page('/v1/app/organizations');
+        self::assertStringContainsString('<a href="/v1/app/organizations/1">Acme</a>', $body);
+
+        $response = $this->post($page . '/delete', [], $page);
+        self::assertSame('/v1/app/organizations', $response->getHeaderLine('Location'));
+        self::assertStringContainsString('Organisation « Acme » supprimée', $this->flash($response));
+        self::assertSame(404, $this->get($page)->getStatusCode());
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_organization_domains'));
+    }
+
+    public function testOnlyASuperAdministratorCreatesDeletesAndGivesDomains(): void
+    {
+        $setup = $this->acme();
+        $page = '/v1/app/organizations/' . $setup['acme'];
+
+        // Administratrice de l'organisation : elle la gère, sans toucher à ses domaines ni la supprimer.
+        $this->signIn('alice');
+        $body = $this->page($page);
+        self::assertStringNotContainsString('Ajouter un domaine', $body);
+        self::assertStringNotContainsString("Supprimer l'organisation</button>", $body);
+        self::assertStringNotContainsString('Nouvelle organisation', $this->page('/v1/app/organizations'));
+        foreach ([
+            ['/v1/app/organizations', ['name' => 'Globex', 'domain' => 'globex.mail.test.fr']],
+            [$page . '/domains', ['domain' => 'fly.autredomaine.com']],
+            [$page . '/domains/delete', ['domain' => 'acme.mail.test.fr']],
+            [$page . '/delete', []],
+        ] as [$path, $form]) {
+            self::assertSame(403, $this->post($path, $form)->getStatusCode(), $path);
+        }
+        self::assertSame(['acme.mail.test.fr'], $this->organizations->domains($setup['acme']));
+        self::assertSame(1, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_organizations'));
+    }
+
+    // ── Administrateur d'organisation : membres et équipes ───────────────────────────────────────
+
+    public function testOrganizationAdministratorManagesMembersAndTeams(): void
+    {
+        $setup = $this->acme();
+        $this->createUser('dan');
+        $this->createUser('eve', status: 'pending');
+        $page = '/v1/app/organizations/' . $setup['acme'];
+
+        $this->signIn('alice');
+        $body = $this->page('/v1/app/organizations');
+        self::assertStringContainsString('<a href="' . $page . '">Acme</a>', $body);
+        self::assertStringContainsString('<span class="tag accent">administrateur</span>', $body);
+        self::assertStringContainsString('<a class="subject" href="/v1/app/teams/' . $setup['qa'] . '">QA</a>', $body);
+        self::assertStringContainsString('Membre · Mon compte', $body, 'pas super administratrice');
+
+        // Membres : par identifiant, parmi les comptes validés.
+        self::assertStringContainsString('Aucun compte actif « inconnu »', $this->flash($this->post($page . '/members', ['username' => 'inconnu'], $page)));
+        self::assertStringContainsString('Aucun compte actif « eve »', $this->flash($this->post($page . '/members', ['username' => 'eve'], $page)), 'inscription pas encore validée');
+        self::assertSame('« dan » ajouté à l\'organisation : il peut rejoindre ses équipes.', $this->flash($this->post($page . '/members', ['username' => ' Dan ', 'role' => 'member'], $page)));
+        self::assertSame('« dan » est déjà dans l\'organisation.', $this->flash($this->post($page . '/members', ['username' => 'dan'], $page)));
+        self::assertSame('Rôle inconnu.', $this->flash($this->post($page . '/members', ['username' => 'zoe', 'role' => 'super'], $page)));
+        $dan = (string) $this->scalar("SELECT id FROM mailpit_users WHERE username = 'dan'");
+
+        self::assertSame('« dan » est maintenant administrateur de l\'organisation.', $this->flash($this->post($page . '/members/role', ['user_id' => $dan, 'role' => 'admin'], $page)));
+        self::assertSame('Rôle inchangé.', $this->flash($this->post($page . '/members/role', ['user_id' => $dan, 'role' => 'admin'], $page)));
+        self::assertSame('« dan » est maintenant simple membre de l\'organisation.', $this->flash($this->post($page . '/members/role', ['user_id' => $dan, 'role' => 'member'], $page)));
+        self::assertSame('Ce compte n\'est pas dans l\'organisation.', $this->flash($this->post($page . '/members/role', ['user_id' => (string) $setup['users']['zoe'], 'role' => 'admin'], $page)));
+        // Jamais soi-même : il reste toujours quelqu'un pour gérer l'organisation.
+        $alice = (string) $setup['users']['alice'];
+        self::assertSame('Vous ne pouvez pas changer votre propre rôle.', $this->flash($this->post($page . '/members/role', ['user_id' => $alice, 'role' => 'member'], $page)));
+        self::assertSame('Vous ne pouvez pas vous retirer vous-même de l\'organisation.', $this->flash($this->post($page . '/members/delete', ['user_id' => $alice], $page)));
+
+        // Retirer un membre le retire de ses équipes et de leurs listes.
+        $this->teams->subscribe($setup['list'], $setup['users']['bob']);
+        self::assertSame('« bob » retiré de l\'organisation, de ses équipes et de leurs listes.', $this->flash($this->post($page . '/members/delete', ['user_id' => (string) $setup['users']['bob']], $page)));
+        self::assertNull($this->teams->role($setup['qa'], $setup['users']['bob']));
+        self::assertFalse($this->teams->isSubscribed($setup['list'], $setup['users']['bob']));
+
+        // Équipes : un nom, et un préfixe qui ne recouvre celui d'aucune autre.
+        self::assertStringContainsString('Préfixe invalide', $this->flash($this->post($page . '/teams', ['name' => 'Dev', 'prefix' => '.dev'], $page)));
+        self::assertStringContainsString('Donnez un nom à l\'équipe', $this->flash($this->post($page . '/teams', ['name' => '', 'prefix' => 'dev-'], $page)));
+        self::assertSame('Une équipe de cette organisation s\'appelle déjà « QA ».', $this->flash($this->post($page . '/teams', ['name' => 'QA', 'prefix' => 'autre-'], $page)));
+        self::assertStringContainsString('Le préfixe « qa-mobile- » recouvre celui d\'une autre équipe', $this->flash($this->post($page . '/teams', ['name' => 'Mobile', 'prefix' => 'QA-Mobile-'], $page)));
+        $response = $this->post($page . '/teams', ['name' => 'Dev', 'prefix' => 'Dev-*'], $page);
+        self::assertMatchesRegularExpression('#^/v1/app/teams/\d+$#', $response->getHeaderLine('Location'));
+        self::assertSame('Équipe « Dev » créée : les adresses dev-*@… lui sont réservées.', $this->flash($response));
+        $dev = (int) $this->scalar("SELECT id FROM mailpit_teams WHERE name = 'Dev'");
+
+        // Elle nomme les managers, et gère chaque équipe sans en être membre.
+        $team = '/v1/app/teams/' . $dev;
+        $body = $this->page($team);
+        self::assertStringContainsString('<code>dev-*@acme.mail.test.fr</code>', $body);
+        self::assertStringContainsString('<option value="manager">Manager</option>', $body);
+        self::assertSame('« dan » est maintenant manager de l\'équipe.', $this->flash($this->post($team . '/members', ['user_id' => $dan, 'role' => 'manager'], $team)));
+        self::assertSame('« dan » est maintenant simple membre de l\'équipe.', $this->flash($this->post($team . '/members/role', ['user_id' => $dan, 'role' => 'member'], $team)));
+        self::assertStringContainsString('Ce compte n\'est pas dans l\'organisation', $this->flash($this->post($team . '/members', ['user_id' => (string) $setup['users']['zoe']], $team)));
+
+        $response = $this->post($team . '/delete', [], $team);
+        self::assertSame($page, $response->getHeaderLine('Location'));
+        self::assertStringContainsString('Équipe « Dev » supprimée', $this->flash($response));
+    }
+
+    public function testOrganizationPagesAreClosedToOtherAccounts(): void
+    {
+        $setup = $this->acme();
+        $page = '/v1/app/organizations/' . $setup['acme'];
+
+        // Simple membre de l'organisation : elle existe, mais sa page est réservée à ses administrateurs.
+        $this->signIn('bob');
+        $response = $this->get($page);
+        self::assertSame(403, $response->getStatusCode());
+        self::assertStringContainsString('Page réservée aux administrateurs de l&#039;organisation.', (string) $response->getBody());
+        self::assertSame(403, $this->post($page . '/members', ['username' => 'zoe'])->getStatusCode());
+        self::assertSame(403, $this->post($page . '/teams', ['name' => 'Dev', 'prefix' => 'dev-'])->getStatusCode());
+        // Il ne voit que ses équipes.
+        $this->teams->create($setup['acme'], 'Dev', 'dev-');
+        $body = $this->page('/v1/app/organizations');
+        self::assertStringContainsString('Acme', $body);
+        self::assertStringNotContainsString('href="' . $page . '"', $body);
+        self::assertStringContainsString('>QA</a>', $body);
+        self::assertStringNotContainsString('>Dev</a>', $body);
+
+        // Hors de l'organisation : elle n'existe pas, ni ses équipes, ni leurs listes.
+        $this->signIn('zoe');
+        self::assertStringContainsString("Vous n'êtes dans aucune organisation.", $this->page('/v1/app/organizations'));
+        foreach ([$page, '/v1/app/teams/' . $setup['qa'], '/v1/app/lists/' . $setup['list'], '/v1/app/organizations/999', '/v1/app/teams/999', '/v1/app/lists/999'] as $path) {
+            self::assertSame(404, $this->get($path)->getStatusCode(), $path);
+        }
+        self::assertSame(404, $this->post($page . '/members', ['username' => 'zoe'])->getStatusCode());
+        self::assertSame(404, $this->post('/v1/app/lists/' . $setup['list'] . '/subscribe')->getStatusCode());
+        self::assertSame(404, $this->post('/v1/app/lists/' . $setup['list'] . '/tokens', ['name' => 'Jeton'])->getStatusCode());
+        self::assertNull($this->organizations->role($setup['acme'], $setup['users']['zoe']));
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_tokens'));
+
+        // Sans session : la connexion.
+        $this->browser();
+        self::assertSame('/v1/app/signin', $this->get('/v1/app/organizations')->getHeaderLine('Location'));
+    }
+
+    // ── Manager d'équipe : membres et listes ─────────────────────────────────────────────────────
+
+    public function testTeamManagerManagesMembersAndLists(): void
+    {
+        $setup = $this->acme();
+        $dan = (string) $this->createUser('dan');
+        $this->organizations->addMember($setup['acme'], (int) $dan, 'member');
+        $team = '/v1/app/teams/' . $setup['qa'];
+
+        $this->signIn('marc');
+        $body = $this->page($team);
+        self::assertStringContainsString('<h1>QA</h1>', $body);
+        self::assertStringContainsString('<code>qa-*@acme.mail.test.fr</code>', $body);
+        self::assertStringContainsString('<option value="' . $dan . '">dan</option>', $body, 'comptes de l\'organisation hors de l\'équipe');
+        self::assertStringContainsString('>alice</option>', $body, 'l\'administratrice de l\'organisation en est aussi membre');
+        self::assertStringNotContainsString('<option value="manager">', $body, 'seul un administrateur de l\'organisation nomme un manager');
+        self::assertStringNotContainsString("Supprimer l'équipe</button>", $body);
+
+        // Membres : de simples membres seulement.
+        self::assertSame('« dan » ajouté à l\'équipe : il peut s\'abonner à ses listes.', $this->flash($this->post($team . '/members', ['user_id' => $dan], $team)));
+        self::assertSame('« dan » est déjà dans l\'équipe.', $this->flash($this->post($team . '/members', ['user_id' => $dan], $team)));
+        self::assertSame('Seul un administrateur de l\'organisation nomme un manager.', $this->flash($this->post($team . '/members', ['user_id' => (string) $setup['users']['alice'], 'role' => 'manager'], $team)));
+        self::assertSame(403, $this->post($team . '/members/role', ['user_id' => $dan, 'role' => 'manager'], $team)->getStatusCode());
+        self::assertSame('Seul un administrateur de l\'organisation retire un manager.', $this->flash($this->post($team . '/members/delete', ['user_id' => (string) $setup['users']['marc']], $team)));
+        self::assertSame(403, $this->post($team . '/delete', [], $team)->getStatusCode());
+        self::assertSame('« dan » retiré de l\'équipe et de ses listes.', $this->flash($this->post($team . '/members/delete', ['user_id' => $dan], $team)));
+        self::assertSame('Ce compte n\'est pas dans l\'équipe.', $this->flash($this->post($team . '/members/delete', ['user_id' => $dan], $team)));
+
+        // Listes : un nom, puis des adresses et des motifs dans l'espace de l'équipe seulement.
+        self::assertSame('Une liste de cette équipe s\'appelle déjà « Inscriptions ».', $this->flash($this->post($team . '/lists', ['name' => 'Inscriptions'], $team)));
+        $response = $this->post($team . '/lists', ['name' => ' Factures '], $team);
+        self::assertMatchesRegularExpression('#^/v1/app/lists/\d+$#', $response->getHeaderLine('Location'));
+        self::assertSame('Liste « Factures » créée. Ajoutez-lui maintenant des adresses.', $this->flash($response));
+        $list = $response->getHeaderLine('Location');
+
+        self::assertSame('Adresse qa-facture@acme.mail.test.fr ajoutée à la liste.', $this->flash($this->post($list . '/addresses', ['address' => ' QA-Facture@Acme.Mail.Test.fr '], $list)));
+        self::assertSame('L\'adresse qa-facture@acme.mail.test.fr est déjà dans la liste.', $this->flash($this->post($list . '/addresses', ['address' => 'qa-facture@acme.mail.test.fr'], $list)));
+        self::assertSame('Motif qa-facture-*@acme.mail.test.fr ajouté à la liste.', $this->flash($this->post($list . '/addresses', ['address' => 'qa-facture-**@acme.mail.test.fr'], $list)));
+        self::assertSame('Adresse e-mail invalide.', $this->flash($this->post($list . '/addresses', ['address' => 'pas-une-adresse'], $list)));
+        self::assertStringContainsString('Motif invalide', $this->flash($this->post($list . '/addresses', ['address' => 'qa-x@*.test.fr'], $list)));
+        foreach ([
+            'dev-1@acme.mail.test.fr'  => 'L\'adresse dev-1@acme.mail.test.fr est hors de l\'espace de l\'équipe : attendu sous la forme qa-*@acme.mail.test.fr.',
+            'qa-1@mail.test.fr'        => 'L\'adresse qa-1@mail.test.fr est hors de l\'espace de l\'équipe : attendu sous la forme qa-*@acme.mail.test.fr.',
+            '*@acme.mail.test.fr'      => 'Le motif *@acme.mail.test.fr est hors de l\'espace de l\'équipe : attendu sous la forme qa-*@acme.mail.test.fr.',
+            'q*@acme.mail.test.fr'     => 'Le motif q*@acme.mail.test.fr est hors de l\'espace de l\'équipe : attendu sous la forme qa-*@acme.mail.test.fr.',
+        ] as $address => $message) {
+            self::assertSame($message, $this->flash($this->post($list . '/addresses', ['address' => $address], $list)));
+        }
+
+        $body = $this->page($list);
+        self::assertStringContainsString('<h1>', $body);
+        self::assertStringContainsString('<code>qa-facture-*@acme.mail.test.fr</code>', $body);
+        self::assertStringContainsString('<span class="tag accent" title="Toutes les adresses qui correspondent à ce motif">motif</span>', $body);
+        self::assertSame('Motif qa-facture-*@acme.mail.test.fr retiré de la liste.', $this->flash($this->post($list . '/addresses/delete', ['address' => 'qa-facture-*@acme.mail.test.fr'], $list)));
+        self::assertSame('L\'adresse qa-inconnue@acme.mail.test.fr n\'est pas dans la liste.', $this->flash($this->post($list . '/addresses/delete', ['address' => 'qa-inconnue@acme.mail.test.fr'], $list)));
+
+        $response = $this->post($list . '/delete', [], $list);
+        self::assertSame($team, $response->getHeaderLine('Location'));
+        self::assertSame('Liste « Factures » supprimée, avec ses jetons (les mails restent).', $this->flash($response));
+
+        // Un simple membre voit l'équipe et ses listes, sans rien y gérer.
+        $this->signIn('bob');
+        $body = $this->page($team);
+        self::assertStringNotContainsString('Nouvelle liste', $body);
+        self::assertStringNotContainsString('Ajouter un membre', $body);
+        self::assertStringNotContainsString('>Retirer</button>', $body);
+        $inscriptions = '/v1/app/lists/' . $setup['list'];
+        self::assertStringNotContainsString('Ajouter une adresse ou un motif', $this->page($inscriptions));
+        foreach ([
+            [$team . '/lists', ['name' => 'Autre']],
+            [$team . '/members', ['user_id' => $dan]],
+            [$team . '/members/delete', ['user_id' => (string) $setup['users']['carol']]],
+            [$inscriptions . '/addresses', ['address' => 'qa-1@acme.mail.test.fr']],
+            [$inscriptions . '/addresses/delete', ['address' => 'qa-inscription@acme.mail.test.fr']],
+            [$inscriptions . '/delete', []],
+        ] as [$path, $form]) {
+            self::assertSame(403, $this->post($path, $form)->getStatusCode(), $path);
+        }
+        self::assertCount(2, $this->teams->listAddresses($setup['list']));
+    }
+
+    // ── Qui voit quels mails ─────────────────────────────────────────────────────────────────────
+
+    public function testEachRoleSeesItsOwnShareOfTheMails(): void
+    {
+        $setup = $this->acme();
+        $this->teams->create($setup['acme'], 'Dev', 'dev-');
+        $this->organizations->create('Globex', 'globex.mail.test.fr');
+        $this->postMessage(self::payload('m1', ['qa-inscription@acme.mail.test.fr']));
+        $this->postMessage(self::payload('m2', ['qa-inscription-42@acme.mail.test.fr'], [['2', 5]]));
+        $this->postPart('m2', '2', 'hello');
+        $this->postMessage(self::payload('m3', ['qa-facture@acme.mail.test.fr']));
+        $this->postMessage(self::payload('m4', ['dev-1@acme.mail.test.fr']));
+        $this->postMessage(self::payload('m5', ['qa-inscription@globex.mail.test.fr']));
+        $this->postMessage(self::payload('m6', ['qa-inscription@mail.test.fr']));
+
+        // Super administrateur : tout.
+        $this->signIn('root');
+        self::assertSame(['Sujet m1', 'Sujet m2', 'Sujet m3', 'Sujet m4', 'Sujet m5', 'Sujet m6'], $this->subjects());
+
+        // Administratrice de l'organisation : tous les mails de ses domaines.
+        $this->signIn('alice');
+        self::assertSame(['Sujet m1', 'Sujet m2', 'Sujet m3', 'Sujet m4'], $this->subjects());
+        $body = $this->page('/v1/app/messages');
+        self::assertStringContainsString('tous ceux de vos espaces', $body);
+        self::assertStringContainsString('<code>*@acme.mail.test.fr</code>', $body);
+        self::assertStringContainsString('value="dev-1@acme.mail.test.fr"', $body, 'filtre : les adresses de ses domaines');
+        self::assertStringNotContainsString('value="qa-inscription@globex.mail.test.fr"', $body);
+        self::assertSame(['Sujet m4'], $this->subjects('?address[]=dev-1@acme.mail.test.fr'));
+        self::assertSame([], $this->subjects('?address[]=qa-inscription@globex.mail.test.fr'));
+        self::assertSame(404, $this->get('/v1/app/messages/m5')->getStatusCode());
+
+        // Manager : tout le préfixe de son équipe, abonné ou non.
+        $this->signIn('marc');
+        self::assertSame(['Sujet m1', 'Sujet m2', 'Sujet m3'], $this->subjects());
+        self::assertSame(200, $this->get('/v1/app/messages/m3')->getStatusCode());
+        self::assertSame(404, $this->get('/v1/app/messages/m4')->getStatusCode(), 'autre équipe');
+        self::assertSame(404, $this->get('/v1/app/messages/m6')->getStatusCode(), 'même adresse, hors du domaine de l\'organisation');
+
+        // Membre : rien avant de s'abonner, puis les mails de la liste (adresse et motif).
+        $bob = $this->signIn('bob');
+        self::assertSame([], $this->subjects());
+        self::assertStringContainsString('abonnez-vous à une liste', $this->page('/v1/app/messages'));
+        $list = '/v1/app/lists/' . $setup['list'];
+        self::assertStringContainsString("S'abonner</button>", $this->page($list));
+        self::assertSame('Vous êtes abonné à « Inscriptions » : ses mails sont dans Messages.', $this->flash($this->post($list . '/subscribe', [], $list)));
+        self::assertSame('Vous êtes déjà abonné à « Inscriptions ».', $this->flash($this->post($list . '/subscribe', [], $list)));
+        self::assertStringContainsString('<span class="tag ok">abonné</span>', $this->page($list));
+        self::assertStringContainsString('<span class="tag ok">abonné</span>', $this->page('/v1/app/teams/' . $setup['qa']));
+
+        self::assertSame(['Sujet m1', 'Sujet m2'], $this->subjects());
+        $body = $this->page('/v1/app/messages');
+        self::assertStringContainsString('value="qa-inscription-42@acme.mail.test.fr"', $body, 'adresse couverte par le motif de la liste');
+        self::assertStringNotContainsString('value="qa-facture@acme.mail.test.fr"', $body);
+        self::assertSame(['Sujet m2'], $this->subjects('?address[]=qa-inscription-42@acme.mail.test.fr'));
+        self::assertSame([], $this->subjects('?address[]=qa-facture@acme.mail.test.fr'));
+        self::assertSame(200, $this->get('/v1/app/messages/m2')->getStatusCode());
+        self::assertSame('hello', (string) $this->get('/v1/app/messages/m2/parts/2')->getBody());
+        self::assertSame(404, $this->get('/v1/app/messages/m3')->getStatusCode(), 'même équipe, autre liste');
+        // Suppression : seulement ce qu'il voit.
+        self::assertSame('1 mail supprimé.', $this->flash($this->post('/v1/app/messages/delete', ['ids' => ['m1', 'm3', 'm4']], '/v1/app/messages')));
+        self::assertSame(5, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_messages'));
+
+        // Carol, membre de la même équipe, n'est pas abonnée.
+        $this->signIn('carol');
+        self::assertSame([], $this->subjects());
+
+        // Désabonné, ou retiré de l'équipe : plus rien.
+        $this->browser($bob);
+        self::assertSame('Vous n\'êtes plus abonné à « Inscriptions ».', $this->flash($this->post($list . '/unsubscribe', [], $list)));
+        self::assertSame('Vous n\'étiez pas abonné à « Inscriptions ».', $this->flash($this->post($list . '/unsubscribe', [], $list)));
+        self::assertSame([], $this->subjects());
+        $this->post($list . '/subscribe', [], $list);
+        self::assertSame(['Sujet m2'], $this->subjects());
+        $this->teams->removeMember($setup['qa'], $setup['users']['bob']);
+        self::assertSame([], $this->subjects());
+        self::assertSame(404, $this->get($list)->getStatusCode());
+    }
+
+    public function testOnlyTeamMembersSubscribe(): void
+    {
+        $setup = $this->acme();
+        $list = '/v1/app/lists/' . $setup['list'];
+
+        // L'administratrice de l'organisation gère la liste sans être membre de l'équipe.
+        $this->signIn('alice');
+        $body = $this->page($list);
+        self::assertStringContainsString("Seuls les membres de l'équipe s'y abonnent.", $body);
+        self::assertStringNotContainsString("S'abonner</button>", $body);
+        self::assertStringContainsString('Ajouter une adresse ou un motif', $body);
+        self::assertSame('Seuls les membres de l\'équipe s\'abonnent à ses listes.', $this->flash($this->post($list . '/subscribe', [], $list)));
+        self::assertSame([], $this->teams->subscribers($setup['list']));
+    }
+
+    public function testAddressesOfAnOrganizationDomainCannotBeReserved(): void
+    {
+        $this->acme();
+
+        $this->signIn('zoe');
+        $flash = $this->flash($this->post('/v1/app/addresses', ['address' => 'qa-inscription@Acme.Mail.Test.fr'], '/v1/app/addresses'));
+        self::assertSame('Le domaine acme.mail.test.fr appartient à une organisation : ses adresses ne se réservent pas, abonnez-vous à une liste de votre équipe.', $flash);
+        self::assertSame('Adresse zoe@mail.test.fr réservée : ses mails sont dans Messages.', $this->flash($this->post('/v1/app/addresses', ['address' => 'zoe@mail.test.fr'], '/v1/app/addresses')));
+        self::assertSame(1, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_user_addresses'));
+    }
+
+    // ── Jetons de liste ──────────────────────────────────────────────────────────────────────────
+
+    public function testTeamMemberCreatesATokenForAList(): void
+    {
+        $setup = $this->acme();
+        $this->postMessage(self::payload('m1', ['qa-inscription@acme.mail.test.fr']));
+        $this->postMessage(self::payload('m2', ['qa-inscription-42@acme.mail.test.fr']));
+        $this->postMessage(self::payload('m3', ['qa-facture@acme.mail.test.fr']));
+        $list = '/v1/app/lists/' . $setup['list'];
+
+        $bob = $this->signIn('bob');
+        self::assertStringContainsString('Donnez un nom au jeton', $this->flash($this->post($list . '/tokens', ['name' => ' '], $list)));
+        $response = $this->post($list . '/tokens', ['name' => 'Tests de bout en bout'], $list);
+        self::assertSame($list, $response->getHeaderLine('Location'));
+
+        // Le jeton est affiché une seule fois, avec un exemple en https://.
+        $body = $this->page($list);
+        self::assertStringContainsString('Jeton « Tests de bout en bout » créé : il voit les mails des adresses de cette liste.', html_entity_decode($body, ENT_QUOTES));
+        self::assertSame(1, preg_match('#<code class="code secret" data-copy-source>(mpt_[0-9a-f]{48})</code>#', $body, $match));
+        $token = $match[1];
+        self::assertStringContainsString("curl -s -H 'Authorization: Bearer $token' 'https://api.test/v1/messages?address=qa-inscription-essai@acme.mail.test.fr&amp;limit=5'", $body);
+        $body = $this->page($list);
+        self::assertStringNotContainsString($token, $body);
+        self::assertStringContainsString('<code>' . substr($token, 0, 12) . '…</code>', $body);
+        self::assertMatchesRegularExpression('#<td>bob\s*<span class="tag">vous</span></td>#', $body);
+        self::assertSame([$setup['list'], $setup['users']['bob']], [
+            (int) $this->scalar('SELECT list_id FROM mailpit_tokens'),
+            (int) $this->scalar('SELECT created_by FROM mailpit_tokens'),
+        ]);
+
+        // Par l'API : les mails des adresses de la liste, rien d'autre.
+        $api = fn (string $method, string $path) => $this->request($method, $path, ['Authorization' => 'Bearer ' . $token], ip: self::OTHER_IP);
+        $data = self::json($api('GET', '/v1/messages'));
+        self::assertEqualsCanonicalizing(['m1', 'm2'], array_column($data['messages'], 'id'));
+        self::assertSame(['m2'], array_column(self::json($api('GET', '/v1/messages?address=qa-inscription-42@acme.mail.test.fr'))['messages'], 'id'));
+        self::assertSame(403, $api('GET', '/v1/messages?address=qa-facture@acme.mail.test.fr')->getStatusCode());
+        self::assertSame(404, $api('GET', '/v1/messages/m3')->getStatusCode());
+        self::assertSame(200, $api('GET', '/v1/messages/m2')->getStatusCode());
+        self::assertSame(
+            [['address' => 'qa-inscription-*@acme.mail.test.fr', 'messages' => 1, 'pattern' => true], ['address' => 'qa-inscription@acme.mail.test.fr', 'messages' => 1, 'pattern' => false]],
+            self::json($api('GET', '/v1/addresses'))['addresses'],
+        );
+        // Le jeton suit la liste : une adresse ajoutée par le manager vaut dès l'appel suivant.
+        $this->teams->addListAddress($setup['list'], 'qa-facture@acme.mail.test.fr');
+        self::assertSame(200, $api('GET', '/v1/messages/m3')->getStatusCode());
+        $this->teams->removeListAddress($setup['list'], 'qa-facture@acme.mail.test.fr');
+        self::assertSame(404, $api('GET', '/v1/messages/m3')->getStatusCode());
+        self::assertSame(200, $api('DELETE', '/v1/messages/m1')->getStatusCode());
+        self::assertSame(404, $api('DELETE', '/v1/messages/m3')->getStatusCode(), 'hors de la liste');
+
+        $tokenId = (int) $this->scalar('SELECT id FROM mailpit_tokens');
+        $delete = sprintf('%s/tokens/%d/delete', $list, $tokenId);
+
+        // Une autre membre le voit dans la liste, sans pouvoir le supprimer.
+        $this->signIn('carol');
+        $body = $this->page($list);
+        self::assertStringContainsString('Tests de bout en bout', $body);
+        self::assertStringNotContainsString('action="' . $delete . '"', $body);
+        self::assertSame(403, $this->post($delete, [], $list)->getStatusCode());
+
+        // Pour le super administrateur, ce n'est pas un jeton d'instance : il est sur la page de sa liste.
+        $this->signIn('root');
+        self::assertStringNotContainsString('Tests de bout en bout', $this->page('/v1/app/tokens'));
+        self::assertSame(404, $this->get('/v1/app/tokens/' . $tokenId)->getStatusCode());
+        self::assertSame(404, $this->post(sprintf('/v1/app/tokens/%d/addresses', $tokenId), ['address' => '*@acme.mail.test.fr'])->getStatusCode(), 'pas d\'adresse hors de la liste');
+        self::assertSame(404, $this->post(sprintf('/v1/app/lists/%d/tokens/999/delete', $setup['list']))->getStatusCode());
+        self::assertSame(200, $api('GET', '/v1/messages')->getStatusCode());
+
+        // Son créateur le supprime (le manager le pourrait aussi) : l'API le refuse aussitôt.
+        $this->browser($bob);
+        self::assertSame('Jeton « Tests de bout en bout » supprimé.', $this->flash($this->post($delete, [], $list)));
+        self::assertSame(401, $api('GET', '/v1/messages')->getStatusCode());
+
+        $this->post($list . '/tokens', ['name' => 'Autre'], $list);
+        $this->signIn('marc');
+        $delete = sprintf('%s/tokens/%d/delete', $list, (int) $this->scalar('SELECT id FROM mailpit_tokens'));
+        self::assertStringContainsString('action="' . $delete . '"', $this->page($list));
+        self::assertSame('Jeton « Autre » supprimé.', $this->flash($this->post($delete, [], $list)));
+    }
+}

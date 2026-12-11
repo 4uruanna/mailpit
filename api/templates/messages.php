@@ -5,8 +5,8 @@
  * @var int $pages
  * @var int $perPage
  * @var App\Dashboard\MessageFilter $filter
- * @var array<string, int> $recipients adresse => nombre de mails (pour un membre : ses adresses réservées)
- * @var list<string>|null $reserved adresses réservées d'un membre ; null pour un administrateur (tous les mails)
+ * @var array<string, int> $recipients adresse => nombre de mails (seulement les adresses que le compte voit)
+ * @var App\Auth\MailScope $scope ce que le compte voit : tout (super administrateur), ou des adresses et des motifs
  * @var callable $e
  * @var callable $url
  * @var callable $date
@@ -35,12 +35,17 @@ $detailQuery = $filter->query();
     <div>
         <h1>Messages</h1>
         <p class="page-desc">
-        <?php if ($reserved === null): ?>
+        <?php if ($scope->isAll()): ?>
             Tous les mails reçus par Mailpit et transmis par le relais.
-        <?php elseif ($reserved === []): ?>
-            Vous n'avez réservé aucune adresse : <a href="<?= $e($url('/v1/app/addresses')) ?>">réservez une adresse</a> pour voir ses mails ici.
+        <?php elseif ($scope->isEmpty()): ?>
+            Vous n'avez réservé aucune adresse : <a href="<?= $e($url('/v1/app/addresses')) ?>">réservez une adresse</a> pour voir ses mails ici,
+            ou abonnez-vous à une liste de l'une de <a href="<?= $e($url('/v1/app/organizations')) ?>">vos équipes</a>.
+        <?php elseif ($scope->patterns === []): ?>
+            Les mails reçus par vos adresses (<a href="<?= $e($url('/v1/app/addresses')) ?>">Mes adresses</a>) et par les listes auxquelles vous êtes abonné
+            (<a href="<?= $e($url('/v1/app/organizations')) ?>">Organisations</a>).
         <?php else: ?>
-            Les mails reçus par vos adresses (<a href="<?= $e($url('/v1/app/addresses')) ?>">Mes adresses</a>).
+            Les mails reçus par vos adresses, vos listes, et tous ceux de vos espaces :
+            <?php foreach ($scope->patterns as $i => $pattern): ?><?= $i > 0 ? ', ' : '' ?><code><?= $e($pattern) ?></code><?php endforeach; ?>.
         <?php endif; ?>
         </p>
     </div>

@@ -11,10 +11,11 @@
  */
 
 $baseUrl = $origin . $url('');
+$npm = 'https://www.npmjs.com/package/amnesic-mail-sdk';
 ?>
 <section class="section prose" id="installation" aria-labelledby="installation-titre">
     <h2 id="installation-titre">Installation</h2>
-    <p>Le SDK <code>amnesic-mail-sdk</code> appelle l'API pour vos tests de bout en bout en TypeScript (Playwright, Vitest, Jest…). Node.js 22 ou plus.</p>
+    <p>Le SDK <a href="<?= $e($npm) ?>" target="_blank" rel="noopener"><code>amnesic-mail-sdk</code></a>, publié sur npm, appelle l'API pour vos tests de bout en bout en TypeScript (Playwright, Vitest, Jest…). Node.js 22 ou plus.</p>
     <?= $code('npm install --save-dev amnesic-mail-sdk') ?>
     <?= $code("import { AmnesicMailClient } from 'amnesic-mail-sdk';\n\nconst mail = new AmnesicMailClient({\n  baseUrl: '" . $e($baseUrl) . "', // sans /v1\n  token: process.env.AMNESIC_MAIL_TOKEN!,  // un jeton de liste\n});") ?>
     <p>Le jeton est un <a href="<?= $e($doc('jetons')) ?>">jeton de liste</a>, à garder dans une variable d'environnement : le SDK ne l'envoie que dans l'en-tête, et ne l'écrit dans aucun message d'erreur.</p>
@@ -54,5 +55,6 @@ $baseUrl = $origin . $url('');
             </tbody>
         </table>
     </div>
-    <p>Les erreurs de l'API deviennent des <code>ApiError</code> (avec <code>status</code>) ; les erreurs réseau, les <code>429</code> (<a href="<?= $e($doc('jetons', 'limite')) ?>">limite de requêtes</a>, après le délai de <code>Retry-After</code>) et les <code>5xx</code> sont relancées deux fois avant d'échouer. Le détail est dans le fichier <code>sdk/README.md</code> du dépôt.</p>
+    <p>Les erreurs de l'API deviennent des <code>ApiError</code> (avec <code>status</code>) ; les erreurs réseau, les <code>429</code> (<a href="<?= $e($doc('jetons', 'limite')) ?>">limite de requêtes</a>, après le délai de <code>Retry-After</code>) et les <code>5xx</code> sont relancées deux fois avant d'échouer.</p>
+    <p>Le détail (options, objets renvoyés, erreurs, exemple Playwright) est sur la <a href="<?= $e($npm) ?>" target="_blank" rel="noopener">page npm du paquet</a>.</p>
 </section>

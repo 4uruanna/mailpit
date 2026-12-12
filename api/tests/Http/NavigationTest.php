@@ -564,7 +564,12 @@ final class NavigationTest extends AppTestCase
         // Exemples avec l'URL de l'API, en https://.
         self::assertStringContainsString("'https://api.test/v1/messages?address=qa-inscription@acme.mail.mondomaine.fr&amp;limit=1'", $this->page('/v1/app/docs/api'));
         self::assertStringContainsString('https://api.test/v1/messages?address=$ADRESSE&amp;since=$DEPUIS&amp;wait=60&amp;limit=1', $this->page('/v1/app/docs/attendre'));
-        self::assertStringContainsString("baseUrl: 'https://api.test', // sans /v1", $this->page('/v1/app/docs/sdk'));
+        $sdk = $this->page('/v1/app/docs/sdk');
+        self::assertStringContainsString("baseUrl: 'https://api.test', // sans /v1", $sdk);
+        // Le SDK s'installe depuis npm, et sa page npm donne le détail (et non un fichier du dépôt).
+        self::assertStringContainsString('npm install --save-dev amnesic-mail-sdk', $sdk);
+        self::assertStringContainsString('<a href="https://www.npmjs.com/package/amnesic-mail-sdk" target="_blank" rel="noopener">page npm du paquet</a>', $sdk);
+        self::assertStringNotContainsString('sdk/README.md', $sdk);
         // Le renommage d'une équipe, documenté pour ses administrateurs.
         self::assertStringContainsString('<h2 id="renommer-titre">Renommer ou supprimer une équipe</h2>', $this->page('/v1/app/docs/organisations'));
 

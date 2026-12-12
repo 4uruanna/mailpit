@@ -14,9 +14,9 @@ $baseUrl = $origin . $url('');
 ?>
 <section class="section prose" id="installation" aria-labelledby="installation-titre">
     <h2 id="installation-titre">Installation</h2>
-    <p>Le SDK <code>@gutilab/amnesic-mail</code> appelle l'API pour vos tests de bout en bout en TypeScript (Playwright, Vitest, Jest…). Node.js 22 ou plus.</p>
-    <?= $code('npm install --save-dev @gutilab/amnesic-mail') ?>
-    <?= $code("import { AmnesicMailClient } from '@gutilab/amnesic-mail';\n\nconst mail = new AmnesicMailClient({\n  baseUrl: '" . $e($baseUrl) . "', // sans /v1\n  token: process.env.AMNESIC_MAIL_TOKEN!,  // un jeton de liste\n});") ?>
+    <p>Le SDK <code>amnesic-mail-sdk</code> appelle l'API pour vos tests de bout en bout en TypeScript (Playwright, Vitest, Jest…). Node.js 22 ou plus.</p>
+    <?= $code('npm install --save-dev amnesic-mail-sdk') ?>
+    <?= $code("import { AmnesicMailClient } from 'amnesic-mail-sdk';\n\nconst mail = new AmnesicMailClient({\n  baseUrl: '" . $e($baseUrl) . "', // sans /v1\n  token: process.env.AMNESIC_MAIL_TOKEN!,  // un jeton de liste\n});") ?>
     <p>Le jeton est un <a href="<?= $e($doc('jetons')) ?>">jeton de liste</a>, à garder dans une variable d'environnement : le SDK ne l'envoie que dans l'en-tête, et ne l'écrit dans aucun message d'erreur.</p>
 </section>
 
@@ -34,7 +34,7 @@ $baseUrl = $origin . $url('');
 <section class="section prose" id="extraire" aria-labelledby="extraire-titre">
     <h2 id="extraire-titre">Extraire un code ou un lien</h2>
     <p>Des fonctions sans requête, qui prennent un mail complet (ou un texte) :</p>
-    <?= $code("import { extractCode, extractLink, extractLinks } from '@gutilab/amnesic-mail';\n\nextractCode(message);                                   // premier nombre de 6 chiffres, ou null\nextractCode(message, { length: 4 });                    // un code à 4 chiffres\nextractLinks(message, { filter: '/reset-password' });   // les liens qui contiennent ce texte\nextractLink(message, { filter: /\\/confirmer\\?token=/ }); // le premier qui correspond, ou null") ?>
+    <?= $code("import { extractCode, extractLink, extractLinks } from 'amnesic-mail-sdk';\n\nextractCode(message);                                   // premier nombre de 6 chiffres, ou null\nextractCode(message, { length: 4 });                    // un code à 4 chiffres\nextractLinks(message, { filter: '/reset-password' });   // les liens qui contiennent ce texte\nextractLink(message, { filter: /\\/confirmer\\?token=/ }); // le premier qui correspond, ou null") ?>
 </section>
 
 <section class="section prose" id="methodes" aria-labelledby="methodes-titre">

@@ -1,11 +1,11 @@
-# @gutilab/amnesic-mail
+# amnesic-mail-sdk
 
-SDK **Node.js** typé (TypeScript) pour l'[API Mailpit](../api/README.md) : avec un **jeton développeur** `mpt_…`, il lit, attend et supprime les mails de test reçus par les adresses de la liste du jeton.
+SDK **Node.js** typé (TypeScript) pour l'[API Mailpit](https://github.com/4uruanna/mailpit/blob/main/api/README.md) : avec un **jeton développeur** `mpt_…`, il lit, attend et supprime les mails de test reçus par les adresses de la liste du jeton.
 
 Pensé pour les tests de bout en bout : déclencher une inscription, **attendre** le mail, y lire le **code** ou le **lien**.
 
 ```ts
-import { AmnesicMailClient, extractCode } from '@gutilab/amnesic-mail';
+import { AmnesicMailClient, extractCode } from 'amnesic-mail-sdk';
 
 const mail = new AmnesicMailClient({
   baseUrl: 'https://api.mondomaine.fr',
@@ -45,14 +45,14 @@ const code = extractCode(message);               // « 482913 »
 ## Installation
 
 ```bash
-npm install --save-dev @gutilab/amnesic-mail
+npm install --save-dev amnesic-mail-sdk
 ```
 
 Node.js **22** ou plus (`fetch` intégré).
 
 ## Le jeton
 
-Le jeton est un **jeton de liste** : dans le Dashboard de l'API, un manager de l'équipe met dans une liste les adresses de test du développeur, ou un **motif** comme `monapp-*@test.mondomaine.fr`, qui couvre toutes les adresses commençant par `monapp-` ; puis un membre de l'équipe crée le jeton sur la page de la liste (voir [Jetons développeurs](../api/README.md#jetons-développeurs) et [Motifs](../api/README.md#motifs--monapp-mailamnesicdev)). Le jeton ne voit que les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une des adresses de la liste, ou correspond à l'un de ses motifs. La liste est lue à chaque appel : une adresse que le manager y ajoute est vue aussitôt.
+Le jeton est un **jeton de liste** : dans le Dashboard de l'API, un manager de l'équipe met dans une liste les adresses de test du développeur, ou un **motif** comme `monapp-*@test.mondomaine.fr`, qui couvre toutes les adresses commençant par `monapp-` ; puis un membre de l'équipe crée le jeton sur la page de la liste (voir [Jetons développeurs](https://github.com/4uruanna/mailpit/blob/main/api/README.md#jetons-développeurs) et [Motifs](https://github.com/4uruanna/mailpit/blob/main/api/README.md#motifs--monapp-mailamnesicdev)). Le jeton ne voit que les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une des adresses de la liste, ou correspond à l'un de ses motifs. La liste est lue à chaque appel : une adresse que le manager y ajoute est vue aussitôt.
 
 Le jeton suit son créateur : il est supprimé (l'API répond alors `401`) dès que celui-ci ne voit plus l'équipe, par exemple s'il en est retiré ou si son compte est supprimé. Pour une CI, faites-le créer par un compte qui restera dans l'équipe.
 
@@ -131,14 +131,14 @@ Comment ça marche :
 
 - **Mails incomplets.** Le relais envoie un mail, puis ses pièces jointes une par une : un mail n'est renvoyé que lorsqu'il est complet (`complete: true`).
 
-> ⚠️ Chaque attente occupe un processus PHP et une connexion MySQL sur l'hébergement de l'API (voir [Attendre un mail](../api/README.md#attendre-un-mail--wait-et-since)). Évitez des dizaines d'attentes en parallèle.
+> ⚠️ Chaque attente occupe un processus PHP et une connexion MySQL sur l'hébergement de l'API (voir [Attendre un mail](https://github.com/4uruanna/mailpit/blob/main/api/README.md#attendre-un-mail--wait-et-since)). Évitez des dizaines d'attentes en parallèle.
 
 ## Lire un code ou un lien
 
 Fonctions pures, sans requête : elles prennent un `Message` (mail complet), un `MessageSummary`, ou directement un texte.
 
 ```ts
-import { extractCode, extractLink, extractLinks } from '@gutilab/amnesic-mail';
+import { extractCode, extractLink, extractLinks } from 'amnesic-mail-sdk';
 
 extractCode(message);                                  // premier nombre de 6 chiffres isolé, ou null
 extractCode(message, { length: 4 });                   // un PIN à 4 chiffres
@@ -239,7 +239,7 @@ Toutes les erreurs du SDK héritent d'`AmnesicMailError` :
 | `WaitTimeoutError` | `waitForMessage()` : aucun mail à temps | `timeout` |
 
 ```ts
-import { NotFoundError, WaitTimeoutError } from '@gutilab/amnesic-mail';
+import { NotFoundError, WaitTimeoutError } from 'amnesic-mail-sdk';
 
 try {
   await mail.getMessage(id);
@@ -272,7 +272,7 @@ await mail.waitForMessage({ address, since, signal: AbortSignal.timeout(120_000)
 
 ```ts
 import { expect, test } from '@playwright/test';
-import { AmnesicMailClient, extractCode, extractLink } from '@gutilab/amnesic-mail';
+import { AmnesicMailClient, extractCode, extractLink } from 'amnesic-mail-sdk';
 
 const mail = new AmnesicMailClient({
   baseUrl: process.env.AMNESIC_MAIL_URL!,
@@ -304,8 +304,8 @@ Pour des tests en parallèle, donnez à chacun **sa propre adresse** : leurs mai
 
 Le paquet est en **ESM** seul.
 
-- Projet ESM (`"type": "module"`, `.mjs`) : `import { AmnesicMailClient } from '@gutilab/amnesic-mail'`.
-- Projet CommonJS : `require('@gutilab/amnesic-mail')` fonctionne à partir de Node.js **22.12** (`require` d'un module ESM). Sinon : `const { AmnesicMailClient } = await import('@gutilab/amnesic-mail')`.
+- Projet ESM (`"type": "module"`, `.mjs`) : `import { AmnesicMailClient } from 'amnesic-mail-sdk'`.
+- Projet CommonJS : `require('amnesic-mail-sdk')` fonctionne à partir de Node.js **22.12** (`require` d'un module ESM). Sinon : `const { AmnesicMailClient } = await import('amnesic-mail-sdk')`.
 - TypeScript : `"moduleResolution": "nodenext"` (ou `"bundler"`). Avec `"module": "node16"`, un fichier CommonJS ne peut pas importer le paquet : passez à `"nodenext"`.
 
 Les déclarations de types (`.d.ts`) sont incluses, avec les sources (`src/`) pour « Aller à la définition ».
@@ -343,14 +343,17 @@ Les tests tournent dans GitHub Actions à chaque `push` (job **SDK** de `.github
 
 ## Publier sur npm
 
-1. Changez la version dans **`package.json` et `src/version.ts`** (un test vérifie qu'elles sont égales).
-2. Connectez-vous à un compte npm qui peut publier dans le scope `@gutilab` : `npm login`.
-3. Publiez depuis `sdk/` :
+Le paquet s'appelle **`amnesic-mail-sdk`**, sans scope : il est public d'office.
+
+1. Sauf pour la toute première publication (0.1.0), changez la version dans **`package.json` et `src/version.ts`** (un test vérifie qu'elles sont égales). Une version déjà publiée ne peut pas l'être une seconde fois.
+2. Connectez-vous au compte npm propriétaire du paquet (le premier qui le publie en devient propriétaire) : `npm login`, puis `npm whoami` pour vérifier.
+3. Depuis `sdk/`, vérifiez le contenu sans rien envoyer : `npm ci`, `npm run build`, puis `npm pack --dry-run` (`dist/` n'est pas dans git : sans le build, il manque à la liste ; attendu : `dist/`, `src/`, `README.md`, `LICENSE`, `package.json`, et ni `tests/` ni `node_modules/`).
+4. Publiez depuis `sdk/` :
 
    ```bash
    npm publish
    ```
 
-   `prepublishOnly` vérifie les types, lance les tests et compile `dist/` avant l'envoi. `publishConfig.access` vaut `public` : un paquet à scope serait privé sinon.
+   `prepublishOnly` vérifie les types, lance les tests et compile `dist/` avant l'envoi. Avec la double authentification, npm demande un code à usage unique (ou `npm publish --otp=123456`).
 
-Pour vérifier le contenu sans publier : `npm pack --dry-run`.
+La page du paquet est ensuite `https://www.npmjs.com/package/amnesic-mail-sdk`. Les liens de ce README vers l'API pointent vers GitHub : ils fonctionnent aussi depuis npm.

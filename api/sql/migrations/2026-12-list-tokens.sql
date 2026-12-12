@@ -10,7 +10,9 @@
 --     utilisent reçoivent 401 dès l'import. Remplacez-les par des jetons de liste : un manager met les
 --     adresses dans une liste de son équipe, puis un membre de l'équipe crée le jeton sur la page de
 --     la liste ;
---  2. les jetons de liste dont le créateur a été supprimé (created_by NULL) sont supprimés ;
+--  2. les jetons de liste dont le créateur n'existe plus sont supprimés : created_by NULL (compte
+--     supprimé), ou compte supprimé pendant qu'un import interrompu de ce fichier avait retiré la clé
+--     étrangère du créateur ;
 --  3. les jetons de liste dont le créateur ne voit plus l'équipe (ni membre de l'équipe, ni
 --     administrateur de son organisation, ni super administrateur) sont supprimés : c'est la règle
 --     que l'application applique désormais à chaque retrait ou rétrogradation ;
@@ -32,8 +34,13 @@ SET SESSION sql_mode = IF(@@SESSION.sql_mode = '', 'STRICT_TRANS_TABLES', CONCAT
 -- 1. Jetons d'instance (leurs adresses suivent : clé étrangère ON DELETE CASCADE).
 DELETE FROM mailpit_tokens WHERE list_id IS NULL;
 
--- 2. Jetons dont le créateur a été supprimé.
-DELETE FROM mailpit_tokens WHERE created_by IS NULL;
+-- 2. Jetons dont le créateur n'existe plus. created_by NULL : compte supprimé (ancienne clé ON DELETE
+-- SET NULL). created_by sans compte : compte supprimé alors que la clé manquait (import interrompu
+-- d'une version antérieure de ce fichier, avant l'étape 5) ; sans ce nettoyage, la clé ne pourrait
+-- pas être recréée (#1452) et le jeton resterait accepté par l'API, sans apparaître sur aucune page.
+DELETE t FROM mailpit_tokens t
+LEFT JOIN mailpit_users u ON u.id = t.created_by
+WHERE u.id IS NULL;
 
 -- 3. Jetons dont le créateur ne voit plus l'équipe de la liste (même règle que
 -- App\Persistence\TokenRepository::deleteWhereCreatorLostAccess, pour tous les comptes).

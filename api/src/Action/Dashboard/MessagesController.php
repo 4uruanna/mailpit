@@ -155,17 +155,18 @@ final readonly class MessagesController
             default                                                      => 'none',
         };
         $subject = $message['subject'] !== '' ? $message['subject'] : '(sans sujet)';
+        $filter = MessageFilter::fromQuery($query);
 
         return $this->view->render('message', [
             'message'      => $message,
-            'filter'       => MessageFilter::fromQuery($query),
+            'filter'       => $filter,
             'context'      => $context,
             'tab'          => $tab,
             'content'      => $view,
             'hasText'      => $hasText,
             'hasHtml'      => $hasHtml,
             'remoteImages' => ($query['images'] ?? '') === '1',
-        ], title: $subject, breadcrumb: $context->crumbsWith(self::shorten($subject)));
+        ], title: $subject, breadcrumb: $context->crumbsWith(self::shorten($subject), query: $filter->query()));
     }
 
     /**

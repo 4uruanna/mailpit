@@ -86,7 +86,7 @@ $code = static fn (string $text): string => '<pre class="code-block"><code>' . $
         <table>
             <thead><tr><th>Requête</th><th>Réponse</th></tr></thead>
             <tbody>
-                <tr><td class="nowrap"><code>GET /v1/messages</code></td><td>Les mails de la liste, du plus récent au plus ancien, en résumé (sans leur corps). Paramètres : <code>address</code> (une adresse de la liste, ou un de ses motifs), <code>limit</code> (5 par défaut, 25 au plus), <code>page</code> ou <code>offset</code>, <code>since</code>, <code>wait</code>.</td></tr>
+                <tr><td class="nowrap"><code>GET /v1/messages</code></td><td>Les mails de la liste, du plus récent au plus ancien, en résumé (sans leur corps). Paramètres : <code>address</code> (une adresse de la liste, une adresse couverte par l'un de ses motifs, ou l'un de ses motifs tel quel), <code>limit</code> (5 par défaut, 25 au plus), <code>page</code> ou <code>offset</code>, <code>since</code>, <code>wait</code>.</td></tr>
                 <tr><td class="nowrap"><code>GET /v1/messages/{id}</code></td><td>Un mail complet : texte, HTML, en-têtes, pièces jointes.</td></tr>
                 <tr><td class="nowrap"><code>DELETE /v1/messages/{id}</code></td><td>Supprime ce mail (il reste dans Mailpit).</td></tr>
                 <tr><td class="nowrap"><code>GET /v1/addresses</code></td><td>Les adresses et motifs de la liste, avec leur nombre de mails.</td></tr>
@@ -123,7 +123,7 @@ $code = static fn (string $text): string => '<pre class="code-block"><code>' . $
             <thead><tr><th>Code</th><th>Cause</th></tr></thead>
             <tbody>
                 <tr><td><code>401</code></td><td>Jeton absent, inconnu ou supprimé.</td></tr>
-                <tr><td><code>403</code></td><td><code>address</code> n'est pas une adresse (ou un motif) de la liste du jeton.</td></tr>
+                <tr><td><code>403</code></td><td><code>address</code> n'est ni une adresse de la liste du jeton, ni couverte par l'un de ses motifs, ni l'un de ses motifs.</td></tr>
                 <tr><td><code>404</code></td><td>Mail inconnu, ou reçu par aucune adresse de la liste.</td></tr>
                 <tr><td><code>400</code></td><td>Paramètre invalide (<code>limit</code>, <code>since</code>, <code>wait</code>…).</td></tr>
             </tbody>

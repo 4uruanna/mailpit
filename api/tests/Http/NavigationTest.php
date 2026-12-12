@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Http;
 
+use App\Dashboard\Session;
 use App\Persistence\OrganizationRepository;
 use App\Persistence\TeamRepository;
 use App\Tests\Support\AppTestCase;
 use App\Tests\Support\DashboardBrowser;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Psr\Http\Message\ResponseInterface;
+use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
  * Navigation du Dashboard : barre latérale (Accueil, une section par organisation du compte,
@@ -96,6 +99,22 @@ final class NavigationTest extends AppTestCase
 
             return [$label, $href];
         }, $items[1]);
+    }
+
+    /**
+     * Requête d'un navigateur dont la session n'est désignée que par son cookie, comme en production :
+     * une URL inconnue (404) ou une méthode refusée (405) n'ouvre la session que si le cookie est là.
+     */
+    private function withCookie(string $sessionId, string $method, string $path): ResponseInterface
+    {
+        $this->browser($sessionId);
+        $request = new ServerRequestFactory()->createServerRequest($method, 'https://api.test' . $path, [
+            'REMOTE_ADDR' => self::BROWSER_IP,
+            'HTTPS'       => 'on',
+            'SERVER_PORT' => '443',
+        ])->withCookieParams([Session::COOKIE => $sessionId]);
+
+        return $this->handle($request);
     }
 
     /** @return string barre latérale de la page */
@@ -236,6 +255,67 @@ final class NavigationTest extends AppTestCase
             self::crumbs($this->page('/v1/app/users/' . $bob)),
         );
         self::assertSame([['Accueil', '/v1/app'], ['Administration', null], ['Statut', null]], self::crumbs($this->page('/v1/app/status')));
+    }
+
+    public function testBreadcrumbLeadsBackToTheFilteredList(): void
+    {
+        $setup = $this->acme();
+        $qa = '/v1/app/teams/' . $setup['qa'];
+
+        $this->signIn('marc');
+        $filtered = $qa . '?address%5B0%5D=qa-facture%40acme.mail.test.fr&sort=asc';
+        self::assertStringContainsString('<a class="subject" href="' . $qa . '/messages/m2?address%5B0%5D=qa-facture%40acme.mail.test.fr&amp;sort=asc">', $this->page($filtered));
+
+        // Le lien de l'équipe, dans le fil d'Ariane du mail, ramène à la même liste ; son entrée de la barre latérale reste active.
+        $body = $this->page($qa . '/messages/m2?address%5B0%5D=qa-facture%40acme.mail.test.fr&sort=asc');
+        self::assertSame(
+            [['Accueil', '/v1/app'], ['Acme', '/v1/app/organizations/' . $setup['acme']], ['QA', htmlspecialchars($filtered)], ['Sujet m2', null]],
+            self::crumbs($body),
+        );
+        self::assertStringContainsString('<a href="' . $qa . '" class="nav-item active">', self::sidebar($body));
+
+        // Sans filtre : le lien nu.
+        self::assertSame(['QA', $qa], self::crumbs($this->page($qa . '/messages/m2'))[2]);
+        self::assertSame(['Mails', '/v1/app/messages?sort=asc'], self::crumbs($this->page('/v1/app/messages/m2?sort=asc'))[1]);
+    }
+
+    public function testErrorPagesRecheckTheSessionBeforeShowingOrganizations(): void
+    {
+        $setup = $this->acme();
+        $lists = '/v1/app/lists/' . $setup['list'] . '/tokens';
+
+        // Compte valide : la page 404 garde sa barre latérale, avec ses organisations.
+        $bob = $this->signIn('bob');
+        $response = $this->withCookie($bob, 'GET', '/v1/app/nimporte-quoi');
+        self::assertSame(404, $response->getStatusCode());
+        $body = (string) $response->getBody();
+        self::assertStringContainsString('aria-label="Organisation Acme"', $body);
+        self::assertStringContainsString('<span class="nav-text">QA</span>', $body);
+
+        // Mot de passe changé depuis une autre session : celle-ci est fermée, même par une page d'erreur.
+        $this->pdo->exec("UPDATE mailpit_users SET password = 'autre haché' WHERE username = 'bob'");
+        foreach ([['GET', '/v1/app/nimporte-quoi', 404], ['GET', $lists, 405]] as [$method, $path, $status]) {
+            $response = $this->withCookie($bob, $method, $path);
+            self::assertSame($status, $response->getStatusCode(), $path);
+            $body = (string) $response->getBody();
+            self::assertStringNotContainsString('Acme', $body, $path);
+            self::assertStringNotContainsString('Déconnexion', $body, $path);
+        }
+
+        // Super administrateur rétrogradé, simple membre d'Acme : ni Administration ni les équipes d'Acme.
+        $this->organizations->addMember($setup['acme'], (int) $this->scalar("SELECT id FROM mailpit_users WHERE username = 'root'"), 'member');
+        $root = $this->signIn('root');
+        $body = (string) $this->withCookie($root, 'GET', '/v1/app/nimporte-quoi')->getBody();
+        self::assertStringContainsString('<span class="nav-text">QA</span>', $body);
+        self::assertStringContainsString('Administration', $body);
+        $this->pdo->exec("UPDATE mailpit_users SET role = 'member' WHERE username = 'root'");
+        $body = (string) $this->withCookie($root, 'GET', '/v1/app/nimporte-quoi')->getBody();
+        self::assertStringContainsString('aria-label="Organisation Acme"', $body);
+        self::assertStringContainsString('Déconnexion', $body, 'session toujours valide');
+        self::assertStringNotContainsString('<span class="nav-text">QA</span>', $body);
+        self::assertStringNotContainsString('Administration', $body);
+        // Son rôle est relu pour la suite de la session.
+        self::assertSame(403, $this->get('/v1/app/users')->getStatusCode());
     }
 
     // ── Mails de chaque page ─────────────────────────────────────────────────────────────────────

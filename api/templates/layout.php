@@ -19,7 +19,7 @@
  * @var string $content HTML de la page (déjà échappé)
  * @var string|null $title
  * @var string $page nom du gabarit affiché
- * @var list<array{label: string, path: ?string}>|null $breadcrumb fil d'Ariane après la racine
+ * @var list<array{label: string, path: ?string, href?: string}>|null $breadcrumb fil d'Ariane après la racine (href : lien, s'il diffère du chemin)
  *      (l'Accueil) : [] sur l'Accueil, null sur une page sans fil d'Ariane
  * @var list<array{id: int, name: string, role: string, manage: bool, teams: list<array{id: int, name: string, role: ?string}>}> $navigation
  * @var string|null $currentUser identifiant du compte connecté
@@ -185,7 +185,7 @@ $showBreadcrumb = $breadcrumb !== null && $breadcrumb !== [];
                         <?php if ($i === array_key_last($breadcrumb)): ?>
                             <span class="crumb-current" aria-current="page"><?= $e($crumb['label']) ?></span>
                         <?php elseif ($crumb['path'] !== null): ?>
-                            <a href="<?= $e($url($crumb['path'])) ?>"><?= $e($crumb['label']) ?></a>
+                            <a href="<?= $e($url($crumb['href'] ?? $crumb['path'])) ?>"><?= $e($crumb['label']) ?></a>
                         <?php else: ?>
                             <span><?= $e($crumb['label']) ?></span>
                         <?php endif; ?>

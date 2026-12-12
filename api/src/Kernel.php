@@ -276,7 +276,7 @@ final class Kernel
 
         // Attrape toutes les erreurs des routes et des middlewares ajoutés avant lui. Réponses JSON,
         // sauf sous /v1/app : page HTML d'erreur du Dashboard, avec ses en-têtes de sécurité.
-        $errorPage = new ErrorPage($view, $session, $https, $responseFactory, $settings->basePath);
+        $errorPage = new ErrorPage($view, $session, $https, $responseFactory, $settings->basePath, $users);
         $errorHandler = new ErrorHandler($app->getCallableResolver(), $responseFactory, $errorPage);
         $errorHandler->forceContentType('application/json');
         $errorMiddleware = $app->addErrorMiddleware($settings->debug, true, true);

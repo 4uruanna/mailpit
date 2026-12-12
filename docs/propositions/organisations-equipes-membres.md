@@ -199,7 +199,7 @@ Découpage proposé, chaque lot livrable seul :
 | Question | Décision | Ce qui a été construit |
 |---|---|---|
 | 1. Quelle proposition ? | La 3, **sous-domaines**, et d'autres domaines possibles (`fly.gutilabcloud.com`) | Une organisation possède un ou plusieurs **domaines** entiers (20 au plus), sous-domaine du domaine de test ou tout autre domaine. Un domaine n'appartient qu'à une organisation |
-| 2. Plusieurs organisations par compte ? | Oui | Rôle propre à chaque organisation. Pas de sélecteur : la page **Organisations** les liste toutes, et **Messages** réunit leurs mails |
+| 2. Plusieurs organisations par compte ? | Oui | Rôle propre à chaque organisation. Pas de sélecteur : la barre latérale a une section par organisation du compte, et **Mails** réunit leurs mails (**Administration › Organisations** les liste toutes, pour les super administrateurs) |
 | 3. Adresses hors équipe | Sans objet | Pas d'« adresse commune » : hors du préfixe d'une équipe, seuls les administrateurs de l'organisation voient les mails du domaine |
 | 4. Adresses personnelles | Supprimées | Les adresses réservées par compte n'existent plus (table `mailpit_user_addresses` supprimée par la migration). Elles sont remplacées par l'**abonnement à une liste** : un compte sans organisation ne voit aucun mail |
 | 5. Un rôle par équipe ? | Oui : **manager d'équipe** | Quatre rôles : super administrateur, administrateur d'organisation, manager d'équipe, membre d'équipe |

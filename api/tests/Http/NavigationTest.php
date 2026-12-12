@@ -318,6 +318,20 @@ final class NavigationTest extends AppTestCase
         self::assertSame(403, $this->get('/v1/app/users')->getStatusCode());
     }
 
+    /** Session fermée par une page d'erreur (vieux favori) : la page de connexion dit pourquoi, comme après une page réservée. */
+    public function testASessionClosedByAnErrorPageIsExplainedOnTheSignInPage(): void
+    {
+        $this->acme();
+        $bob = $this->signIn('bob');
+        $this->pdo->exec("UPDATE mailpit_users SET password = 'autre haché' WHERE username = 'bob'");
+
+        self::assertSame(404, $this->withCookie($bob, 'GET', '/v1/app/vieux-favori')->getStatusCode());
+        // Le navigateur reçoit le nouvel identifiant de session (session_regenerate_id) avec la page 404.
+        $this->browser((string) session_id());
+        self::assertSame('/v1/app/signin', $this->get('/v1/app')->getHeaderLine('Location'));
+        self::assertStringContainsString('Session fermée : reconnectez-vous.', (string) $this->get('/v1/app/signin')->getBody());
+    }
+
     // ── Mails de chaque page ─────────────────────────────────────────────────────────────────────
 
     public function testEachPageShowsItsMailsAmongThoseTheAccountSees(): void

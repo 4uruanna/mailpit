@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Dashboard;
 
+use App\Persistence\UserRepository;
+
 /**
  * Session PHP du Dashboard (cookie « mailpit_admin », limité au chemin /v1/app).
  *
@@ -13,7 +15,7 @@ namespace App\Dashboard;
  *
  * L'empreinte du haché du mot de passe y est gardée : quand le mot de passe change (réinitialisé
  * par un administrateur, ou changé depuis une autre session), les autres sessions du compte ne
- * correspondent plus et sont fermées à leur requête suivante (RequireUserMiddleware).
+ * correspondent plus et sont fermées à leur requête suivante (revalidate()).
  */
 final class Session
 {
@@ -114,6 +116,42 @@ final class Session
         $_SESSION['username'] = $user['username'];
         $_SESSION['role'] = $user['role'];
         $_SESSION['credentials'] = self::fingerprint($user['password']);
+    }
+
+    /**
+     * Garde la session du compte connecté, relu en base à chaque requête, ou la ferme : compte supprimé
+     * ($user null), qui n'est plus actif, ou dont le mot de passe a changé depuis la connexion
+     * (réinitialisé par un administrateur, changé depuis une autre session). Gardée, elle reprend le
+     * nom et le rôle relus (refresh()). Fermée alors que le compte existe encore, elle laisse le
+     * message « Session fermée » à la page de connexion.
+     *
+     * Sans compte connecté, la session n'est pas touchée : un message déjà posé (« Session expirée »,
+     * par start()) reste pour la page de connexion.
+     *
+     * Seule règle du Dashboard : RequireUserMiddleware l'applique aux pages réservées, ErrorPage aux
+     * pages 404 et 405, qui ne passent par aucun middleware.
+     *
+     * @param array{username: string, role: string, status: string, password: string}|null $user compte
+     *        de userId() relu en base (null : supprimé, ou aucun compte connecté)
+     * @return bool true : la session est gardée, et $user n'est pas null
+     * @phpstan-assert-if-true !null $user
+     */
+    public function revalidate(?array $user): bool
+    {
+        if ($this->userId() === null) {
+            return false;
+        }
+        if ($user === null || $user['status'] !== UserRepository::STATUS_ACTIVE || !$this->matchesPassword($user['password'])) {
+            $this->logout();
+            if ($user !== null) {
+                $this->flash('message', ['type' => 'error', 'message' => 'Session fermée : reconnectez-vous.']);
+            }
+
+            return false;
+        }
+        $this->refresh($user);
+
+        return true;
     }
 
     /** La session a été ouverte avec ce mot de passe (haché actuel du compte) ? */

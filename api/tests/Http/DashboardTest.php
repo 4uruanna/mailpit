@@ -390,6 +390,8 @@ final class DashboardTest extends AppTestCase
         $response = $this->browserRequest('/v1/app/status?auto=1');
         self::assertSame(303, $response->getStatusCode());
         self::assertSame('/v1/app/signin', $response->getHeaderLine('Location'));
+        // La page de connexion dit pourquoi (message laissé par la session expirée, pas effacé en route).
+        self::assertStringContainsString('Session expirée : reconnectez-vous.', (string) $this->browserRequest('/v1/app/signin')->getBody());
     }
 
     /** Nouvelle requête du navigateur : la session est fermée, puis reprise grâce à son cookie. */

@@ -260,15 +260,19 @@ CREATE TABLE IF NOT EXISTS mailpit_login_blocks (
 -- de l'équipe ou de l'organisation, ou rétrogradé, le compte perd ses jetons des équipes qu'il ne
 -- voit plus (supprimés par l'application) ; son compte supprimé, tous ses jetons le sont
 -- (fk_tokens_created_by).
+-- Limite de requêtes : un seau de 120 requêtes par jeton, qui se remplit de 120 par minute
+-- (rate_remaining, rate_updated_at ; voir TokenRepository::take). Au-delà : 429.
 CREATE TABLE IF NOT EXISTS mailpit_tokens (
-    id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    name         VARCHAR(255) NOT NULL                COMMENT 'Nom libre (projet, développeur…)',
-    token_hash   CHAR(64)     NOT NULL                COMMENT 'SHA-256 du jeton, en hexadécimal',
-    token_hint   VARCHAR(16)  NOT NULL                COMMENT 'Début du jeton, pour le reconnaître',
-    created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    last_used_at DATETIME(6)  NULL,
-    list_id      INT UNSIGNED NOT NULL                COMMENT 'mailpit_lists.id : la liste du jeton',
-    created_by   INT UNSIGNED NOT NULL                COMMENT 'mailpit_users.id : le compte qui a créé le jeton',
+    id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name            VARCHAR(255) NOT NULL                COMMENT 'Nom libre (projet, développeur…)',
+    token_hash      CHAR(64)     NOT NULL                COMMENT 'SHA-256 du jeton, en hexadécimal',
+    token_hint      VARCHAR(16)  NOT NULL                COMMENT 'Début du jeton, pour le reconnaître',
+    created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    last_used_at    DATETIME(6)  NULL,
+    rate_remaining  DOUBLE       NULL                    COMMENT 'Limite de requêtes : reste du seau à rate_updated_at (NULL : seau plein)',
+    rate_updated_at DATETIME(6)  NULL                    COMMENT 'Limite de requêtes : dernière requête permise',
+    list_id         INT UNSIGNED NOT NULL                COMMENT 'mailpit_lists.id : la liste du jeton',
+    created_by      INT UNSIGNED NOT NULL                COMMENT 'mailpit_users.id : le compte qui a créé le jeton',
     PRIMARY KEY (id),
     UNIQUE KEY uq_token_hash (token_hash),
     KEY idx_list (list_id),

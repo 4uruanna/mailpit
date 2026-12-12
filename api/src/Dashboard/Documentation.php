@@ -68,12 +68,13 @@ final class Documentation
         ],
         'jetons' => [
             'title'    => 'Jetons d\'API',
-            'summary'  => 'Créer un jeton pour une liste, l\'envoyer à l\'API, et savoir quand il disparaît.',
+            'summary'  => 'Créer un jeton pour une liste, l\'envoyer à l\'API, sa limite de requêtes, et quand il disparaît.',
             'icon'     => 'key',
             'part'     => 'api',
             'sections' => [
                 'creer'    => 'Créer un jeton',
                 'utiliser' => 'L\'envoyer à l\'API',
+                'limite'   => 'Limite de requêtes',
                 'duree'    => 'Durée de vie',
             ],
         ],

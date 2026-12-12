@@ -9,6 +9,8 @@ use App\Persistence\TeamRepository;
 use App\Persistence\TokenRepository;
 use App\Persistence\UserRepository;
 use App\Tests\Support\DatabaseTestCase;
+use DateTimeImmutable;
+use DateTimeZone;
 use PDOException;
 
 final class TokenRepositoryTest extends DatabaseTestCase
@@ -293,5 +295,82 @@ final class TokenRepositoryTest extends DatabaseTestCase
         $this->pdo->exec('DELETE FROM mailpit_team_members');
         self::assertSame(1, $this->tokens->deleteWhereCreatorLostAccess($setup['users']['bob']));
         self::assertSame(['carol qa'], $this->remaining());
+    }
+
+    public function testEachTokenTakes120RequestsAtOnceThenOneEveryHalfSecond(): void
+    {
+        $a = $this->createListToken(['alice@test.fr']);
+        $b = $this->createListToken(['bob@test.fr'], 'Autre liste');
+        $t = self::at('10:00:00');
+
+        self::assertSame(TokenRepository::RATE_LIMIT, $this->allowed($a['id'], $t, 200), 'seau plein au départ : 120 de suite');
+        self::assertSame(1, $this->tokens->take($a['id'], $t), 'la 121e attend 1 s (Retry-After)');
+        self::assertSame(0, $this->tokens->take($b['id'], $t), 'chaque jeton a son seau');
+
+        self::assertSame(1, $this->tokens->take($a['id'], self::at('10:00:00.4')), '0,4 s : 0,8 requête regagnée');
+        self::assertSame(0, $this->tokens->take($a['id'], self::at('10:00:00.5')), '0,5 s : une requête regagnée');
+        self::assertSame(1, $this->tokens->take($a['id'], self::at('10:00:00.5')));
+    }
+
+    public function testBucketRefills120PerMinuteUpToItsCapacity(): void
+    {
+        $token = $this->createListToken(['alice@test.fr']);
+        $this->allowed($token['id'], self::at('10:00:00'), TokenRepository::RATE_LIMIT);
+
+        self::assertSame(20, $this->allowed($token['id'], self::at('10:00:10'), 200), '10 s : 20 requêtes');
+        self::assertSame(TokenRepository::RATE_LIMIT, $this->allowed($token['id'], self::at('11:00:00'), 200), '1 h : le seau ne dépasse pas 120');
+    }
+
+    public function testRefusedRequestsTakeNothing(): void
+    {
+        $token = $this->createListToken(['alice@test.fr']);
+        $this->allowed($token['id'], self::at('10:00:00'), TokenRepository::RATE_LIMIT);
+
+        self::assertSame(0, $this->allowed($token['id'], self::at('10:00:00.25'), 50));
+        self::assertSame(1, $this->allowed($token['id'], self::at('10:00:00.5'), 50), 'les 50 refus n\'ont rien pris');
+    }
+
+    public function testClockGoingBackwardsDoesNotEmptyTheBucket(): void
+    {
+        $token = $this->createListToken(['alice@test.fr']);
+        $this->allowed($token['id'], self::at('10:00:00'), 100);
+
+        self::assertSame(20, $this->allowed($token['id'], self::at('09:59:50'), 50));
+    }
+
+    public function testTakeUsesTheMysqlClockByDefault(): void
+    {
+        $token = $this->createListToken(['alice@test.fr']);
+        self::assertNull($this->scalar('SELECT rate_remaining FROM mailpit_tokens'), 'jeton neuf : seau plein');
+
+        self::assertSame(0, $this->tokens->take($token['id']));
+        self::assertEqualsWithDelta(119.0, (float) $this->scalar('SELECT rate_remaining FROM mailpit_tokens'), 0.01);
+        self::assertNotNull($this->scalar('SELECT rate_updated_at FROM mailpit_tokens'));
+
+        // Seau presque vide, figé (dernière requête « dans le futur » : rien n'est regagné d'ici là).
+        $this->pdo->exec('UPDATE mailpit_tokens SET rate_remaining = 0.5, rate_updated_at = NOW(6) + INTERVAL 1 HOUR');
+        self::assertSame(1, $this->tokens->take($token['id']));
+        self::assertSame(0.5, (float) $this->scalar('SELECT rate_remaining FROM mailpit_tokens'), 'refusée : rien de pris');
+    }
+
+    public function testUnknownTokenIsNotLimited(): void
+    {
+        self::assertSame(0, $this->tokens->take(999, self::at('10:00:00')));
+    }
+
+    /** Nombre de requêtes permises parmi $attempts, toutes à l'heure $at. */
+    private function allowed(int $tokenId, DateTimeImmutable $at, int $attempts): int
+    {
+        $allowed = 0;
+        for ($i = 0; $i < $attempts; $i++) {
+            $allowed += $this->tokens->take($tokenId, $at) === 0 ? 1 : 0;
+        }
+
+        return $allowed;
+    }
+
+    private static function at(string $time): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-12-12 ' . $time, new DateTimeZone('UTC'));
     }
 }

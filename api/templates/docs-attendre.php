@@ -43,6 +43,7 @@
         <li><strong>Horloges décalées.</strong> <code>since</code> est comparé à l'heure du serveur Mailpit. Dans le doute, prenez comme repère le <code>created_at</code> du dernier mail de l'adresse (<code>limit=1</code>), avant l'envoi.</li>
         <li><strong>Plusieurs mails ?</strong> Pour attendre le suivant, passez en <code>since</code> le <code>created_at</code> du dernier mail lu.</li>
         <li><strong>Dans une URL, un <code>+</code> devient une espace</strong> : écrivez le fuseau <code>Z</code> (UTC) ou <code>%2B01:00</code>.</li>
+        <li><strong>Pas plus d'une vérification par seconde.</strong> Si l'API répond sans attendre (mails déjà là, mais pas celui que vous cherchez), patientez une seconde avant de redemander : chaque jeton a une <a href="<?= $e($doc('jetons', 'limite')) ?>">limite de requêtes</a>. Une attente ne compte qu'une requête.</li>
         <li>Chaque attente occupe le serveur : évitez d'en lancer des dizaines en parallèle.</li>
     </ul>
 </section>

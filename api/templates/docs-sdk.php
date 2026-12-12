@@ -27,7 +27,7 @@ $baseUrl = $origin . $url('');
     <ul>
         <li><code>checkpoint()</code> renvoie la date du dernier mail de l'adresse, à l'heure du serveur Mailpit : plus sûr que <code>new Date()</code> si les horloges diffèrent.</li>
         <li><code>waitForMessage()</code> renvoie le prochain mail <strong>complet</strong>, en entier (texte, HTML, en-têtes), et enchaîne les attentes au-delà de 60 secondes. Rien à temps : <code>WaitTimeoutError</code>.</li>
-        <li>Option <code>filter</code> : ne retenir que certains mails, d'après leur résumé (<code>(m) =&gt; m.subject.includes('Bienvenue')</code>).</li>
+        <li>Option <code>filter</code> : ne retenir que certains mails, d'après leur résumé (<code>(m) =&gt; m.subject.includes('Bienvenue')</code>). Tant que des mails écartés sont là, l'API répond sans attendre : le SDK vérifie alors une fois par seconde au plus (option <code>pollInterval</code>, 1000 ms au moins).</li>
     </ul>
 </section>
 
@@ -54,5 +54,5 @@ $baseUrl = $origin . $url('');
             </tbody>
         </table>
     </div>
-    <p>Les erreurs de l'API deviennent des <code>ApiError</code> (avec <code>status</code>) ; les erreurs réseau et les <code>5xx</code> sont relancées deux fois avant d'échouer. Le détail est dans le fichier <code>sdk/README.md</code> du dépôt.</p>
+    <p>Les erreurs de l'API deviennent des <code>ApiError</code> (avec <code>status</code>) ; les erreurs réseau, les <code>429</code> (<a href="<?= $e($doc('jetons', 'limite')) ?>">limite de requêtes</a>, après le délai de <code>Retry-After</code>) et les <code>5xx</code> sont relancées deux fois avant d'échouer. Le détail est dans le fichier <code>sdk/README.md</code> du dépôt.</p>
 </section>

@@ -1,4 +1,4 @@
-export { AmnesicMailClient, MAX_PAGE_SIZE, MAX_WAIT_SECONDS } from './client.js';
+export { AmnesicMailClient, MAX_PAGE_SIZE, MAX_WAIT_SECONDS, MIN_POLL_INTERVAL } from './client.js';
 export {
   AmnesicMailError,
   ApiError,

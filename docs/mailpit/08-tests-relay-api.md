@@ -186,7 +186,7 @@ Le Dashboard (`https://api.mondomaine.fr/v1/app/signin`) a **ses propres comptes
 2. ☁️ **phpMyAdmin** → la base de `config.php` → onglet **SQL** : collez la requête, puis **Exécuter**.
 3. 💻 Dans un navigateur, connectez-vous sur `https://api.mondomaine.fr/v1/app/signin` avec cet identifiant et ce mot de passe.
 
-✅ Attendu : « 1 ligne insérée » dans phpMyAdmin, puis la page **Messages** du Dashboard.
+✅ Attendu : « 1 ligne insérée » dans phpMyAdmin, puis l'**Accueil** du Dashboard.
 
 > 💡 Ce premier compte suffit. Les autres personnes s'inscrivent elles-mêmes sur `https://api.mondomaine.fr/v1/app/signup` : vous validez leur compte dans la page **Utilisateurs** du Dashboard, puis vous les ajoutez à une organisation (page **Organisations**) : elles ne voient que les mails des listes de leurs équipes. Voir [Organisations, équipes et listes](../../api/README.md#organisations-équipes-et-listes).
 

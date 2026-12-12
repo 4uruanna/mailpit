@@ -20,7 +20,8 @@
 
 use App\Mailpit\Prefix;
 
-// Formulaires : routes de l'organisation ; ils ramènent tous ici.
+// Formulaires : routes de l'organisation ; ils ramènent ici, sauf la création d'une équipe (sa page)
+// et la suppression de l'organisation (Administration › Organisations).
 $base = '/v1/app/organizations/' . $organization['id'];
 $roles = ['admin' => 'Administrateur', 'member' => 'Membre'];
 $exampleDomain = $domains[0] ?? 'domaine';

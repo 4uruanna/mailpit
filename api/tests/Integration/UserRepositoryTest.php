@@ -145,6 +145,23 @@ final class UserRepositoryTest extends DatabaseTestCase
         self::assertNotNull($organizations->find($acme), 'l\'organisation reste');
     }
 
+    public function testDeleteRemovesItsTokensEvenWithoutTheForeignKey(): void
+    {
+        $token = $this->createListToken(['dev-1@test.fr']);
+        $other = $this->admin();
+        $this->pdo->prepare("INSERT INTO mailpit_tokens (name, token_hash, token_hint, list_id, created_by) VALUES ('Autre', SHA2('autre', 256), 'mpt_autre', ?, ?)")
+            ->execute([$token['list_id'], $other]);
+
+        // Base dont la migration se serait arrêtée sans recréer fk_tokens_created_by (ON DELETE CASCADE).
+        $this->pdo->exec('ALTER TABLE mailpit_tokens DROP FOREIGN KEY fk_tokens_created_by');
+        try {
+            self::assertTrue($this->users->delete($token['user_id']));
+            self::assertSame(['Autre'], $this->pdo->query('SELECT name FROM mailpit_tokens')->fetchAll(\PDO::FETCH_COLUMN), 'les jetons des autres comptes restent');
+        } finally {
+            $this->pdo->exec('ALTER TABLE mailpit_tokens ADD CONSTRAINT fk_tokens_created_by FOREIGN KEY (created_by) REFERENCES mailpit_users (id) ON DELETE CASCADE');
+        }
+    }
+
     public function testSetRole(): void
     {
         $alice = (int) $this->users->register('alice', 'h', '203.0.113.10');

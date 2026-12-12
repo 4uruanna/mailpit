@@ -23,6 +23,12 @@
 --   SELECT t.name, t.token_hint, t.last_used_at, a.address FROM mailpit_tokens t
 --   LEFT JOIN mailpit_token_addresses a ON a.token_id = t.id WHERE t.list_id IS NULL ORDER BY t.name, a.address;
 
+-- Mode strict pour cette session : phpMyAdmin (onglet Importer, option par défaut « Ne pas utiliser
+-- AUTO_INCREMENT pour la valeur zéro ») remplace le mode SQL par NO_AUTO_VALUE_ON_ZERO seul. Hors du
+-- mode strict, MySQL refuse de rendre NOT NULL une colonne sous une clé étrangère (erreur #1832,
+-- étape 5).
+SET SESSION sql_mode = IF(@@SESSION.sql_mode = '', 'STRICT_TRANS_TABLES', CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES'));
+
 -- 1. Jetons d'instance (leurs adresses suivent : clé étrangère ON DELETE CASCADE).
 DELETE FROM mailpit_tokens WHERE list_id IS NULL;
 
@@ -50,8 +56,10 @@ DROP TABLE IF EXISTS mailpit_token_addresses;
 
 -- 5. Colonnes obligatoires, et clé étrangère du créateur en cascade.
 -- MySQL refuse une colonne NOT NULL sous une clé étrangère ON DELETE SET NULL : l'ancienne clé est
--- d'abord retirée, puis la colonne modifiée, puis la clé recréée. Chaque modification n'est lancée
--- que si information_schema montre qu'elle manque encore.
+-- d'abord retirée, puis la colonne modifiée, puis la clé recréée, AVANT de toucher à list_id : si une
+-- étape suivante échouait, la table garderait sa clé (un compte supprimé emporte ses jetons). Chaque
+-- modification n'est lancée que si information_schema montre qu'elle manque encore : un import
+-- interrompu se reprend en important le fichier de nouveau.
 SET @sql = (
     SELECT IF(COUNT(*) = 0, 'DO 0', 'ALTER TABLE mailpit_tokens DROP FOREIGN KEY fk_tokens_created_by')
     FROM information_schema.REFERENTIAL_CONSTRAINTS
@@ -73,21 +81,21 @@ EXECUTE migration;
 DEALLOCATE PREPARE migration;
 
 SET @sql = (
-    SELECT IF(COUNT(*) = 0, 'DO 0',
-        'ALTER TABLE mailpit_tokens MODIFY COLUMN list_id INT UNSIGNED NOT NULL COMMENT ''mailpit_lists.id : la liste du jeton''')
-    FROM information_schema.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mailpit_tokens' AND COLUMN_NAME = 'list_id' AND IS_NULLABLE = 'YES'
+    SELECT IF(COUNT(*) = 0,
+        'ALTER TABLE mailpit_tokens ADD CONSTRAINT fk_tokens_created_by FOREIGN KEY (created_by) REFERENCES mailpit_users (id) ON DELETE CASCADE',
+        'DO 0')
+    FROM information_schema.TABLE_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'mailpit_tokens' AND CONSTRAINT_NAME = 'fk_tokens_created_by'
 );
 PREPARE migration FROM @sql;
 EXECUTE migration;
 DEALLOCATE PREPARE migration;
 
 SET @sql = (
-    SELECT IF(COUNT(*) = 0,
-        'ALTER TABLE mailpit_tokens ADD CONSTRAINT fk_tokens_created_by FOREIGN KEY (created_by) REFERENCES mailpit_users (id) ON DELETE CASCADE',
-        'DO 0')
-    FROM information_schema.TABLE_CONSTRAINTS
-    WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'mailpit_tokens' AND CONSTRAINT_NAME = 'fk_tokens_created_by'
+    SELECT IF(COUNT(*) = 0, 'DO 0',
+        'ALTER TABLE mailpit_tokens MODIFY COLUMN list_id INT UNSIGNED NOT NULL COMMENT ''mailpit_lists.id : la liste du jeton''')
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mailpit_tokens' AND COLUMN_NAME = 'list_id' AND IS_NULLABLE = 'YES'
 );
 PREPARE migration FROM @sql;
 EXECUTE migration;

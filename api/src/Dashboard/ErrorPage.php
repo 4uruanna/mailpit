@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Dashboard;
 
 use App\Http\HttpsDetector;
+use App\Persistence\UserRepository;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -16,13 +17,14 @@ use Throwable;
 /**
  * Page d'erreur HTML des URL du Dashboard (base_path + /v1/app et en dessous), avec sa mise en page,
  * au lieu de la réponse JSON de l'API : titre et message en français selon le code, lien de retour
- * vers les mails, et les mêmes en-têtes de sécurité que les autres pages (SecurityHeaders).
+ * vers l'accueil, et les mêmes en-têtes de sécurité que les autres pages (SecurityHeaders).
  *
  *  - 404 : « Page introuvable », ou le message de l'exception (« Mail inconnu. ») ;
  *  - 405 : « Méthode non autorisée » ;
  *  - 500 : « Erreur interne », sans détail sauf si 'debug' => true.
  *
- * Le menu de l'administrateur n'apparaît que si sa session est ouverte. Si la page ne peut pas être
+ * Le menu n'apparaît que si la session est ouverte, et les organisations et équipes de la barre
+ * latérale seulement pour un compte relu en base (voir verifiedAccount()). Si la page ne peut pas être
  * rendue (gabarit manquant, erreur dans le gabarit…), une page HTML minimale la remplace : une
  * erreur ne doit jamais en provoquer une seconde.
  */
@@ -34,6 +36,7 @@ final readonly class ErrorPage
         private HttpsDetector $https,
         private ResponseFactoryInterface $responseFactory,
         private string $basePath,
+        private ?UserRepository $users = null,
     ) {
     }
 
@@ -55,6 +58,8 @@ final readonly class ErrorPage
         $details = $displayDetails ? self::details($exception) : null;
 
         $this->startSession($request);
+        // Erreur serveur (base injoignable…) : barre latérale sans les organisations, qui demanderaient la base.
+        $organizations = $status < 500 && $this->verifiedAccount();
 
         try {
             $response = $this->view->render('error', [
@@ -64,9 +69,7 @@ final readonly class ErrorPage
                 'details' => $details,
                 // Un message flash en attente reste pour la page suivante.
                 'flash'   => null,
-                // Erreur serveur (base injoignable…) : barre latérale sans les organisations, qui
-                // demanderaient la base.
-            ], $status, $title, organizations: $status < 500);
+            ], $status, $title, organizations: $organizations);
         } catch (Throwable $failure) {
             error_log(sprintf('[dashboard] page d\'erreur %d impossible à afficher, page minimale envoyée : %s', $status, self::summary($failure)));
             $response = $this->minimal($status, $title, $message, $details);
@@ -156,6 +159,39 @@ final readonly class ErrorPage
         } catch (Throwable $failure) {
             error_log(sprintf('[dashboard] session impossible à ouvrir pour la page d\'erreur : %s', self::summary($failure)));
         }
+    }
+
+    /**
+     * Compte de la session relu en base, comme le fait RequireUserMiddleware pour les pages : une URL
+     * inconnue (404) ou une méthode refusée (405) n'est passée par aucun de ses middlewares. Une
+     * session qu'il aurait fermée (compte supprimé ou désactivé, mot de passe changé depuis la
+     * connexion) est fermée ici aussi : la page s'affiche sans menu. Sinon, le rôle de la session est
+     * relu (un super administrateur rétrogradé ne garde pas son menu).
+     *
+     * @return bool true : la barre latérale peut montrer les organisations et les équipes du compte
+     */
+    private function verifiedAccount(): bool
+    {
+        $id = $this->session->isActive() ? $this->session->userId() : null;
+        if ($id === null || $this->users === null) {
+            return false;
+        }
+
+        try {
+            $user = $this->users->find($id);
+        } catch (Throwable $failure) {
+            error_log(sprintf('[dashboard] compte de la page d\'erreur impossible à relire : %s', self::summary($failure)));
+
+            return false;
+        }
+        if ($user === null || $user['status'] !== UserRepository::STATUS_ACTIVE || !$this->session->matchesPassword($user['password'])) {
+            $this->session->logout();
+
+            return false;
+        }
+        $this->session->refresh($user);
+
+        return true;
     }
 
     /** Page de secours, sans gabarit ni session. */

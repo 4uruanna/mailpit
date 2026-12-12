@@ -298,9 +298,10 @@ final class OrganizationsTest extends AppTestCase
         // Listes : un nom, puis des adresses et des motifs dans l'espace de l'équipe seulement.
         self::assertSame('Une liste de cette équipe s\'appelle déjà « Inscriptions ».', $this->flash($this->post($team . '/lists', ['name' => 'Inscriptions'], $team)));
         $response = $this->post($team . '/lists', ['name' => ' Factures '], $team);
-        self::assertMatchesRegularExpression('#^/v1/app/lists/\d+$#', $response->getHeaderLine('Location'));
+        self::assertMatchesRegularExpression('#^/v1/app/lists/\d+\?tab=addresses$#', $response->getHeaderLine('Location'), 'onglet Adresses : son formulaire');
         self::assertSame('Liste « Factures » créée. Ajoutez-lui maintenant des adresses.', $this->flash($response));
-        $list = $response->getHeaderLine('Location');
+        $list = strtok($response->getHeaderLine('Location'), '?');
+        self::assertStringContainsString('Ajouter une adresse ou un motif', $this->page($list . '?tab=addresses'));
 
         self::assertSame('Adresse qa-facture@acme.mail.test.fr ajoutée à la liste.', $this->flash($this->post($list . '/addresses', ['address' => ' QA-Facture@Acme.Mail.Test.fr '], $list)));
         self::assertSame('L\'adresse qa-facture@acme.mail.test.fr est déjà dans la liste.', $this->flash($this->post($list . '/addresses', ['address' => 'qa-facture@acme.mail.test.fr'], $list)));

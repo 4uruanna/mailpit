@@ -220,7 +220,7 @@ final readonly class TeamsController
         }
         $this->log($user, sprintf('équipe « %s » : liste « %s » créée', $team['name'], $name));
 
-        return $this->back(sprintf('/v1/app/lists/%d', $id), 'success', sprintf('Liste « %s » créée. Ajoutez-lui maintenant des adresses.', $name));
+        return $this->back(sprintf('/v1/app/lists/%d?tab=addresses', $id), 'success', sprintf('Liste « %s » créée. Ajoutez-lui maintenant des adresses.', $name));
     }
 
     /**

@@ -38,8 +38,8 @@ const DEFAULT_WAIT_TIMEOUT = 60_000;
 const DEFAULT_POLL_INTERVAL = 1_000;
 /**
  * Intervalle minimal entre deux vérifications d'une attente : une par seconde au plus. L'API
- * accepte 120 requêtes par minute et par jeton : de quoi lire le mail trouvé, ou attendre deux
- * mails en parallèle avec le même jeton.
+ * accepte par défaut 120 requêtes par minute et par jeton : de quoi lire le mail trouvé, ou
+ * attendre deux mails en parallèle avec le même jeton.
  */
 export const MIN_POLL_INTERVAL = 1_000;
 

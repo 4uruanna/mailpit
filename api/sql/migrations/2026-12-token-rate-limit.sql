@@ -1,4 +1,5 @@
--- Migration : limite de requêtes par jeton développeur (120 par minute, en seau).
+-- Migration : limite de requêtes par jeton développeur (en seau ; 120 par minute par défaut,
+-- réglable avec tokens.rate_limit dans config.php).
 -- Pour une base créée AVANT cette version (table mailpit_tokens sans colonnes rate_remaining et
 -- rate_updated_at). Une nouvelle installation n'en a pas besoin : schema.sql contient déjà tout.
 -- À importer une fois via phpMyAdmin (onglet Importer), après 2026-12-list-tokens.sql.

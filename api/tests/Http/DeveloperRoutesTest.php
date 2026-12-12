@@ -219,6 +219,29 @@ final class DeveloperRoutesTest extends AppTestCase
         self::assertSame(429, $this->get('/v1/messages')->getStatusCode());
     }
 
+    public function testRateLimitIsConfigurable(): void
+    {
+        $freeze = fn (float $remaining) => $this->pdo->prepare(
+            'UPDATE mailpit_tokens SET rate_remaining = ?, rate_updated_at = NOW(6) + INTERVAL 1 HOUR WHERE token_hash = ?',
+        )->execute([$remaining, hash('sha256', $this->token)]);
+
+        // 6 par minute : une requête toutes les 10 s, la moitié manque encore.
+        $this->useConfig(['tokens' => ['rate_limit' => 6]] + $this->config());
+        $freeze(0.5);
+        $response = $this->get('/v1/messages');
+        self::assertSame(429, $response->getStatusCode());
+        self::assertSame('5', $response->getHeaderLine('Retry-After'));
+        self::assertSame(['error' => 'trop de requêtes : 6 par minute au plus pour un jeton, réessayez dans 5 s'], self::json($response));
+
+        // 0 : sans limite, même seau vide ; rien n'est écrit.
+        $this->useConfig(['tokens' => ['rate_limit' => 0]] + $this->config());
+        $freeze(0.0);
+        for ($i = 0; $i < 5; $i++) {
+            self::assertSame(200, $this->get('/v1/messages')->getStatusCode());
+        }
+        self::assertSame(0.0, (float) $this->scalar('SELECT rate_remaining FROM mailpit_tokens WHERE token_hash = ?', [hash('sha256', $this->token)]));
+    }
+
     public function testRelayTokenListsEverythingFromAllowedIpsOnly(): void
     {
         $data = self::json($this->get('/v1/messages?limit=25', self::RELAY_TOKEN, self::RELAY_IP));

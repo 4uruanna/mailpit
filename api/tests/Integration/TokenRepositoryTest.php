@@ -303,7 +303,7 @@ final class TokenRepositoryTest extends DatabaseTestCase
         $b = $this->createListToken(['bob@test.fr'], 'Autre liste');
         $t = self::at('10:00:00');
 
-        self::assertSame(TokenRepository::RATE_LIMIT, $this->allowed($a['id'], $t, 200), 'seau plein au départ : 120 de suite');
+        self::assertSame(TokenRepository::DEFAULT_RATE_LIMIT, $this->allowed($a['id'], $t, 200), 'seau plein au départ : 120 de suite');
         self::assertSame(1, $this->tokens->take($a['id'], $t), 'la 121e attend 1 s (Retry-After)');
         self::assertSame(0, $this->tokens->take($b['id'], $t), 'chaque jeton a son seau');
 
@@ -315,16 +315,16 @@ final class TokenRepositoryTest extends DatabaseTestCase
     public function testBucketRefills120PerMinuteUpToItsCapacity(): void
     {
         $token = $this->createListToken(['alice@test.fr']);
-        $this->allowed($token['id'], self::at('10:00:00'), TokenRepository::RATE_LIMIT);
+        $this->allowed($token['id'], self::at('10:00:00'), TokenRepository::DEFAULT_RATE_LIMIT);
 
         self::assertSame(20, $this->allowed($token['id'], self::at('10:00:10'), 200), '10 s : 20 requêtes');
-        self::assertSame(TokenRepository::RATE_LIMIT, $this->allowed($token['id'], self::at('11:00:00'), 200), '1 h : le seau ne dépasse pas 120');
+        self::assertSame(TokenRepository::DEFAULT_RATE_LIMIT, $this->allowed($token['id'], self::at('11:00:00'), 200), '1 h : le seau ne dépasse pas 120');
     }
 
     public function testRefusedRequestsTakeNothing(): void
     {
         $token = $this->createListToken(['alice@test.fr']);
-        $this->allowed($token['id'], self::at('10:00:00'), TokenRepository::RATE_LIMIT);
+        $this->allowed($token['id'], self::at('10:00:00'), TokenRepository::DEFAULT_RATE_LIMIT);
 
         self::assertSame(0, $this->allowed($token['id'], self::at('10:00:00.25'), 50));
         self::assertSame(1, $this->allowed($token['id'], self::at('10:00:00.5'), 50), 'les 50 refus n\'ont rien pris');
@@ -353,6 +353,27 @@ final class TokenRepositoryTest extends DatabaseTestCase
         self::assertSame(0.5, (float) $this->scalar('SELECT rate_remaining FROM mailpit_tokens'), 'refusée : rien de pris');
     }
 
+    public function testConfiguredLimit(): void
+    {
+        $token = $this->createListToken(['alice@test.fr']);
+        $tokens = new TokenRepository($this->database, 10);
+
+        self::assertSame(10, $this->allowedWith($tokens, $token['id'], self::at('10:00:00'), 50), '10 d\'affilée');
+        self::assertSame(6, $tokens->take($token['id'], self::at('10:00:00')), 'puis une toutes les 6 s');
+        self::assertSame(3, $tokens->take($token['id'], self::at('10:00:03')), 'à mi-chemin : 3 s encore');
+        self::assertSame(1, $this->allowedWith($tokens, $token['id'], self::at('10:00:06'), 50));
+        self::assertSame(10, $this->allowedWith($tokens, $token['id'], self::at('11:00:00'), 50), 'plafonné à 10');
+    }
+
+    public function testZeroDisablesTheLimit(): void
+    {
+        $token = $this->createListToken(['alice@test.fr']);
+        $tokens = new TokenRepository($this->database, 0);
+
+        self::assertSame(500, $this->allowedWith($tokens, $token['id'], self::at('10:00:00'), 500));
+        self::assertNull($this->scalar('SELECT rate_updated_at FROM mailpit_tokens'), 'rien d\'écrit en base');
+    }
+
     public function testUnknownTokenIsNotLimited(): void
     {
         self::assertSame(0, $this->tokens->take(999, self::at('10:00:00')));
@@ -361,9 +382,14 @@ final class TokenRepositoryTest extends DatabaseTestCase
     /** Nombre de requêtes permises parmi $attempts, toutes à l'heure $at. */
     private function allowed(int $tokenId, DateTimeImmutable $at, int $attempts): int
     {
+        return $this->allowedWith($this->tokens, $tokenId, $at, $attempts);
+    }
+
+    private function allowedWith(TokenRepository $tokens, int $tokenId, DateTimeImmutable $at, int $attempts): int
+    {
         $allowed = 0;
         for ($i = 0; $i < $attempts; $i++) {
-            $allowed += $this->tokens->take($tokenId, $at) === 0 ? 1 : 0;
+            $allowed += $tokens->take($tokenId, $at) === 0 ? 1 : 0;
         }
 
         return $allowed;

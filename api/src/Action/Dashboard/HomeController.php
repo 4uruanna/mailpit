@@ -36,6 +36,8 @@ final readonly class HomeController
         private MessagesController $messagesPage,
         private View $view,
         private HttpsDetector $https,
+        /** Requêtes par minute et par jeton (tokens.rate_limit), 0 = sans limite : chapitre « Jetons d'API ». */
+        private int $tokenRateLimit,
     ) {
     }
 
@@ -80,6 +82,7 @@ final readonly class HomeController
             'previous' => $previous,
             'next'     => $next,
             'origin'   => $this->https->origin($request),
+            'rateLimit' => $this->tokenRateLimit,
         ], title: $chapter['title'] . ' · Documentation', breadcrumb: [
             Context::crumb('Documentation', Documentation::PATH),
             Context::crumb($chapter['title'], Documentation::path($args['chapter'])),

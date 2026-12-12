@@ -22,9 +22,6 @@ $roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
 ?>
 <div class="page-head">
     <div>
-        <nav class="breadcrumb" aria-label="Fil d'Ariane">
-            <a href="<?= $e($url('/v1/app/users')) ?>"><?= $icon('arrow-left') ?>Utilisateurs</a>
-        </nav>
         <h1>
             <?= $e($account['username']) ?>
             <?php if ($self): ?><span class="tag">vous</span><?php endif; ?>

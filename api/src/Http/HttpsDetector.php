@@ -45,4 +45,22 @@ final readonly class HttpsDetector
             || (string) ($server['SERVER_PORT'] ?? '') === '443'
             || $request->getUri()->getScheme() === 'https';
     }
+
+    /**
+     * Début des URL de l'API vues par le client (« https://api.mondomaine.fr ») : exemples curl du
+     * Dashboard (page d'une liste, Documentation). Même détection du HTTPS que force_https : derrière
+     * le frontal OVH (port 443 sans HTTPS=on) ou un proxy de confiance, l'URL vue par PHP est en
+     * http:// (avec « :443 ») alors que le client est en HTTPS. Un exemple ne doit jamais faire
+     * circuler un jeton en clair.
+     */
+    public function origin(ServerRequestInterface $request): string
+    {
+        $uri = $request->getUri();
+        if ($uri->getScheme() !== 'https' && $this->isHttps($request)) {
+            // Le port reçu est celui de l'hébergement, pas celui du client : on le retire.
+            return 'https://' . $uri->getHost();
+        }
+
+        return sprintf('%s://%s', $uri->getScheme(), $uri->getAuthority());
+    }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Action\Dashboard;
 
 use App\Auth\Access;
+use App\Dashboard\Context;
 use App\Dashboard\Session;
 use App\Dashboard\View;
 use App\Mailpit\Domain;
@@ -21,10 +22,12 @@ use Slim\Exception\HttpNotFoundException;
 /**
  * Organisations : chacune reçoit ses mails sur ses domaines, et répartit ses adresses entre ses équipes.
  *
- * GET  /v1/app/organizations                          les organisations du compte et ses équipes
- *                                                     (toutes, pour un super administrateur)
+ * GET  /v1/app/organizations                          toutes les organisations (Administration)        [super administrateur]
  * POST /v1/app/organizations                          crée une organisation et son premier domaine      [super administrateur]
- * GET  /v1/app/organizations/{id}                     domaines, membres et équipes de l'organisation    [administrateur de l'organisation]
+ * GET  /v1/app/organizations/{id}                     page de l'organisation, en onglets (?tab=) :      [membre de l'organisation]
+ *                                                     ses mails (mails, par défaut), ses équipes (teams)
+ * GET  /v1/app/organizations/{id}/messages/{messageId}  un de ses mails, dans son contexte               [membre de l'organisation]
+ * GET  /v1/app/organizations/{id}/settings            paramètres : domaines, membres, équipes           [administrateur de l'organisation]
  * POST /v1/app/organizations/{id}/delete              supprime l'organisation                           [super administrateur]
  * POST /v1/app/organizations/{id}/domains             lui donne un domaine                              [super administrateur]
  * POST /v1/app/organizations/{id}/domains/delete      lui retire un domaine                             [super administrateur]
@@ -33,15 +36,18 @@ use Slim\Exception\HttpNotFoundException;
  * POST /v1/app/organizations/{id}/members/delete      retire un membre (user_id)                        [administrateur de l'organisation]
  * POST /v1/app/organizations/{id}/teams               crée une équipe (name, prefix)                    [administrateur de l'organisation]
  *
- * « Administrateur de l'organisation » vaut aussi pour un super administrateur (voir Access). Une
- * organisation dont le compte n'est pas membre n'existe pas pour lui (404) ; un membre sans le rôle
- * demandé reçoit la page 403.
+ * « Administrateur de l'organisation » et « membre de l'organisation » valent aussi pour un super
+ * administrateur (voir Access). Une organisation dont le compte n'est pas membre n'existe pas pour
+ * lui (404) ; un membre sans le rôle demandé reçoit la page 403.
  *
  * Un administrateur d'organisation ne peut ni se retirer, ni changer son propre rôle : il reste
  * toujours quelqu'un pour gérer l'organisation.
  */
 final readonly class OrganizationsController
 {
+    /** Onglets de la page d'une organisation (?tab=…). Le premier est celui par défaut. */
+    public const array TABS = ['mails', 'teams'];
+
     public function __construct(
         private OrganizationRepository $organizations,
         private TeamRepository $teams,
@@ -49,49 +55,26 @@ final readonly class OrganizationsController
         private Access $access,
         private Session $session,
         private View $view,
+        private MessagesController $messagesPage,
     ) {
     }
 
+    /** Administration › Organisations : toutes les organisations de l'instance. */
     public function index(ServerRequestInterface $request): ResponseInterface
     {
         $user = $this->user($request);
-        $super = $this->access->isSuperAdmin($user);
 
-        $mine = [];
+        $roles = [];
         foreach ($this->organizations->forUser($user['id']) as $organization) {
-            $mine[$organization['id']] = $organization['role'];
-        }
-        $myTeams = [];
-        foreach ($this->teams->forUser($user['id']) as $team) {
-            $myTeams[$team['organization_id']][$team['id']] = $team['role'];
-        }
-
-        $organizations = [];
-        foreach ($super ? $this->organizations->all() : $this->organizations->forUser($user['id']) as $organization) {
-            $id = $organization['id'];
-            $manage = $super || ($mine[$id] ?? null) === OrganizationRepository::ROLE_ADMIN;
-            $teams = [];
-            foreach ($this->teams->forOrganization($id) as $team) {
-                $role = $myTeams[$id][$team['id']] ?? null;
-                // Sans gérer l'organisation, un compte n'y voit que ses propres équipes.
-                if ($manage || $role !== null) {
-                    $teams[] = $team + ['role' => $role];
-                }
-            }
-            $organizations[] = [
-                'id'      => $id,
-                'name'    => $organization['name'],
-                'domains' => $organization['domains'],
-                'role'    => $mine[$id] ?? null,
-                'manage'  => $manage,
-                'teams'   => $teams,
-            ];
+            $roles[$organization['id']] = $organization['role'];
         }
 
         return $this->view->render('organizations', [
-            'organizations' => $organizations,
-            'super'         => $super,
-        ], title: 'Organisations');
+            'organizations' => array_map(
+                static fn (array $organization): array => $organization + ['role' => $roles[$organization['id']] ?? null],
+                $this->organizations->all(),
+            ),
+        ], title: 'Organisations', breadcrumb: [Context::crumb('Administration'), Context::crumb('Organisations', '/v1/app/organizations')]);
     }
 
     public function create(ServerRequestInterface $request): ResponseInterface
@@ -120,28 +103,88 @@ final readonly class OrganizationsController
         }
         $this->log($user, sprintf('organisation « %s » créée, domaine %s', $name, $domain));
 
-        return $this->back(sprintf('/v1/app/organizations/%d', $created), 'success', sprintf(
+        return $this->back(sprintf('/v1/app/organizations/%d/settings', $created), 'success', sprintf(
             'Organisation « %s » créée : elle reçoit les mails de *@%s. Ajoutez-lui maintenant un administrateur.',
             $name,
             $domain,
         ));
     }
 
-    /** @param array{id: string} $args */
+    /**
+     * Page de l'organisation, pour tous ses membres : ses mails (ceux de ses domaines que le compte
+     * voit) et ses équipes (toutes pour qui la gère, sinon celles du compte).
+     *
+     * @param array{id: string} $args
+     */
     public function show(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         $user = $this->user($request);
-        $organization = $this->managed($request, $args);
+        $organization = $this->viewable($request, $args);
+        $role = $this->organizations->role($organization['id'], $user['id']);
+        $manage = $this->access->canManageOrganization($user, $organization['id']);
+        $domains = $this->organizations->domains($organization['id']);
+        $context = Context::organization($organization, $domains, $role !== null);
+        $tab = in_array($request->getQueryParams()['tab'] ?? null, self::TABS, true) ? $request->getQueryParams()['tab'] : self::TABS[0];
+
+        $myTeams = [];
+        foreach ($this->teams->forUser($user['id']) as $team) {
+            $myTeams[$team['id']] = $team['role'];
+        }
+        $teams = [];
+        foreach ($this->teams->forOrganization($organization['id']) as $team) {
+            // Sans gérer l'organisation, un compte n'y voit que ses propres équipes.
+            if ($manage || isset($myTeams[$team['id']])) {
+                $teams[] = $team + ['role' => $myTeams[$team['id']] ?? null];
+            }
+        }
 
         return $this->view->render('organization', [
             'organization' => $organization,
-            'domains'      => $this->organizations->domains($organization['id']),
+            'domains'      => $domains,
+            'role'         => $role,
+            'manage'       => $manage,
+            'teams'        => $teams,
+            'tab'          => $tab,
+            'mailbox'      => $tab === 'mails' ? $this->messagesPage->mailbox($request, $context) : null,
+        ], title: $organization['name'], breadcrumb: $context->crumbs);
+    }
+
+    /**
+     * Un mail de l'organisation, ouvert depuis sa page.
+     *
+     * @param array{id: string, messageId: string} $args
+     */
+    public function message(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $user = $this->user($request);
+        $organization = $this->viewable($request, $args);
+        $member = $this->organizations->role($organization['id'], $user['id']) !== null;
+
+        return $this->messagesPage->page($request, $args['messageId'], Context::organization($organization, $this->organizations->domains($organization['id']), $member));
+    }
+
+    /**
+     * Paramètres de l'organisation, pour ses administrateurs (et les super administrateurs) :
+     * domaines, membres, équipes.
+     *
+     * @param array{id: string} $args
+     */
+    public function settings(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $user = $this->user($request);
+        $organization = $this->managed($request, $args);
+        $domains = $this->organizations->domains($organization['id']);
+        $member = $this->organizations->role($organization['id'], $user['id']) !== null;
+
+        return $this->view->render('organization-settings', [
+            'organization' => $organization,
+            'domains'      => $domains,
             'members'      => $this->organizations->members($organization['id']),
             'teams'        => $this->teams->forOrganization($organization['id']),
             'super'        => $this->access->isSuperAdmin($user),
             'me'           => $user['id'],
             'maxDomains'   => OrganizationRepository::MAX_DOMAINS,
-        ], title: $organization['name']);
+        ], title: 'Paramètres · ' . $organization['name'], breadcrumb: Context::organization($organization, $domains, $member)->crumbsWith('Paramètres', self::path($organization)));
     }
 
     /** @param array{id: string} $args */
@@ -317,6 +360,22 @@ final readonly class OrganizationsController
     }
 
     /**
+     * L'organisation de l'URL, si le compte peut la voir (membre, ou super administrateur).
+     *
+     * @param array{id: string} $args
+     * @return array{id: int, name: string, created_at: \DateTimeImmutable}
+     */
+    private function viewable(ServerRequestInterface $request, array $args): array
+    {
+        $organization = ctype_digit($args['id']) && strlen($args['id']) <= 10 ? $this->organizations->find((int) $args['id']) : null;
+        if ($organization === null || !$this->access->canViewOrganization($this->user($request), $organization['id'])) {
+            throw new HttpNotFoundException($request, 'Organisation inconnue.');
+        }
+
+        return $organization;
+    }
+
+    /**
      * L'organisation de l'URL, si le compte peut la gérer.
      *
      * @param array{id: string} $args
@@ -371,10 +430,14 @@ final readonly class OrganizationsController
         return $request->getAttribute(RequireUserMiddleware::USER);
     }
 
-    /** @param array{id: int} $organization */
+    /**
+     * Paramètres de l'organisation : là où ramènent ses formulaires.
+     *
+     * @param array{id: int} $organization
+     */
     private static function path(array $organization): string
     {
-        return sprintf('/v1/app/organizations/%d', $organization['id']);
+        return sprintf('/v1/app/organizations/%d/settings', $organization['id']);
     }
 
     /** @param array{username: string} $user */

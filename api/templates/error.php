@@ -14,7 +14,7 @@
     <p class="error-code"><span class="visually-hidden">Erreur </span><?= $e($status) ?></p>
     <h1><?= $e($heading) ?></h1>
     <p><?= $e($message) ?></p>
-    <p><a class="button" href="<?= $e($url('/v1/app/messages')) ?>">Retour aux mails</a></p>
+    <p><a class="button" href="<?= $e($url('/v1/app')) ?>">Retour à l'accueil</a></p>
 </div>
 <?php if ($details !== null): ?>
 <details class="block" open>

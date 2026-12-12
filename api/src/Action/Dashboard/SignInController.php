@@ -44,7 +44,7 @@ final readonly class SignInController
     public function show(ServerRequestInterface $request): ResponseInterface
     {
         if ($this->session->userId() !== null) {
-            return $this->view->redirect('/v1/app/messages');
+            return $this->view->redirect('/v1/app');
         }
 
         return $this->view->render('signin', ['username' => ''], title: 'Connexion');
@@ -107,7 +107,7 @@ final readonly class SignInController
             return $this->view->redirect('/v1/app/account');
         }
 
-        return $this->view->redirect('/v1/app/messages');
+        return $this->view->redirect('/v1/app');
     }
 
     /** @param 'username'|'ip' $limit limite la plus proche */

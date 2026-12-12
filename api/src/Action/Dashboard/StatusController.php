@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Action\Dashboard;
 
+use App\Dashboard\Context;
 use App\Dashboard\HealthReport;
 use App\Dashboard\LatencyChart;
 use App\Dashboard\View;
@@ -37,6 +38,6 @@ final readonly class StatusController
         return $this->view->render('status', [
             'report' => $report,
             'chart'  => $this->chart->svg($report),
-        ], title: 'Statut');
+        ], title: 'Statut', breadcrumb: [Context::crumb('Administration'), Context::crumb('Statut', '/v1/app/status')]);
     }
 }

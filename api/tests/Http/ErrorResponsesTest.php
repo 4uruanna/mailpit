@@ -67,7 +67,7 @@ final class ErrorResponsesTest extends AppTestCase
         self::assertSame(404, $response->getStatusCode());
         self::assertSame('text/html; charset=utf-8', $response->getHeaderLine('Content-Type'));
         self::assertSame('DENY', $response->getHeaderLine('X-Frame-Options'));
-        self::assertStringContainsString('href="/api/v1/app/messages">Retour aux mails</a>', (string) $response->getBody());
+        self::assertStringContainsString('href="/api/v1/app">Retour à l\'accueil</a>', (string) $response->getBody());
 
         // Hors du préfixe base_path, ce n'est pas le Dashboard : JSON.
         self::assertJsonError(404, $this->request('GET', '/v1/app/inconnue', ip: self::OTHER_IP), '/v1/app/inconnue');

@@ -35,9 +35,10 @@ SET SESSION sql_mode = IF(@@SESSION.sql_mode = '', 'STRICT_TRANS_TABLES', CONCAT
 DELETE FROM mailpit_tokens WHERE list_id IS NULL;
 
 -- 2. Jetons dont le créateur n'existe plus. created_by NULL : compte supprimé (ancienne clé ON DELETE
--- SET NULL). created_by sans compte : compte supprimé alors que la clé manquait (import interrompu
--- d'une version antérieure de ce fichier, avant l'étape 5) ; sans ce nettoyage, la clé ne pourrait
--- pas être recréée (#1452) et le jeton resterait accepté par l'API, sans apparaître sur aucune page.
+-- SET NULL). created_by sans compte : compte supprimé alors que la clé manquait (import d'une version
+-- antérieure de ce fichier arrêté au milieu de l'étape 5, après le retrait de la clé : erreur #1832
+-- sur list_id) ; sans ce nettoyage, la clé ne pourrait pas être recréée (#1452) et le jeton resterait
+-- accepté par l'API, sans apparaître sur aucune page.
 DELETE t FROM mailpit_tokens t
 LEFT JOIN mailpit_users u ON u.id = t.created_by
 WHERE u.id IS NULL;

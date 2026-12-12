@@ -129,7 +129,7 @@ final class Session
      * par start()) reste pour la page de connexion.
      *
      * Seule règle du Dashboard : RequireUserMiddleware l'applique aux pages réservées, ErrorPage aux
-     * pages 404 et 405, qui ne passent par aucun middleware.
+     * pages d'erreur (404 et 405 surtout, qui ne passent par aucun middleware).
      *
      * @param array{username: string, role: string, status: string, password: string}|null $user compte
      *        de userId() relu en base (null : supprimé, ou aucun compte connecté)

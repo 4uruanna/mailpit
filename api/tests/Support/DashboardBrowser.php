@@ -45,7 +45,7 @@ trait DashboardBrowser
         $response = $this->post('/v1/app/signin', ['username' => $username, 'password' => self::PASSWORD], '/v1/app/signin');
 
         self::assertSame(303, $response->getStatusCode(), (string) $response->getBody());
-        self::assertSame('/v1/app/messages', $response->getHeaderLine('Location'));
+        self::assertSame('/v1/app', $response->getHeaderLine('Location'));
 
         return (string) session_id();
     }

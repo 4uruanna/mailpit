@@ -336,6 +336,13 @@ final readonly class MessageRepository
      * @param list<string> $patterns garde aussi les mails dont un destinataire correspond à l'un de
      *                               ces motifs (« monapp-*@… », voir AddressPattern) ; sans effet si
      *                               $addresses est null
+     * @param list<string>|null $within adresses et motifs mêlés (une valeur avec « * » est un motif) :
+     *                                  ne garde, en plus, que les mails dont un destinataire est l'une
+     *                                  de ces adresses ou correspond à l'un de ces motifs. Les deux
+     *                                  conditions doivent être vraies, éventuellement par deux
+     *                                  destinataires différents. Pages d'une organisation, d'une équipe
+     *                                  ou d'une liste du Dashboard ; null = sans cette condition ;
+     *                                  [] = aucun mail
      * @return array{total: int, messages: list<array<string, mixed>>}
      */
     public function list(
@@ -346,13 +353,14 @@ final readonly class MessageRepository
         ?DateTimeImmutable $since = null,
         bool $completeOnly = false,
         array $patterns = [],
+        ?array $within = null,
     ): array {
-        if ($addresses === [] && $patterns === []) {
+        if (($addresses === [] && $patterns === []) || $within === []) {
             return ['total' => 0, 'messages' => []];
         }
 
         $pdo = $this->database->pdo();
-        [$where, $params] = self::filter($addresses, $patterns, $since, $completeOnly);
+        [$where, $params] = self::filter($addresses, $patterns, $since, $completeOnly, $within);
 
         $count = $pdo->prepare("SELECT COUNT(*) FROM mailpit_messages $where");
         $count->execute($params);
@@ -421,14 +429,19 @@ final readonly class MessageRepository
      *
      * @param list<string>|null $addresses
      * @param list<string> $patterns
+     * @param list<string>|null $within adresses et motifs mêlés, non vide (voir list())
      * @return array{string, list<mixed>}
      */
-    private static function filter(?array $addresses, array $patterns, ?DateTimeImmutable $since, bool $completeOnly): array
+    private static function filter(?array $addresses, array $patterns, ?DateTimeImmutable $since, bool $completeOnly, ?array $within = null): array
     {
         $conditions = [];
         $params = [];
         if ($addresses !== null) {
             [$conditions[], $params] = self::recipientCondition($addresses, $patterns);
+        }
+        if ($within !== null) {
+            [$conditions[], $withinParams] = self::withinCondition($within);
+            $params = [...$params, ...$withinParams];
         }
         if ($since !== null) {
             $since = $since->setTimezone(new DateTimeZone('UTC'));
@@ -477,6 +490,20 @@ final readonly class MessageRepository
     }
 
     /**
+     * Condition « un destinataire du mail est l'une de ces adresses ou correspond à l'un de ces
+     * motifs », pour des adresses et des motifs mêlés (au moins un) : paramètre $within de list().
+     *
+     * @param non-empty-list<string> $entries
+     * @return array{string, list<string>}
+     */
+    private static function withinCondition(array $entries): array
+    {
+        $patterns = array_values(array_filter($entries, AddressPattern::isPattern(...)));
+
+        return self::recipientCondition(array_values(array_diff($entries, $patterns)), $patterns);
+    }
+
+    /**
      * Un mail complet : champs de la liste, corps (« text », « html »), en-têtes (« headers »),
      * et pièces avec leur fichier (« storage_path », relatif au dossier de stockage).
      *
@@ -484,11 +511,13 @@ final readonly class MessageRepository
      *                                     (To, Cc, Bcc) est dans cette liste ; null = sans condition
      * @param bool $withPath ajoute « storage_path » aux pièces (Dashboard) ; false pour l'API
      * @param list<string> $patterns ou si l'un de ses destinataires correspond à l'un de ces motifs
+     * @param list<string>|null $within et si l'un de ses destinataires est l'une de ces adresses, ou
+     *                                  correspond à l'un de ces motifs (mêlés) : voir list()
      * @return array<string, mixed>|null null si le mail est inconnu (ou hors des adresses autorisées)
      */
-    public function find(string $mailpitId, ?array $addresses = null, bool $withPath = true, array $patterns = []): ?array
+    public function find(string $mailpitId, ?array $addresses = null, bool $withPath = true, array $patterns = [], ?array $within = null): ?array
     {
-        if ($addresses === [] && $patterns === []) {
+        if (($addresses === [] && $patterns === []) || $within === []) {
             return null;
         }
 
@@ -496,6 +525,11 @@ final readonly class MessageRepository
         $params = [$mailpitId];
         if ($addresses !== null) {
             [$condition, $recipients] = self::recipientCondition($addresses, $patterns);
+            $sql .= ' AND ' . $condition;
+            $params = [...$params, ...$recipients];
+        }
+        if ($within !== null) {
+            [$condition, $recipients] = self::withinCondition($within);
             $sql .= ' AND ' . $condition;
             $params = [...$params, ...$recipients];
         }

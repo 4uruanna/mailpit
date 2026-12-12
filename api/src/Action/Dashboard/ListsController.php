@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Action\Dashboard;
 
 use App\Auth\Access;
+use App\Dashboard\Context;
 use App\Dashboard\Session;
 use App\Dashboard\View;
 use App\Http\HttpsDetector;
@@ -22,9 +23,12 @@ use Slim\Exception\HttpNotFoundException;
 
 /**
  * Listes de mails d'une équipe : des adresses (ou des motifs) sous le préfixe de l'équipe, auxquelles
- * ses membres s'abonnent pour voir leurs mails dans Messages, et pour lesquelles ils créent des jetons.
+ * ses membres s'abonnent pour voir leurs mails, et pour lesquelles ils créent des jetons.
  *
- * GET  /v1/app/lists/{id}                           adresses, abonnés et jetons de la liste          [membre de l'équipe]
+ * GET  /v1/app/lists/{id}                           page de la liste, en onglets (?tab=) : ses mails [membre de l'équipe]
+ *                                                   (mails, par défaut), ses adresses et ses abonnés
+ *                                                   (addresses), ses jetons (tokens)
+ * GET  /v1/app/lists/{id}/messages/{messageId}      un de ses mails, dans son contexte               [membre de l'équipe]
  * POST /v1/app/lists/{id}/delete                    supprime la liste                                [manager]
  * POST /v1/app/lists/{id}/addresses                 ajoute une adresse ou un motif (address)         [manager]
  * POST /v1/app/lists/{id}/addresses/delete          retire une adresse ou un motif (address)         [manager]
@@ -45,6 +49,9 @@ use Slim\Exception\HttpNotFoundException;
  */
 final readonly class ListsController
 {
+    /** Onglets de la page d'une liste (?tab=…). Le premier est celui par défaut. */
+    public const array TABS = ['mails', 'addresses', 'tokens'];
+
     public function __construct(
         private TeamRepository $teams,
         private OrganizationRepository $organizations,
@@ -54,15 +61,23 @@ final readonly class ListsController
         private Session $session,
         private View $view,
         private HttpsDetector $https,
+        private MessagesController $messagesPage,
     ) {
     }
 
-    /** @param array{id: string} $args */
+    /**
+     * Page de la liste : ses mails (ceux de ses adresses que le compte voit : abonné, ou manager),
+     * ses adresses et ses abonnés, ses jetons.
+     *
+     * @param array{id: string} $args
+     */
     public function show(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         $user = $this->user($request);
         [$list, $team] = $this->list($request, $args);
         $manage = $this->access->canManageTeam($user, $team);
+        $query = $request->getQueryParams();
+        $tab = in_array($query['tab'] ?? null, self::TABS, true) ? $query['tab'] : self::TABS[0];
 
         $entries = $this->teams->listAddresses($list['id']);
         $patterns = array_values(array_filter($entries, AddressPattern::isPattern(...)));
@@ -74,6 +89,7 @@ final readonly class ListsController
 
         $newToken = $this->session->takeFlash('new_token');
         $domains = $this->organizations->domains($team['organization_id']);
+        $context = $this->context($user, $team, $list, $entries, $domains);
 
         return $this->view->render('mailing-list', [
             'list'        => $list,
@@ -84,12 +100,33 @@ final readonly class ListsController
             'subscribers' => $this->teams->subscribers($list['id']),
             'tokens'      => $this->tokens->forList($list['id']),
             'plain'       => is_array($newToken) && ($newToken['list_id'] ?? null) === $list['id'] ? (string) $newToken['token'] : null,
-            'origin'      => $this->origin($request),
+            'origin'      => $this->https->origin($request),
             'manage'      => $manage,
             'member'      => $this->teams->role($team['id'], $user['id']) !== null,
             'subscribed'  => $this->teams->isSubscribed($list['id'], $user['id']),
             'me'          => $user['id'],
-        ], title: $list['name']);
+            'tab'         => $tab,
+            'mailbox'     => $tab === 'mails' ? $this->messagesPage->mailbox($request, $context) : null,
+        ], title: $list['name'], breadcrumb: $context->crumbs);
+    }
+
+    /**
+     * Un mail de la liste, ouvert depuis sa page.
+     *
+     * @param array{id: string, messageId: string} $args
+     */
+    public function message(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        [$list, $team] = $this->list($request, $args);
+        $context = $this->context(
+            $this->user($request),
+            $team,
+            $list,
+            $this->teams->listAddresses($list['id']),
+            $this->organizations->domains($team['organization_id']),
+        );
+
+        return $this->messagesPage->page($request, $args['messageId'], $context);
     }
 
     /** @param array{id: string} $args */
@@ -101,14 +138,14 @@ final readonly class ListsController
         $this->teams->deleteList($list['id']);
         $this->log($user, sprintf('équipe « %s » : liste « %s » supprimée', $team['name'], $list['name']));
 
-        return $this->back(sprintf('/v1/app/teams/%d', $team['id']), 'success', sprintf('Liste « %s » supprimée, avec ses jetons (les mails restent).', $list['name']));
+        return $this->back(sprintf('/v1/app/teams/%d?tab=lists', $team['id']), 'success', sprintf('Liste « %s » supprimée, avec ses jetons (les mails restent).', $list['name']));
     }
 
     /** @param array{id: string} $args */
     public function addAddress(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         [$list, $team] = $this->managed($request, $args);
-        $path = self::path($list);
+        $path = self::path($list, 'addresses');
 
         $value = ((array) $request->getParsedBody())['address'] ?? null;
         $address = AddressPattern::parse($value);
@@ -144,8 +181,8 @@ final readonly class ListsController
         $pattern = AddressPattern::isPattern($address);
 
         return $this->teams->removeListAddress($list['id'], $address)
-            ? $this->back(self::path($list), 'success', sprintf($pattern ? 'Motif %s retiré de la liste.' : 'Adresse %s retirée de la liste.', $address))
-            : $this->back(self::path($list), 'error', sprintf($pattern ? 'Le motif %s n\'est pas dans la liste.' : 'L\'adresse %s n\'est pas dans la liste.', $address));
+            ? $this->back(self::path($list, 'addresses'), 'success', sprintf($pattern ? 'Motif %s retiré de la liste.' : 'Adresse %s retirée de la liste.', $address))
+            : $this->back(self::path($list, 'addresses'), 'error', sprintf($pattern ? 'Le motif %s n\'est pas dans la liste.' : 'L\'adresse %s n\'est pas dans la liste.', $address));
     }
 
     /** @param array{id: string} $args */
@@ -158,7 +195,7 @@ final readonly class ListsController
         }
 
         return $this->teams->subscribe($list['id'], $user['id'])
-            ? $this->back(self::path($list), 'success', sprintf('Vous êtes abonné à « %s » : ses mails sont dans Messages.', $list['name']))
+            ? $this->back(self::path($list), 'success', sprintf('Vous êtes abonné à « %s » : ses mails sont ci-dessous, et sur la page de l\'équipe.', $list['name']))
             : $this->back(self::path($list), 'error', sprintf('Vous êtes déjà abonné à « %s ».', $list['name']));
     }
 
@@ -178,7 +215,7 @@ final readonly class ListsController
     {
         $user = $this->user($request);
         [$list, $team] = $this->list($request, $args);
-        $path = self::path($list);
+        $path = self::path($list, 'tokens');
 
         $name = trim((string) (((array) $request->getParsedBody())['name'] ?? ''));
         if ($name === '' || mb_strlen($name) > 255) {
@@ -210,7 +247,7 @@ final readonly class ListsController
         $this->tokens->delete($token['id']);
         $this->log($user, sprintf('équipe « %s » : jeton « %s » de la liste « %s » supprimé', $team['name'], $token['name'], $list['name']));
 
-        return $this->back(self::path($list), 'success', sprintf('Jeton « %s » supprimé.', $token['name']));
+        return $this->back(self::path($list, 'tokens'), 'success', sprintf('Jeton « %s » supprimé.', $token['name']));
     }
 
     /**
@@ -246,33 +283,38 @@ final readonly class ListsController
         return [$list, $team];
     }
 
-    /**
-     * Début de l'URL de l'exemple curl. Même détection du HTTPS que force_https : derrière le
-     * frontal OVH (port 443 sans HTTPS=on) ou un proxy de confiance, l'URL vue par PHP est en
-     * http:// (avec « :443 ») alors que le client est en HTTPS. L'exemple ne doit jamais faire
-     * circuler le jeton en clair.
-     */
-    private function origin(ServerRequestInterface $request): string
-    {
-        $uri = $request->getUri();
-        if ($uri->getScheme() !== 'https' && $this->https->isHttps($request)) {
-            // Le port reçu est celui de l'hébergement, pas celui du client : on le retire.
-            return 'https://' . $uri->getHost();
-        }
-
-        return sprintf('%s://%s', $uri->getScheme(), $uri->getAuthority());
-    }
-
     /** @return array{id: int, username: string, role: string} */
     private function user(ServerRequestInterface $request): array
     {
         return $request->getAttribute(RequireUserMiddleware::USER);
     }
 
-    /** @param array{id: int} $list */
-    private static function path(array $list): string
+    /**
+     * Page de la liste, sur l'un de ses onglets : là où ramènent ses formulaires.
+     *
+     * @param array{id: int} $list
+     */
+    private static function path(array $list, ?string $tab = null): string
     {
-        return sprintf('/v1/app/lists/%d', $list['id']);
+        return sprintf('/v1/app/lists/%d', $list['id']) . ($tab === null ? '' : '?tab=' . $tab);
+    }
+
+    /**
+     * Contexte de la liste : fil d'Ariane (organisation, équipe, liste) et ses mails (ses adresses
+     * et ses motifs).
+     *
+     * @param array{id: int, role: string} $user
+     * @param array{id: int, organization_id: int, name: string, prefix: string} $team
+     * @param array{id: int, name: string} $list
+     * @param list<string> $entries adresses et motifs de la liste
+     * @param list<string> $domains domaines de l'organisation
+     */
+    private function context(array $user, array $team, array $list, array $entries, array $domains): Context
+    {
+        $organization = $this->organizations->find($team['organization_id']) ?? ['id' => $team['organization_id'], 'name' => 'Organisation'];
+        $member = $this->organizations->role($team['organization_id'], $user['id']) !== null;
+
+        return Context::mailingList($organization, $domains, $member, $team, $list, $entries);
     }
 
     /** @param array{username: string} $user */

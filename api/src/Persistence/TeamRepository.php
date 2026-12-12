@@ -130,6 +130,32 @@ final readonly class TeamRepository
         return array_map(static fn (array $row): array => self::team($row) + ['role' => (string) $row['role']], $statement->fetchAll());
     }
 
+    /**
+     * Équipes des organisations dont le compte est membre, qu'il peut ouvrir (barre latérale du
+     * Dashboard) : toutes celles des organisations qu'il administre (toutes, s'il est super
+     * administrateur), et ailleurs les siennes. Par nom, avec son rôle dans chacune (null s'il n'en
+     * est pas membre).
+     *
+     * @return list<array{id: int, organization_id: int, name: string, prefix: string, created_at: DateTimeImmutable, role: ?string}>
+     */
+    public function visibleInOrganizations(int $userId, bool $superAdmin): array
+    {
+        $statement = $this->database->pdo()->prepare(<<<'SQL'
+            SELECT t.id, t.organization_id, t.name, t.prefix, t.created_at, tm.role
+            FROM mailpit_teams t
+            JOIN mailpit_organization_members om ON om.organization_id = t.organization_id AND om.user_id = ?
+            LEFT JOIN mailpit_team_members tm ON tm.team_id = t.id AND tm.user_id = om.user_id
+            WHERE ? = 1 OR om.role = 'admin' OR tm.user_id IS NOT NULL
+            ORDER BY t.name, t.id
+            SQL);
+        $statement->execute([$userId, $superAdmin ? 1 : 0]);
+
+        return array_map(
+            static fn (array $row): array => self::team($row) + ['role' => $row['role'] === null ? null : (string) $row['role']],
+            $statement->fetchAll(),
+        );
+    }
+
     /** Supprime l'équipe, ses membres, ses listes et leurs jetons (les mails restent). */
     public function delete(int $id): bool
     {
@@ -281,6 +307,39 @@ final readonly class TeamRepository
             'addresses'   => (int) $row['addresses'],
             'subscribers' => (int) $row['subscribers'],
             'subscribed'  => (bool) $row['subscribed'],
+        ], $statement->fetchAll());
+    }
+
+    /**
+     * Listes auxquelles le compte est abonné, dans les équipes dont il est encore membre (comme
+     * ScopeResolver), avec leur équipe et leur organisation : page d'accueil du Dashboard. Par
+     * organisation, équipe, puis liste.
+     *
+     * @return list<array{id: int, name: string, addresses: int, team_id: int, team: string, organization_id: int, organization: string}>
+     */
+    public function subscriptions(int $userId): array
+    {
+        $statement = $this->database->pdo()->prepare(<<<'SQL'
+            SELECT l.id, l.name, t.id AS team_id, t.name AS team, o.id AS organization_id, o.name AS organization,
+                   (SELECT COUNT(*) FROM mailpit_list_addresses a WHERE a.list_id = l.id) AS addresses
+            FROM mailpit_list_subscribers s
+            JOIN mailpit_lists l ON l.id = s.list_id
+            JOIN mailpit_teams t ON t.id = l.team_id
+            JOIN mailpit_team_members tm ON tm.team_id = t.id AND tm.user_id = s.user_id
+            JOIN mailpit_organizations o ON o.id = t.organization_id
+            WHERE s.user_id = ?
+            ORDER BY o.name, t.name, l.name, l.id
+            SQL);
+        $statement->execute([$userId]);
+
+        return array_map(static fn (array $row): array => [
+            'id'              => (int) $row['id'],
+            'name'            => (string) $row['name'],
+            'addresses'       => (int) $row['addresses'],
+            'team_id'         => (int) $row['team_id'],
+            'team'            => (string) $row['team'],
+            'organization_id' => (int) $row['organization_id'],
+            'organization'    => (string) $row['organization'],
         ], $statement->fetchAll());
     }
 

@@ -1,6 +1,11 @@
 <?php
 /**
- * Une liste de mails d'une équipe : adresses, abonnement, abonnés, jetons.
+ * Page d'une liste de mails d'une équipe, en onglets (?tab=) :
+ *   mails       ses mails : ceux de ses adresses que le compte a le droit de voir (gabarit mailbox)
+ *   addresses   ses adresses et ses motifs (ajout, retrait : manager), ses abonnés (manager)
+ *   tokens      ses jetons (création : membre de l'équipe)
+ * L'abonnement et la suppression sont dans l'en-tête ; un jeton qui vient d'être créé s'affiche
+ * au-dessus des onglets.
  *
  * @var array{id: int, team_id: int, name: string, created_at: DateTimeImmutable} $list
  * @var array{id: int, organization_id: int, name: string, prefix: string} $team
@@ -15,11 +20,14 @@
  * @var bool $member le compte est membre de l'équipe : il peut s'abonner
  * @var bool $subscribed le compte est abonné à la liste
  * @var int $me ID du compte connecté
+ * @var string $tab onglet affiché
+ * @var array<string, mixed>|null $mailbox variables de mailbox.php (onglet mails)
  * @var string $csrf
  * @var callable $e
  * @var callable $url
  * @var callable $date
  * @var callable $icon
+ * @var callable $partial
  */
 
 use App\Mailpit\AddressPattern;
@@ -30,22 +38,28 @@ $example = str_replace(AddressPattern::WILDCARD, 'essai', $addresses[0]['address
 $copyField = static fn (string $code): string => '<div class="copy-field"><code class="code secret" data-copy-source>' . $code . '</code>'
     . '<button type="button" class="secondary small icon-button copy" data-copy aria-label="Copier" title="Copier">'
     . '<span class="idle">' . $icon('copy') . '</span><span class="done">' . $icon('check') . '</span></button></div>';
-$filterQuery = http_build_query(['address' => array_values(array_column(array_filter($addresses, static fn (array $row): bool => !$row['pattern']), 'address'))], '', '&', PHP_QUERY_RFC3986);
+// Onglet => [libellé, icône, nombre affiché à côté (null : aucun)].
+$tabs = [
+    'mails'     => ['Mails', 'inbox', null],
+    'addresses' => ['Adresses', 'at', count($addresses)],
+    'tokens'    => ['Jetons', 'key', count($tokens)],
+];
 ?>
 <div class="page-head">
     <div>
-        <nav class="breadcrumb" aria-label="Fil d'Ariane">
-            <a href="<?= $e($url('/v1/app/teams/' . $team['id'])) ?>"><?= $icon('arrow-left') ?><?= $e($team['name']) ?></a>
-        </nav>
         <h1>
             <?= $e($list['name']) ?>
             <?php if ($subscribed): ?><span class="tag ok">abonné</span><?php endif; ?>
         </h1>
         <p class="page-desc">
             <?php if ($subscribed): ?>
-                Vous êtes abonné : les mails de ces adresses sont dans <a href="<?= $e($url('/v1/app/messages')) ?>">Messages</a>.
+                Vous êtes abonné : vous voyez les mails de ses adresses, ici et sur la page de l'équipe.
+            <?php elseif ($manage && $member): ?>
+                Vous gérez l'équipe : vous voyez les mails de ses adresses sans vous abonner.
+            <?php elseif ($manage): ?>
+                Vous gérez l'équipe et voyez les mails de ses adresses. Seuls les membres de l'équipe s'y abonnent.
             <?php elseif ($member): ?>
-                Abonnez-vous pour voir les mails de ces adresses dans <a href="<?= $e($url('/v1/app/messages')) ?>">Messages</a>.
+                Abonnez-vous pour voir les mails de ses adresses.
             <?php else: ?>
                 Liste de l'équipe <?= $e($team['name']) ?>. Seuls les membres de l'équipe s'y abonnent.
             <?php endif; ?>
@@ -83,13 +97,27 @@ $filterQuery = http_build_query(['address' => array_values(array_column(array_fi
 </div>
 <?php endif; ?>
 
-<div class="section">
+<nav class="tabs" aria-label="Sections de la liste">
+    <?php foreach ($tabs as $name => [$label, $tabIcon, $number]): ?>
+        <a href="<?= $e($url($base . ($name === 'mails' ? '' : '?tab=' . $name))) ?>" <?= $tab === $name ? 'class="active" aria-current="page"' : '' ?>><?= $icon($tabIcon) ?><?= $e($label) ?><?php if ($number !== null): ?> <span class="count"><?= $e($number) ?></span><?php endif; ?></a>
+    <?php endforeach; ?>
+</nav>
+
+<?php if ($tab === 'mails'): ?>
+<?= $partial('mailbox', $mailbox + ['emptyText' => match (true) {
+    $addresses === []           => 'Aucune adresse : cette liste ne montre encore aucun mail.',
+    $subscribed || $manage      => 'Les mails envoyés aux adresses de la liste apparaissent ici quelques secondes après leur arrivée dans Mailpit.',
+    $member                     => 'Abonnez-vous à la liste pour voir ses mails ici.',
+    default                     => 'Seuls les abonnés de la liste et les managers de l\'équipe voient ses mails.',
+}]) ?>
+<?php endif; ?>
+
+<?php if ($tab === 'addresses'): ?>
 <div class="section-head">
     <div>
         <h2>Adresses</h2>
         <p>
             Les abonnés et les jetons de la liste voient les mails dont un destinataire (To, Cc ou Bcc) est l'une de ces adresses, ou correspond à l'un de ces motifs.
-            <?php if ($filterQuery !== ''): ?><a href="<?= $e($url('/v1/app/messages?' . $filterQuery)) ?>">Voir leurs mails</a>.<?php endif; ?>
         </p>
     </div>
 </div>
@@ -139,9 +167,22 @@ $filterQuery = http_build_query(['address' => array_values(array_column(array_fi
     </table>
 </div>
 <?php endif; ?>
-</div>
 
+<?php if ($manage): ?>
 <div class="section">
+<div class="section-head"><h2>Abonnés<?= $subscribers !== [] ? ' (' . $e(count($subscribers)) . ')' : '' ?></h2></div>
+<?php if ($subscribers === []): ?>
+    <p class="inline-note"><?= $icon('info') ?><span>Aucun abonné pour l'instant.</span></p>
+<?php else: ?>
+<div class="card">
+    <p><?php foreach ($subscribers as $i => $subscriber): ?><?= $i > 0 ? ', ' : '' ?><?= $e($subscriber['username']) ?><?php endforeach; ?></p>
+</div>
+<?php endif; ?>
+</div>
+<?php endif; ?>
+<?php endif; ?>
+
+<?php if ($tab === 'tokens'): ?>
 <div class="section-head">
     <div>
         <h2>Jetons</h2>
@@ -185,17 +226,4 @@ $filterQuery = http_build_query(['address' => array_values(array_column(array_fi
     </table>
 </div>
 <?php endif; ?>
-</div>
-
-<?php if ($manage): ?>
-<div class="section">
-<div class="section-head"><h2>Abonnés<?= $subscribers !== [] ? ' (' . $e(count($subscribers)) . ')' : '' ?></h2></div>
-<?php if ($subscribers === []): ?>
-    <p class="inline-note"><?= $icon('info') ?><span>Aucun abonné pour l'instant.</span></p>
-<?php else: ?>
-<div class="card">
-    <p><?php foreach ($subscribers as $i => $subscriber): ?><?= $i > 0 ? ', ' : '' ?><?= $e($subscriber['username']) ?><?php endforeach; ?></p>
-</div>
-<?php endif; ?>
-</div>
 <?php endif; ?>

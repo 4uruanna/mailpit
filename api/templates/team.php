@@ -1,6 +1,9 @@
 <?php
 /**
- * Une équipe : adresses réservées, listes de mails, membres.
+ * Page d'une équipe, en onglets (?tab=) :
+ *   mails     ses mails : ceux de son préfixe que le compte a le droit de voir (gabarit mailbox)
+ *   lists     ses listes de mails (création : manager)
+ *   members   ses membres (ajout, rôle, retrait : manager, administrateur de l'organisation)
  *
  * @var array{id: int, organization_id: int, name: string, prefix: string, created_at: DateTimeImmutable} $team
  * @var array{id: int, name: string}|null $organization
@@ -12,26 +15,28 @@
  * @var bool $manageOrganization le compte gère l'organisation : nomme les managers, supprime l'équipe
  * @var bool $member le compte est membre de l'équipe : il peut s'abonner à ses listes
  * @var int $me ID du compte connecté
+ * @var string $tab onglet affiché
+ * @var array<string, mixed>|null $mailbox variables de mailbox.php (onglet mails)
  * @var string $csrf
  * @var callable $e
  * @var callable $url
  * @var callable $date
  * @var callable $icon
  * @var callable $avatar
+ * @var callable $partial
  */
 
 $base = '/v1/app/teams/' . $team['id'];
 $roles = ['manager' => 'Manager', 'member' => 'Membre'];
+// Onglet => [libellé, icône, nombre affiché à côté (null : aucun)].
+$tabs = [
+    'mails'   => ['Mails', 'inbox', null],
+    'lists'   => ['Listes', 'list', count($lists)],
+    'members' => ['Membres', 'users', count($members)],
+];
 ?>
 <div class="page-head">
     <div>
-        <nav class="breadcrumb" aria-label="Fil d'Ariane">
-            <?php if ($manageOrganization): ?>
-                <a href="<?= $e($url('/v1/app/organizations/' . $team['organization_id'])) ?>"><?= $icon('arrow-left') ?><?= $e($organization['name'] ?? 'Organisation') ?></a>
-            <?php else: ?>
-                <a href="<?= $e($url('/v1/app/organizations')) ?>"><?= $icon('arrow-left') ?>Organisations</a>
-            <?php endif; ?>
-        </nav>
         <h1><?= $e($team['name']) ?></h1>
         <p class="page-desc">
             Équipe de <strong><?= $e($organization['name'] ?? '—') ?></strong>. Adresses réservées :
@@ -40,7 +45,9 @@ $roles = ['manager' => 'Manager', 'member' => 'Membre'];
             <?php else: ?>
                 <?php foreach ($patterns as $i => $pattern): ?><?= $i > 0 ? ', ' : '' ?><code><?= $e($pattern) ?></code><?php endforeach; ?>.
             <?php endif; ?>
-            <?php if ($manage): ?>En tant que manager, vous voyez tous leurs mails dans <a href="<?= $e($url('/v1/app/messages')) ?>">Messages</a>.<?php endif; ?>
+            <?= $manage
+                ? 'En tant que manager, vous voyez tous leurs mails.'
+                : 'Vous voyez les mails des listes auxquelles vous êtes abonné.' ?>
         </p>
     </div>
     <?php if ($manageOrganization): ?>
@@ -54,11 +61,23 @@ $roles = ['manager' => 'Manager', 'member' => 'Membre'];
     <?php endif; ?>
 </div>
 
-<div class="section">
+<nav class="tabs" aria-label="Sections de l'équipe">
+    <?php foreach ($tabs as $name => [$label, $tabIcon, $number]): ?>
+        <a href="<?= $e($url($base . ($name === 'mails' ? '' : '?tab=' . $name))) ?>" <?= $tab === $name ? 'class="active" aria-current="page"' : '' ?>><?= $icon($tabIcon) ?><?= $e($label) ?><?php if ($number !== null): ?> <span class="count"><?= $e($number) ?></span><?php endif; ?></a>
+    <?php endforeach; ?>
+</nav>
+
+<?php if ($tab === 'mails'): ?>
+<?= $partial('mailbox', $mailbox + ['emptyText' => $manage
+    ? 'Les mails envoyés aux adresses réservées de l\'équipe apparaissent ici quelques secondes après leur arrivée dans Mailpit.'
+    : ($member ? 'Abonnez-vous à une liste de l\'équipe (onglet Listes) pour voir ses mails ici.' : 'Aucun mail de cette équipe ne vous est visible.')]) ?>
+<?php endif; ?>
+
+<?php if ($tab === 'lists'): ?>
 <div class="section-head">
     <div>
         <h2>Listes de mails</h2>
-        <p>Une liste regroupe des adresses de l'équipe. Abonnez-vous à une liste pour voir ses mails dans Messages ; ouvrez-la pour lui créer un jeton.</p>
+        <p>Une liste regroupe des adresses de l'équipe. Abonnez-vous à une liste pour voir ses mails ici et sur sa page ; ouvrez-la pour lui créer un jeton.</p>
     </div>
 </div>
 <?php if ($manage): ?>
@@ -106,9 +125,9 @@ $roles = ['manager' => 'Manager', 'member' => 'Membre'];
     </table>
 </div>
 <?php endif; ?>
-</div>
+<?php endif; ?>
 
-<div class="section">
+<?php if ($tab === 'members'): ?>
 <div class="section-head">
     <div>
         <h2>Membres</h2>
@@ -190,4 +209,4 @@ $roles = ['manager' => 'Manager', 'member' => 'Membre'];
     </table>
 </div>
 <?php endif; ?>
-</div>
+<?php endif; ?>

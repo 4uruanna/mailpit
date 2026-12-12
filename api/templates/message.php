@@ -7,6 +7,8 @@
  *
  * @var array<string, mixed> $message mail complet (MessageRepository::find)
  * @var App\Dashboard\MessageFilter $filter filtres de la liste d'où l'on vient
+ * @var App\Dashboard\Context $context page d'où l'on vient (Mails, organisation, équipe, liste) : fil
+ *      d'Ariane, onglets et retour y restent
  * @var string $tab onglet affiché
  * @var string $content contenu affiché dans l'onglet Mail : 'text', 'html' ou 'none'
  * @var bool $hasText
@@ -25,9 +27,10 @@ $addresses = static fn (array $list): string => implode(', ', array_map(
     static fn (array $a): string => ($a['name'] ?? '') !== '' ? sprintf('%s <%s>', $a['name'], $a['address'] ?? '') : (string) ($a['address'] ?? ''),
     $list,
 ));
+// Corps HTML, pièces jointes et suppression : routes du mail, quel que soit le contexte.
 $base = '/v1/app/messages/' . rawurlencode($message['id']);
-// Lien vers cette page (filtres de la liste conservés) avec d'autres paramètres d'affichage.
-$self = static fn (array $params): string => $url($base . $filter->query(extra: $params + ['tab' => null, 'view' => null, 'images' => null]));
+// Lien vers cette page, dans son contexte (filtres de la liste conservés), avec d'autres paramètres d'affichage.
+$self = static fn (array $params): string => $url($context->messagePath($message['id']) . $filter->query(extra: $params + ['tab' => null, 'view' => null, 'images' => null]));
 $tabParam = static fn (string $name): ?string => $name === 'mail' ? null : $name;
 $parts = [
     ...array_filter($message['parts'], static fn (array $p): bool => $p['kind'] === 'attachment'),
@@ -44,16 +47,13 @@ $statusLabel = ['pending' => 'pas encore reçue', 'too_large' => 'trop volumineu
 ?>
 <div class="page-head">
     <div>
-        <nav class="breadcrumb" aria-label="Fil d'Ariane">
-            <a href="<?= $e($url('/v1/app/messages' . $filter->query())) ?>"><?= $icon('arrow-left') ?>Messages</a>
-        </nav>
         <h1><?= $e($message['subject'] !== '' ? $message['subject'] : '(sans sujet)') ?></h1>
     </div>
     <div class="page-actions">
         <form method="post" action="<?= $e($url($base . '/delete')) ?>"
               data-confirm="Supprimer définitivement ce mail et ses pièces jointes ? (Il reste dans Mailpit.)">
             <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
-            <input type="hidden" name="back" value="<?= $e($filter->query()) ?>">
+            <input type="hidden" name="back" value="<?= $e($context->path . $filter->query()) ?>">
             <button type="submit" class="danger"><?= $icon('trash') ?>Supprimer ce mail</button>
         </form>
     </div>

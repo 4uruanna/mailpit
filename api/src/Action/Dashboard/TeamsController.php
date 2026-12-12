@@ -173,7 +173,7 @@ final readonly class TeamsController
         $this->teams->removeMember($team['id'], $member['id']);
         $this->log($user, sprintf('équipe « %s » : « %s » retiré', $team['name'], $member['username']));
 
-        return $this->back($path, 'success', sprintf('« %s » retiré de l\'équipe et de ses listes.', $member['username']));
+        return $this->back($path, 'success', sprintf('« %s » retiré de l\'équipe et de ses listes. Les jetons qu\'il avait créés pour les listes qu\'il ne voit plus sont supprimés.', $member['username']));
     }
 
     /** @param array{id: string} $args */

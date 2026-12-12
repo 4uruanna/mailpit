@@ -153,13 +153,12 @@ final class MembersTest extends AppTestCase
         self::assertNotNull($this->row('alice.dupont')['approved_at']);
         self::assertStringNotContainsString('class="count"', (string) $this->get('/v1/app/messages')->getBody());
 
-        // Le membre se connecte : menu sans Tokens, Utilisateurs ni Statut.
+        // Le membre se connecte : menu sans Utilisateurs ni Statut.
         $this->signIn('alice.dupont');
         $body = (string) $this->get('/v1/app/messages')->getBody();
         self::assertStringContainsString('>Organisations</a>', $body);
         self::assertStringNotContainsString('>Adresses</a>', $body);
         self::assertStringContainsString('<span class="name">alice.dupont</span>', $body);
-        self::assertStringNotContainsString('>Tokens</a>', $body);
         self::assertStringNotContainsString('>Utilisateurs', $body);
         self::assertStringNotContainsString('>Statut</a>', $body);
         // Sans organisation, un membre ne voit aucun mail.
@@ -331,7 +330,7 @@ final class MembersTest extends AppTestCase
         $this->createUser('alice');
         $this->signIn('alice');
 
-        foreach (['/v1/app/tokens', '/v1/app/users', '/v1/app/status', '/v1/app/users/' . $adminId] as $path) {
+        foreach (['/v1/app/users', '/v1/app/status', '/v1/app/users/' . $adminId] as $path) {
             $response = $this->get($path);
             self::assertSame(403, $response->getStatusCode(), $path);
             $body = (string) $response->getBody();
@@ -340,10 +339,9 @@ final class MembersTest extends AppTestCase
             self::assertStringContainsString('Déconnexion', $body, $path);
         }
 
-        foreach (['/v1/app/tokens' => ['name' => 'Projet'], '/v1/app/users/' . $adminId . '/password' => [], '/v1/app/users/' . $adminId . '/role' => ['role' => 'member']] as $path => $form) {
+        foreach (['/v1/app/users/' . $adminId . '/password' => [], '/v1/app/users/' . $adminId . '/role' => ['role' => 'member']] as $path => $form) {
             self::assertSame(403, $this->post($path, $form)->getStatusCode(), $path);
         }
-        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_tokens'));
         self::assertSame('admin', $this->row('admin')['role']);
         self::assertTrue(password_verify(self::PASSWORD, $this->row('admin')['password']));
     }
@@ -456,8 +454,8 @@ final class MembersTest extends AppTestCase
         self::assertSame('« alice » est maintenant administrateur.', $this->flash($this->post(sprintf('/v1/app/users/%d/role', $aliceId), ['role' => 'admin'])));
         self::assertSame('Rôle inconnu.', $this->flash($this->post(sprintf('/v1/app/users/%d/role', $aliceId), ['role' => 'root'])));
         $this->browser($alice);
-        self::assertSame(200, $this->get('/v1/app/tokens')->getStatusCode());
-        self::assertStringContainsString('>Tokens</a>', (string) $this->get('/v1/app/messages')->getBody());
+        self::assertSame(200, $this->get('/v1/app/users')->getStatusCode());
+        self::assertStringContainsString('>Utilisateurs', (string) $this->get('/v1/app/messages')->getBody());
 
         // Ni son propre rôle, ni son propre compte.
         $this->browser($admin);
@@ -468,7 +466,7 @@ final class MembersTest extends AppTestCase
         // Refus d'une inscription, suppression d'un compte (il quitte ses organisations, sa session est fermée).
         self::assertSame('Inscription de « nouveau » refusée.', $this->flash($this->post(sprintf('/v1/app/users/%d/delete', $pendingId))));
         self::assertSame(
-            'Compte « alice » supprimé : il quitte ses organisations, ses équipes et ses listes (les mails restent).',
+            'Compte « alice » supprimé : il quitte ses organisations, ses équipes et ses listes, et ses jetons sont supprimés (les mails restent).',
             $this->flash($this->post(sprintf('/v1/app/users/%d/delete', $aliceId))),
         );
         self::assertSame(['admin'], array_map('strval', $this->pdo->query('SELECT username FROM mailpit_users')->fetchAll(\PDO::FETCH_COLUMN)));

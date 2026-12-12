@@ -12,7 +12,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 use Slim\Exception\HttpForbiddenException;
 
 /**
- * Pages réservées aux administrateurs (jetons, comptes, page Statut). Placé après
+ * Pages réservées aux administrateurs (comptes, page Statut). Placé après
  * RequireUserMiddleware, qui a vérifié la session : un membre reçoit la page d'erreur 403
  * « Accès refusé ».
  */

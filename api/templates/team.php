@@ -175,7 +175,7 @@ $roles = ['manager' => 'Manager', 'member' => 'Membre'];
                         </form>
                         <?php endif; ?>
                         <form class="inline" method="post" action="<?= $e($url($base . '/members/delete')) ?>"
-                              data-confirm="<?= $e(sprintf('Retirer « %s » de l\'équipe ? Il est désabonné de ses listes.', $row['username'])) ?>">
+                              data-confirm="<?= $e(sprintf('Retirer « %s » de l\'équipe ? Il est désabonné de ses listes, et les jetons qu\'il a créés pour elles sont supprimés (sauf s\'il administre l\'organisation).', $row['username'])) ?>">
                             <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
                             <input type="hidden" name="user_id" value="<?= $e($row['id']) ?>">
                             <button type="submit" class="danger small">Retirer</button>

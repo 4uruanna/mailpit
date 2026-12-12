@@ -20,6 +20,9 @@ use PDOException;
  *  - « manager » : voit tous les mails du préfixe, gère les membres et les listes de l'équipe ;
  *  - « member »  : s'abonne aux listes de l'équipe, et crée des jetons pour elles.
  *
+ * Retiré de l'équipe, un compte perd ses jetons de ses listes, s'il ne voit plus l'équipe autrement
+ * (voir TokenRepository::deleteWhereCreatorLostAccess).
+ *
  * Une liste a un nom et des adresses (ou des motifs), toutes sous le préfixe de l'équipe. Un membre
  * abonné voit ses mails dans Messages.
  *
@@ -198,19 +201,33 @@ final readonly class TeamRepository
         return $statement->rowCount() > 0;
     }
 
-    /** Retire un compte de l'équipe et de ses listes. false s'il n'en était pas membre. */
+    /**
+     * Retire un compte de l'équipe et de ses listes. Ses jetons des listes de l'équipe sont supprimés,
+     * sauf s'il voit toujours l'équipe (administrateur de l'organisation, ou super administrateur :
+     * voir TokenRepository::deleteWhereCreatorLostAccess). false s'il n'en était pas membre.
+     */
     public function removeMember(int $teamId, int $userId): bool
     {
         $pdo = $this->database->pdo();
-        $pdo->prepare(<<<'SQL'
-            DELETE s FROM mailpit_list_subscribers s
-            JOIN mailpit_lists l ON l.id = s.list_id
-            WHERE l.team_id = ? AND s.user_id = ?
-            SQL)->execute([$teamId, $userId]);
-        $statement = $pdo->prepare('DELETE FROM mailpit_team_members WHERE team_id = ? AND user_id = ?');
-        $statement->execute([$teamId, $userId]);
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare(<<<'SQL'
+                DELETE s FROM mailpit_list_subscribers s
+                JOIN mailpit_lists l ON l.id = s.list_id
+                WHERE l.team_id = ? AND s.user_id = ?
+                SQL)->execute([$teamId, $userId]);
+            $statement = $pdo->prepare('DELETE FROM mailpit_team_members WHERE team_id = ? AND user_id = ?');
+            $statement->execute([$teamId, $userId]);
+            new TokenRepository($this->database)->deleteWhereCreatorLostAccess($userId);
+            $pdo->commit();
 
-        return $statement->rowCount() > 0;
+            return $statement->rowCount() > 0;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     // ── Listes ───────────────────────────────────────────────────────────────────────────────────

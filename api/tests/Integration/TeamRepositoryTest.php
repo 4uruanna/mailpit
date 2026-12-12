@@ -170,41 +170,40 @@ final class TeamRepositoryTest extends DatabaseTestCase
     {
         $qa = (int) $this->teams->create($this->acme, 'QA', 'qa-');
         $alice = $this->user('alice');
+        $this->teams->addMember($qa, $alice, 'member');
         $list = (int) $this->teams->createList($qa, 'Inscriptions');
+        $other = (int) $this->teams->createList($qa, 'Factures');
         $this->teams->addListAddress($list, 'qa-inscription-*@acme.mail.test.fr');
+        $this->teams->addListAddress($other, 'qa-facture@acme.mail.test.fr');
 
         $listToken = $this->tokens->create('Tests de bout en bout', $list, $alice);
-        $instanceToken = $this->tokens->create('Instance');
-        $this->tokens->addAddress($instanceToken['id'], 'alice@test.fr');
+        $otherToken = $this->tokens->create('Factures', $other, $alice);
 
         $found = $this->tokens->find($listToken['id']);
         self::assertSame($list, $found['list_id'] ?? null);
         self::assertSame($alice, $found['created_by'] ?? null);
-        self::assertNull($this->tokens->find($instanceToken['id'])['list_id'] ?? null);
         self::assertSame($listToken['id'], $this->tokens->authenticate($listToken['token'])['id'] ?? null);
 
         // Le périmètre d'un jeton de liste suit la liste, à chaque appel.
         self::assertSame(['qa-inscription-*@acme.mail.test.fr'], $this->tokens->scope($listToken['id']));
         $this->teams->addListAddress($list, 'qa-accueil@acme.mail.test.fr');
         self::assertSame(['qa-accueil@acme.mail.test.fr', 'qa-inscription-*@acme.mail.test.fr'], $this->tokens->scope($listToken['id']));
-        self::assertSame(['alice@test.fr'], $this->tokens->scope($instanceToken['id']));
+        self::assertSame(['qa-facture@acme.mail.test.fr'], $this->tokens->scope($otherToken['id']));
 
-        // La page Tokens ne liste que les jetons d'instance ; ceux d'une liste sont sur sa page.
-        self::assertSame(['Instance'], array_column($this->tokens->all(), 'name'));
+        // Les jetons d'une liste sont sur sa page, avec leur créateur.
         $tokens = $this->tokens->forList($list);
         self::assertSame(['Tests de bout en bout'], array_column($tokens, 'name'));
         self::assertSame('alice', $tokens[0]['creator']);
 
-        // Le compte du créateur supprimé, le jeton reste ; la liste supprimée, il disparaît.
-        $this->pdo->prepare('DELETE FROM mailpit_users WHERE id = ?')->execute([$alice]);
-        $tokens = $this->tokens->forList($list);
-        self::assertNull($tokens[0]['creator']);
-        self::assertNull($tokens[0]['created_by']);
-        self::assertNotNull($this->tokens->authenticate($listToken['token']));
-
+        // La liste supprimée, son jeton disparaît ; celui de l'autre liste reste.
         self::assertTrue($this->teams->deleteList($list));
         self::assertNull($this->tokens->authenticate($listToken['token']));
-        self::assertNotNull($this->tokens->authenticate($instanceToken['token']));
+        self::assertNotNull($this->tokens->authenticate($otherToken['token']));
+
+        // Un jeton suit son créateur : son compte supprimé, il disparaît.
+        $this->pdo->prepare('DELETE FROM mailpit_users WHERE id = ?')->execute([$alice]);
+        self::assertNull($this->tokens->authenticate($otherToken['token']));
+        self::assertSame([], $this->tokens->forList($other));
     }
 
     public function testDeletingATeamRemovesItsListsAndFreesItsPrefix(): void

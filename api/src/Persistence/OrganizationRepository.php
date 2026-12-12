@@ -18,7 +18,9 @@ use PDOException;
  *                 membres et ses équipes ;
  *  - « member » : peut être ajouté à ses équipes.
  *
- * Les organisations et leurs domaines sont créés par un super administrateur.
+ * Les organisations et leurs domaines sont créés par un super administrateur. Un compte retiré de
+ * l'organisation, ou qui n'en est plus administrateur, perd ses jetons des listes des équipes qu'il ne
+ * voit plus (voir TokenRepository::deleteWhereCreatorLostAccess).
  *
  * @phpstan-type Organization array{id: int, name: string, created_at: DateTimeImmutable}
  */
@@ -273,18 +275,34 @@ final readonly class OrganizationRepository
         return true;
     }
 
-    /** Change le rôle d'un membre. false s'il n'est pas membre ou avait déjà ce rôle. */
+    /**
+     * Change le rôle d'un membre. Un administrateur redevenu simple membre perd ses jetons des listes
+     * des équipes dont il n'est pas membre (sauf super administrateur : voir
+     * TokenRepository::deleteWhereCreatorLostAccess). false s'il n'est pas membre ou avait déjà ce rôle.
+     */
     public function setRole(int $organizationId, int $userId, string $role): bool
     {
-        $statement = $this->database->pdo()->prepare('UPDATE mailpit_organization_members SET role = ? WHERE organization_id = ? AND user_id = ?');
-        $statement->execute([$role, $organizationId, $userId]);
+        $pdo = $this->database->pdo();
+        $pdo->beginTransaction();
+        try {
+            $statement = $pdo->prepare('UPDATE mailpit_organization_members SET role = ? WHERE organization_id = ? AND user_id = ?');
+            $statement->execute([$role, $organizationId, $userId]);
+            new TokenRepository($this->database)->deleteWhereCreatorLostAccess($userId);
+            $pdo->commit();
 
-        return $statement->rowCount() > 0;
+            return $statement->rowCount() > 0;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     /**
-     * Retire un compte de l'organisation, de ses équipes et de leurs listes (ses jetons de liste
-     * restent : un manager peut les supprimer). false s'il n'en était pas membre.
+     * Retire un compte de l'organisation, de ses équipes et de leurs listes. Ses jetons des listes de
+     * l'organisation sont supprimés (sauf super administrateur, qui les voit toujours : voir
+     * TokenRepository::deleteWhereCreatorLostAccess). false s'il n'en était pas membre.
      */
     public function removeMember(int $organizationId, int $userId): bool
     {
@@ -304,6 +322,7 @@ final readonly class OrganizationRepository
                 SQL)->execute([$organizationId, $userId]);
             $statement = $pdo->prepare('DELETE FROM mailpit_organization_members WHERE organization_id = ? AND user_id = ?');
             $statement->execute([$organizationId, $userId]);
+            new TokenRepository($this->database)->deleteWhereCreatorLostAccess($userId);
             $pdo->commit();
 
             return $statement->rowCount() > 0;

@@ -259,7 +259,9 @@ final readonly class OrganizationsController
         $this->log($user, sprintf('organisation « %s » : « %s » devient %s', $organization['name'], $member['username'], $role));
 
         return $this->back($path, 'success', sprintf(
-            $role === OrganizationRepository::ROLE_ADMIN ? '« %s » est maintenant administrateur de l\'organisation.' : '« %s » est maintenant simple membre de l\'organisation.',
+            $role === OrganizationRepository::ROLE_ADMIN
+                ? '« %s » est maintenant administrateur de l\'organisation.'
+                : '« %s » est maintenant simple membre de l\'organisation. Les jetons qu\'il avait créés pour les listes qu\'il ne voit plus sont supprimés.',
             $member['username'],
         ));
     }
@@ -282,7 +284,7 @@ final readonly class OrganizationsController
         $this->organizations->removeMember($organization['id'], $member['id']);
         $this->log($user, sprintf('organisation « %s » : « %s » retiré', $organization['name'], $member['username']));
 
-        return $this->back($path, 'success', sprintf('« %s » retiré de l\'organisation, de ses équipes et de leurs listes.', $member['username']));
+        return $this->back($path, 'success', sprintf('« %s » retiré de l\'organisation, de ses équipes et de leurs listes. Les jetons qu\'il avait créés pour les listes qu\'il ne voit plus sont supprimés.', $member['username']));
     }
 
     /** @param array{id: string} $args */

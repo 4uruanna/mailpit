@@ -18,7 +18,6 @@ use App\Action\Dashboard\SignInController;
 use App\Action\Dashboard\SignUpController;
 use App\Action\Dashboard\StatusController;
 use App\Action\Dashboard\TeamsController;
-use App\Action\Dashboard\TokensController;
 use App\Action\Dashboard\UsersController;
 use App\Action\HealthAction;
 use App\Action\UploadPartAction;
@@ -146,7 +145,6 @@ final class Kernel
         $organizationsPage = new OrganizationsController($organizations, $teams, $users, $access, $session, $view);
         $teamsPage = new TeamsController($teams, $organizations, $access, $session, $view);
         $listsPage = new ListsController($teams, $organizations, $tokens, $messages, $access, $session, $view, $https);
-        $tokensPage = new TokensController($tokens, $messages, $session, $view, $https);
         $usersPage = new UsersController($users, $organizations, $session, $view);
         $statusPage = new StatusController($healthPings, $view, new LatencyChart($timezone));
         // Compte connecté et actif ; avec mot de passe provisoire, seulement « Mon compte » et la déconnexion.
@@ -166,7 +164,7 @@ final class Kernel
         $app->group('/v1', function (RouteCollectorProxy $v1) use (
             $create, $upload, $health, $ipFilter, $relayAuth, $maintenance,
             $list, $show, $deleteMessage, $listAddresses, $deleteAddress, $tokenAuth, $listAuth,
-            $session, $view, $signIn, $signUp, $accountPage, $messagesPage, $tokensPage, $usersPage, $statusPage,
+            $session, $view, $signIn, $signUp, $accountPage, $messagesPage, $usersPage, $statusPage,
             $organizationsPage, $teamsPage, $listsPage, $requireUser, $requireUserProvisional, $https,
         ): void {
             // Middlewares de route : le dernier ajouté s'exécute en premier (filtre IP, jeton, puis
@@ -195,7 +193,7 @@ final class Kernel
             });
 
             $v1->group('/app', function (RouteCollectorProxy $dashboard) use (
-                $view, $signIn, $signUp, $accountPage, $messagesPage, $tokensPage, $usersPage, $statusPage,
+                $view, $signIn, $signUp, $accountPage, $messagesPage, $usersPage, $statusPage,
                 $organizationsPage, $teamsPage, $listsPage, $requireUser, $requireUserProvisional,
             ): void {
                 // Pages publiques : connexion et inscription (un compte inscrit attend la validation d'un administrateur).
@@ -250,13 +248,7 @@ final class Kernel
                 })->add($requireUser);
 
                 // Super administrateurs seulement : un autre compte reçoit une page 403.
-                $dashboard->group('', function (RouteCollectorProxy $admin) use ($tokensPage, $usersPage, $statusPage): void {
-                    $admin->get('/tokens', [$tokensPage, 'index']);
-                    $admin->post('/tokens', [$tokensPage, 'create']);
-                    $admin->get('/tokens/{id:[0-9]+}', [$tokensPage, 'show']);
-                    $admin->post('/tokens/{id:[0-9]+}/delete', [$tokensPage, 'delete']);
-                    $admin->post('/tokens/{id:[0-9]+}/addresses', [$tokensPage, 'addAddress']);
-                    $admin->post('/tokens/{id:[0-9]+}/addresses/delete', [$tokensPage, 'removeAddress']);
+                $dashboard->group('', function (RouteCollectorProxy $admin) use ($usersPage, $statusPage): void {
                     $admin->get('/users', [$usersPage, 'index']);
                     $admin->get('/users/{id:[0-9]+}', [$usersPage, 'show']);
                     $admin->post('/users/{id:[0-9]+}/approve', [$usersPage, 'approve']);

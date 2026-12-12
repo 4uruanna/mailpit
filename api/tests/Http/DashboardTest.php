@@ -6,6 +6,9 @@ namespace App\Tests\Http;
 
 use App\Dashboard\SecurityHeaders;
 use App\Dashboard\Session;
+use App\Persistence\OrganizationRepository;
+use App\Persistence\TeamRepository;
+use App\Persistence\TokenRepository;
 use App\Tests\Support\AppTestCase;
 use App\Tests\Support\TempDir;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -58,7 +61,7 @@ final class DashboardTest extends AppTestCase
 
     public function testPagesRedirectToSignInWhenNotSignedIn(): void
     {
-        foreach (['/v1/app', '/v1/app/messages', '/v1/app/tokens', '/v1/app/status', '/v1/app/messages/m1'] as $path) {
+        foreach (['/v1/app', '/v1/app/messages', '/v1/app/organizations', '/v1/app/status', '/v1/app/messages/m1'] as $path) {
             $response = $this->request('GET', $path, ip: self::OTHER_IP);
 
             self::assertSame(303, $response->getStatusCode(), $path);
@@ -218,15 +221,16 @@ final class DashboardTest extends AppTestCase
         $csrf = self::csrf($response);
 
         // Connecté, mais formulaire sans jeton anti-CSRF : refusé, retour à la liste.
-        $response = $this->request('POST', '/v1/app/tokens', ip: self::OTHER_IP, form: ['name' => 'Projet A']);
+        $form = ['name' => 'Acme', 'domain' => 'acme.test.fr'];
+        $response = $this->request('POST', '/v1/app/organizations', ip: self::OTHER_IP, form: $form);
         self::assertSame(303, $response->getStatusCode());
         self::assertSame('/v1/app/messages', $response->getHeaderLine('Location'));
-        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_tokens'));
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_organizations'));
 
-        $response = $this->request('POST', '/v1/app/tokens', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'name' => 'Projet A']);
+        $response = $this->request('POST', '/v1/app/organizations', ip: self::OTHER_IP, form: ['_csrf' => $csrf] + $form);
         self::assertSame(303, $response->getStatusCode());
-        self::assertMatchesRegularExpression('#^/v1/app/tokens/\d+$#', $response->getHeaderLine('Location'));
-        self::assertSame('Projet A', $this->scalar('SELECT name FROM mailpit_tokens'));
+        self::assertMatchesRegularExpression('#^/v1/app/organizations/\d+$#', $response->getHeaderLine('Location'));
+        self::assertSame('Acme', $this->scalar('SELECT name FROM mailpit_organizations'));
     }
 
     public function testTruncatedMessageHasABadge(): void
@@ -280,9 +284,16 @@ final class DashboardTest extends AppTestCase
     public function testTokenExampleIsInHttpsBehindTheOvhFrontEnd(): void
     {
         $this->signIn();
-        $csrf = self::csrf($this->request('GET', '/v1/app/tokens', ip: self::OTHER_IP));
-        $location = $this->request('POST', '/v1/app/tokens', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'name' => 'Projet A'])
+        // Une liste d'Acme : le super administrateur voit toutes les équipes, et peut créer un jeton pour elle.
+        $teams = new TeamRepository($this->database);
+        $team = (int) $teams->create((int) new OrganizationRepository($this->database)->create('Acme', 'acme.test.fr'), 'QA', 'qa-');
+        $list = (int) $teams->createList($team, 'Inscriptions');
+        $teams->addListAddress($list, 'qa-*@acme.test.fr');
+        $path = '/v1/app/lists/' . $list;
+        $csrf = self::csrf($this->request('GET', $path, ip: self::OTHER_IP));
+        $location = $this->request('POST', $path . '/tokens', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'name' => 'Projet A'])
             ->getHeaderLine('Location');
+        self::assertSame($path, $location);
 
         // Frontal OVH : port 443 sans HTTPS=on, l'URL vue par PHP est donc « http://api.test:443 ».
         $request = new ServerRequestFactory()->createServerRequest('GET', 'http://api.test:443' . $location, [
@@ -293,58 +304,31 @@ final class DashboardTest extends AppTestCase
 
         self::assertSame(200, $response->getStatusCode());
         $body = (string) $response->getBody();
-        self::assertStringContainsString('https://api.test/v1/messages?address=', $body);
-        self::assertStringContainsString('https://api.test/v1/messages/ID_DU_MAIL', $body);
-        self::assertStringContainsString('&amp;since=$DEPUIS&amp;wait=60"', $body);
+        self::assertMatchesRegularExpression('#Bearer mpt_[0-9a-f]{48}\' \'https://api\.test/v1/messages\?address=qa-essai@acme\.test\.fr&amp;limit=5\'#', $body);
         self::assertStringNotContainsString('http://api.test', $body);
     }
 
-    public function testTokenAddressPatterns(): void
+    public function testTokensPagesNoLongerExist(): void
     {
-        $this->postMessage(self::payload('m1', ['monapp-1@test.fr']));
-        $this->postMessage(self::payload('m2', ['monapp-2@test.fr', 'monapp-3@test.fr']));
-        $this->postMessage(self::payload('m3', ['autre@test.fr']));
+        // Plus de page Tokens : un jeton se crée sur la page de sa liste (voir OrganizationsTest).
+        $token = $this->createListToken(['alice@test.fr']);
         $this->signIn();
-        $csrf = self::csrf($this->request('GET', '/v1/app/tokens', ip: self::OTHER_IP));
-        $path = $this->request('POST', '/v1/app/tokens', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'name' => 'Projet M'])
-            ->getHeaderLine('Location');
-        $page = fn (): string => (string) $this->request('GET', $path, ip: self::OTHER_IP)->getBody();
-        $add = function (string $address) use ($path, $csrf): void {
-            $response = $this->request('POST', $path . '/addresses', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'address' => $address]);
-            self::assertSame(303, $response->getStatusCode());
-        };
+        $csrf = self::csrf($this->request('GET', '/v1/app/messages', ip: self::OTHER_IP));
+        $offset = self::logSize();
 
-        // Normalisé : minuscules, « ** » ramené à « * ».
-        $add(' MonApp-**@Test.fr ');
-        $body = $page();
-        self::assertStringContainsString('Motif monapp-*@test.fr associé.', $body);
-        self::assertStringContainsString('Le joker <code>*</code> remplace n\'importe quelle suite de caractères', $body);
-        // Badge « motif », et les mails de toutes les adresses qu'il couvre (m2 compté une fois).
-        self::assertMatchesRegularExpression('#<code>monapp-\*@test\.fr</code>\s*<span class="tag accent"[^>]*>motif</span>\s*</td>\s*<td>2</td>#', $body);
-        // Les exemples curl utilisent une adresse couverte par le motif.
-        self::assertStringContainsString('?address=monapp-essai@test.fr', $body);
+        foreach (['/v1/app/tokens', '/v1/app/tokens/' . $token['id']] as $path) {
+            $body = self::assertErrorPage(404, $this->request('GET', $path, ip: self::OTHER_IP), $path);
+            self::assertStringContainsString('<h1>Page introuvable</h1>', $body, $path);
+        }
+        foreach (['', '/' . $token['id'] . '/delete', '/' . $token['id'] . '/addresses', '/' . $token['id'] . '/addresses/delete'] as $suffix) {
+            $path = '/v1/app/tokens' . $suffix;
+            self::assertErrorPage(404, $this->request('POST', $path, ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'name' => 'Projet B', 'address' => 'bob@test.fr']), $path);
+        }
 
-        $add('monapp-*@test.fr');
-        self::assertStringContainsString('Le motif monapp-*@test.fr est déjà associé à ce jeton.', $page());
-        $add('monapp@*.test.fr');
-        self::assertStringContainsString('Motif invalide (un seul joker « * », avant le @).', $page());
-        $add('monapp-*-*@test.fr');
-        self::assertStringContainsString('Motif invalide (un seul joker « * », avant le @).', $page());
-        $add('pas-une-adresse');
-        self::assertStringContainsString('Adresse e-mail invalide.', $page());
-        $add('autre@test.fr');
-        $body = $page();
-        self::assertStringContainsString('Adresse autre@test.fr associée.', $body);
-        self::assertMatchesRegularExpression('#<code>autre@test\.fr</code>\s*</td>\s*<td>1</td>#', $body, 'adresse exacte : pas de badge');
-        self::assertSame(
-            ['autre@test.fr', 'monapp-*@test.fr'],
-            $this->pdo->query('SELECT address FROM mailpit_token_addresses ORDER BY address')->fetchAll(\PDO::FETCH_COLUMN),
-        );
-
-        $response = $this->request('POST', $path . '/addresses/delete', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'address' => 'monapp-*@test.fr']);
-        self::assertSame(303, $response->getStatusCode());
-        self::assertStringContainsString('Motif monapp-*@test.fr retiré.', $page());
-        self::assertSame(['autre@test.fr'], $this->pdo->query('SELECT address FROM mailpit_token_addresses')->fetchAll(\PDO::FETCH_COLUMN));
+        // Rien de créé ni de supprimé, et le jeton voit toujours la seule adresse de sa liste.
+        self::assertSame(1, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_tokens'));
+        self::assertSame(['alice@test.fr'], new TokenRepository($this->database)->scope($token['id']));
+        self::assertSame('', self::logSince($offset));
     }
 
     public function testStatusPage(): void
@@ -384,7 +368,7 @@ final class DashboardTest extends AppTestCase
         self::assertStringNotContainsString('<script>', $body, 'aucun script en ligne');
 
         // Les autres pages n'ont pas de rechargement automatique.
-        self::assertStringNotContainsString('http-equiv="refresh"', (string) $this->request('GET', '/v1/app/tokens', ip: self::OTHER_IP)->getBody());
+        self::assertStringNotContainsString('http-equiv="refresh"', (string) $this->request('GET', '/v1/app/users', ip: self::OTHER_IP)->getBody());
     }
 
     public function testStatusAutoRefreshDoesNotExtendTheSession(): void
@@ -465,7 +449,7 @@ final class DashboardTest extends AppTestCase
         $this->signIn();
         $offset = self::logSize();
 
-        foreach (['/v1/app/messages/inconnu' => 'Mail inconnu.', '/v1/app/tokens/999' => 'Jeton inconnu.'] as $path => $message) {
+        foreach (['/v1/app/messages/inconnu' => 'Mail inconnu.', '/v1/app/lists/999' => 'Liste inconnue.'] as $path => $message) {
             $body = self::assertErrorPage(404, $this->request('GET', $path, ip: self::OTHER_IP), $path);
 
             self::assertStringContainsString('<title>Page introuvable · Amnesic Mail</title>', $body, $path);

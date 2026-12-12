@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Http;
 
 use App\Http\SystemWaitClock;
-use App\Persistence\TokenRepository;
 use App\Tests\Support\AppTestCase;
 use App\Tests\Support\FakeWaitClock;
 use Psr\Http\Message\ResponseInterface;
@@ -16,7 +15,7 @@ use Psr\Http\Message\ResponseInterface;
  */
 final class WaitForMessageTest extends AppTestCase
 {
-    /** Jeton associé à alice@test.fr. */
+    /** Jeton d'une liste avec alice@test.fr. */
     private string $token;
     private FakeWaitClock $clock;
 
@@ -24,10 +23,7 @@ final class WaitForMessageTest extends AppTestCase
     {
         parent::setUp();
 
-        $tokens = new TokenRepository($this->database);
-        $created = $tokens->create('Projet A');
-        $tokens->addAddress($created['id'], 'alice@test.fr');
-        $this->token = $created['token'];
+        $this->token = $this->createListToken(['alice@test.fr'])['token'];
 
         $this->clock = new FakeWaitClock();
         $this->waitClock = $this->clock;
@@ -168,7 +164,7 @@ final class WaitForMessageTest extends AppTestCase
 
     public function testTokenWithoutAddressDoesNotWait(): void
     {
-        $empty = new TokenRepository($this->database)->create('Vide')['token'];
+        $empty = $this->createListToken([], 'Vide')['token'];
 
         $data = self::json($this->get('wait=60', $empty));
 
@@ -235,10 +231,8 @@ final class WaitForMessageTest extends AppTestCase
 
     public function testWaitForANewAddressCoveredByAPattern(): void
     {
-        // Le cas d'usage des motifs : le test génère une adresse jamais vue, sans l'associer au jeton.
-        $tokens = new TokenRepository($this->database);
-        $created = $tokens->create('Projet M');
-        $tokens->addAddress($created['id'], 'monapp-*@test.fr');
+        // Le cas d'usage des motifs : le test génère une adresse jamais vue, sans l'ajouter à la liste du jeton.
+        $created = $this->createListToken(['monapp-*@test.fr'], 'Projet M');
 
         $this->clock->onSleep(function (int $sleep): void {
             match ($sleep) {

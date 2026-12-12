@@ -259,7 +259,7 @@ Une redirection n'est jamais suivie (`ApiError` `3xx`) : elle signale presque to
 
 ## Relances, délais et annulation
 
-- **Relances** : après une erreur réseau, `408`, `429`, `500`, `502`, `503` ou `504`, jusqu'à `maxRetries` fois, avec un délai qui double à chaque essai (avec une part d'aléatoire). Un en-tête `Retry-After` est respecté (30 s au plus). L'API accepte **120 requêtes par minute et par jeton** par défaut (réglable sur l'instance) ; au-delà, elle répond `429` avec `Retry-After` (une seconde, le plus souvent), et le SDK relance après ce délai. Jamais après les autres `4xx` : la même requête recevrait la même réponse. Ni après un délai dépassé : l'attente a déjà consommé le temps prévu.
+- **Relances** : après une erreur réseau, `408`, `429`, `500`, `502`, `503` ou `504`, jusqu'à `maxRetries` fois, avec un délai qui double à chaque essai (avec une part d'aléatoire). Un en-tête `Retry-After` est respecté (2 minutes au plus). L'API accepte par défaut **120 requêtes par jeton toutes les 2 minutes** (réglable sur l'instance) ; au-delà, elle répond `429` avec `Retry-After` (le temps jusqu'à la prochaine recharge, 2 minutes au plus), et le SDK relance après ce délai. Jamais après les autres `4xx` : la même requête recevrait la même réponse. Ni après un délai dépassé : l'attente a déjà consommé le temps prévu.
 - **`deleteMessage`** relancé après une réponse perdue : si l'API répond alors `404`, le mail n'existe plus (l'essai précédent l'a sans doute supprimé) et le résultat est `deleted: true`.
 - **Délai** : `timeout` par requête (corps compris). Une requête avec `wait` y ajoute son attente.
 - **Annulation** : passez un `AbortSignal` ; la promesse est rejetée avec la raison du signal, sans relance.

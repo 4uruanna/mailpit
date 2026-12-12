@@ -261,25 +261,36 @@ CREATE TABLE IF NOT EXISTS mailpit_login_blocks (
 -- voit plus (supprimés par l'application) ; son compte supprimé, tous ses jetons le sont
 -- (fk_tokens_created_by).
 -- Limite de requêtes : un seau de tokens.rate_limit requêtes par jeton (config.php, 120 par
--- défaut), qui se remplit d'autant par minute (rate_remaining, rate_updated_at ; voir
--- TokenRepository::take). Au-delà : 429.
+-- défaut ; rate_remaining). Toutes les 2 minutes, les seaux de tous les jetons sont remplis
+-- ensemble, par une seule requête UPDATE (mailpit_token_refill ; voir TokenRepository::take).
+-- Au-delà : 429.
 CREATE TABLE IF NOT EXISTS mailpit_tokens (
-    id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    name            VARCHAR(255) NOT NULL                COMMENT 'Nom libre (projet, développeur…)',
-    token_hash      CHAR(64)     NOT NULL                COMMENT 'SHA-256 du jeton, en hexadécimal',
-    token_hint      VARCHAR(16)  NOT NULL                COMMENT 'Début du jeton, pour le reconnaître',
-    created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    last_used_at    DATETIME(6)  NULL,
-    rate_remaining  DOUBLE       NULL                    COMMENT 'Limite de requêtes : reste du seau à rate_updated_at (NULL : seau plein)',
-    rate_updated_at DATETIME(6)  NULL                    COMMENT 'Limite de requêtes : dernière requête permise',
-    list_id         INT UNSIGNED NOT NULL                COMMENT 'mailpit_lists.id : la liste du jeton',
-    created_by      INT UNSIGNED NOT NULL                COMMENT 'mailpit_users.id : le compte qui a créé le jeton',
+    id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name           VARCHAR(255) NOT NULL                COMMENT 'Nom libre (projet, développeur…)',
+    token_hash     CHAR(64)     NOT NULL                COMMENT 'SHA-256 du jeton, en hexadécimal',
+    token_hint     VARCHAR(16)  NOT NULL                COMMENT 'Début du jeton, pour le reconnaître',
+    created_at     DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    last_used_at   DATETIME(6)  NULL,
+    rate_remaining INT UNSIGNED NULL                    COMMENT 'Limite de requêtes : reste du seau jusqu''à la prochaine recharge (NULL : seau plein)',
+    list_id        INT UNSIGNED NOT NULL                COMMENT 'mailpit_lists.id : la liste du jeton',
+    created_by     INT UNSIGNED NOT NULL                COMMENT 'mailpit_users.id : le compte qui a créé le jeton',
     PRIMARY KEY (id),
     UNIQUE KEY uq_token_hash (token_hash),
     KEY idx_list (list_id),
     KEY idx_created_by (created_by),
     CONSTRAINT fk_tokens_list FOREIGN KEY (list_id) REFERENCES mailpit_lists (id) ON DELETE CASCADE,
     CONSTRAINT fk_tokens_created_by FOREIGN KEY (created_by) REFERENCES mailpit_users (id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_0900_ai_ci;
+
+-- Recharge des seaux des jetons (limite de requêtes, voir mailpit_tokens) : une seule ligne
+-- (id = 1), l'heure de la dernière recharge. La première requête d'un jeton qui la trouve vieille de
+-- 2 minutes remplit les seaux de tous les jetons. L'application crée la ligne si elle manque.
+CREATE TABLE IF NOT EXISTS mailpit_token_refill (
+    id          TINYINT UNSIGNED NOT NULL COMMENT 'Toujours 1',
+    refilled_at DATETIME(6)      NOT NULL COMMENT 'Dernière recharge de tous les seaux (UTC, heure de MySQL)',
+    PRIMARY KEY (id)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;

@@ -297,45 +297,62 @@ final class TokenRepositoryTest extends DatabaseTestCase
         self::assertSame(['carol qa'], $this->remaining());
     }
 
-    public function testEachTokenTakes120RequestsAtOnceThenOneEveryHalfSecond(): void
+    public function testEachTokenHas120RequestsUntilTheNextRefill(): void
     {
         $a = $this->createListToken(['alice@test.fr']);
-        $b = $this->createListToken(['bob@test.fr'], 'Autre liste');
-        $t = self::at('10:00:00');
+        $b = $this->createListToken(['bob@test.fr'], 'Autre jeton');
 
-        self::assertSame(TokenRepository::DEFAULT_RATE_LIMIT, $this->allowed($a['id'], $t, 200), 'seau plein au départ : 120 de suite');
-        self::assertSame(1, $this->tokens->take($a['id'], $t), 'la 121e attend 1 s (Retry-After)');
-        self::assertSame(0, $this->tokens->take($b['id'], $t), 'chaque jeton a son seau');
+        self::assertSame(TokenRepository::DEFAULT_RATE_LIMIT, $this->allowed($a['id'], self::at('10:00:00'), 200), 'seau plein au départ : 120, pas plus');
+        self::assertSame(0, $this->tokens->take($b['id'], self::at('10:00:00')), 'chaque jeton a son seau');
 
-        self::assertSame(1, $this->tokens->take($a['id'], self::at('10:00:00.4')), '0,4 s : 0,8 requête regagnée');
-        self::assertSame(0, $this->tokens->take($a['id'], self::at('10:00:00.5')), '0,5 s : une requête regagnée');
-        self::assertSame(1, $this->tokens->take($a['id'], self::at('10:00:00.5')));
+        // Rien n'est regagné au fil de l'eau : Retry-After compte jusqu'à la recharge, à 10:02:00.
+        self::assertSame(120, $this->tokens->take($a['id'], self::at('10:00:00')));
+        self::assertSame(0, $this->allowed($a['id'], self::at('10:01:00'), 50));
+        self::assertSame(30, $this->tokens->take($a['id'], self::at('10:01:30')));
+        self::assertSame(1, $this->tokens->take($a['id'], self::at('10:01:59.5')), 'arrondi à la seconde au-dessus');
+        self::assertSame(0, $this->remainingOf($a['id']), 'les refus ne prennent rien');
+
+        self::assertSame(TokenRepository::DEFAULT_RATE_LIMIT, $this->allowed($a['id'], self::at('10:02:00'), 200), 'recharge : 120 de nouveau');
     }
 
-    public function testBucketRefills120PerMinuteUpToItsCapacity(): void
+    public function testAllBucketsAreRefilledTogether(): void
     {
-        $token = $this->createListToken(['alice@test.fr']);
-        $this->allowed($token['id'], self::at('10:00:00'), TokenRepository::DEFAULT_RATE_LIMIT);
+        $a = $this->createListToken(['alice@test.fr']);
+        $b = $this->createListToken(['bob@test.fr'], 'Jeton B');
+        $c = $this->createListToken(['carol@test.fr'], 'Jeton C');
 
-        self::assertSame(20, $this->allowed($token['id'], self::at('10:00:10'), 200), '10 s : 20 requêtes');
-        self::assertSame(TokenRepository::DEFAULT_RATE_LIMIT, $this->allowed($token['id'], self::at('11:00:00'), 200), '1 h : le seau ne dépasse pas 120');
+        $this->allowed($a['id'], self::at('10:00:00'), 120);
+        $this->allowed($b['id'], self::at('10:01:00'), 50);
+        self::assertSame('2026-12-12 10:00:00.000000', $this->refilledAt(), 'première requête : la période commence');
+
+        // 2 minutes après la recharge, la première requête, de n'importe quel jeton, remplit les seaux de tous.
+        self::assertSame(0, $this->tokens->take($c['id'], self::at('10:02:00')));
+        self::assertSame('2026-12-12 10:02:00.000000', $this->refilledAt());
+        self::assertSame([null, null, 119], $this->column('SELECT rate_remaining FROM mailpit_tokens ORDER BY id'));
+
+        self::assertSame(120, $this->allowed($b['id'], self::at('10:02:00'), 200), 'ce qui n\'a pas servi ne se reporte pas : 120, pas 190');
+        self::assertSame(120, $this->allowed($a['id'], self::at('10:03:59'), 200));
+        self::assertSame('2026-12-12 10:02:00.000000', $this->refilledAt(), 'une seule recharge par période');
     }
 
-    public function testRefusedRequestsTakeNothing(): void
+    public function testPeriodRestartsAtTheFirstRequestAfterAPause(): void
     {
         $token = $this->createListToken(['alice@test.fr']);
-        $this->allowed($token['id'], self::at('10:00:00'), TokenRepository::DEFAULT_RATE_LIMIT);
+        $this->allowed($token['id'], self::at('10:00:00'), 120);
 
-        self::assertSame(0, $this->allowed($token['id'], self::at('10:00:00.25'), 50));
-        self::assertSame(1, $this->allowed($token['id'], self::at('10:00:00.5'), 50), 'les 50 refus n\'ont rien pris');
+        self::assertSame(120, $this->allowed($token['id'], self::at('11:00:00.5'), 200), 'une heure sans requête : seau plein');
+        self::assertSame('2026-12-12 11:00:00.500000', $this->refilledAt());
+        self::assertSame(120, $this->tokens->take($token['id'], self::at('11:00:00.5')), 'prochaine recharge à 11:02:00.5');
     }
 
-    public function testClockGoingBackwardsDoesNotEmptyTheBucket(): void
+    public function testClockGoingBackwardsDoesNotBlockTheRefills(): void
     {
         $token = $this->createListToken(['alice@test.fr']);
-        $this->allowed($token['id'], self::at('10:00:00'), 100);
+        $this->allowed($token['id'], self::at('10:00:00'), 120);
 
-        self::assertSame(20, $this->allowed($token['id'], self::at('09:59:50'), 50));
+        self::assertSame(120, $this->tokens->take($token['id'], self::at('09:59:00')), 'jamais plus de 2 minutes à attendre');
+        self::assertSame(120, $this->allowed($token['id'], self::at('09:58:00'), 200), 'recharge « dans le futur » de 2 minutes : on recharge');
+        self::assertSame('2026-12-12 09:58:00.000000', $this->refilledAt());
     }
 
     public function testTakeUsesTheMysqlClockByDefault(): void
@@ -344,13 +361,18 @@ final class TokenRepositoryTest extends DatabaseTestCase
         self::assertNull($this->scalar('SELECT rate_remaining FROM mailpit_tokens'), 'jeton neuf : seau plein');
 
         self::assertSame(0, $this->tokens->take($token['id']));
-        self::assertEqualsWithDelta(119.0, (float) $this->scalar('SELECT rate_remaining FROM mailpit_tokens'), 0.01);
-        self::assertNotNull($this->scalar('SELECT rate_updated_at FROM mailpit_tokens'));
+        self::assertSame(119, $this->remainingOf($token['id']));
+        self::assertSame(1, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_token_refill WHERE ABS(TIMESTAMPDIFF(SECOND, refilled_at, NOW(6))) < 5'), 'recharge à l\'heure de MySQL');
 
-        // Seau presque vide, figé (dernière requête « dans le futur » : rien n'est regagné d'ici là).
-        $this->pdo->exec('UPDATE mailpit_tokens SET rate_remaining = 0.5, rate_updated_at = NOW(6) + INTERVAL 1 HOUR');
-        self::assertSame(1, $this->tokens->take($token['id']));
-        self::assertSame(0.5, (float) $this->scalar('SELECT rate_remaining FROM mailpit_tokens'), 'refusée : rien de pris');
+        $this->pdo->exec('UPDATE mailpit_tokens SET rate_remaining = 0');
+        $retryAfter = $this->tokens->take($token['id']);
+        self::assertGreaterThanOrEqual(115, $retryAfter);
+        self::assertLessThanOrEqual(120, $retryAfter);
+        self::assertSame(0, $this->remainingOf($token['id']), 'refusée : rien de pris');
+
+        $this->pdo->exec('UPDATE mailpit_token_refill SET refilled_at = NOW(6) - INTERVAL 2 MINUTE');
+        self::assertSame(0, $this->tokens->take($token['id']), '2 minutes après la recharge : seau plein');
+        self::assertSame(119, $this->remainingOf($token['id']));
     }
 
     public function testConfiguredLimit(): void
@@ -358,11 +380,14 @@ final class TokenRepositoryTest extends DatabaseTestCase
         $token = $this->createListToken(['alice@test.fr']);
         $tokens = new TokenRepository($this->database, 10);
 
-        self::assertSame(10, $this->allowedWith($tokens, $token['id'], self::at('10:00:00'), 50), '10 d\'affilée');
-        self::assertSame(6, $tokens->take($token['id'], self::at('10:00:00')), 'puis une toutes les 6 s');
-        self::assertSame(3, $tokens->take($token['id'], self::at('10:00:03')), 'à mi-chemin : 3 s encore');
-        self::assertSame(1, $this->allowedWith($tokens, $token['id'], self::at('10:00:06'), 50));
-        self::assertSame(10, $this->allowedWith($tokens, $token['id'], self::at('11:00:00'), 50), 'plafonné à 10');
+        self::assertSame(10, $this->allowedWith($tokens, $token['id'], self::at('10:00:00'), 50), '10 entre deux recharges');
+        self::assertSame(60, $tokens->take($token['id'], self::at('10:01:00')), 'Retry-After : jusqu\'à la recharge');
+        self::assertSame(10, $this->allowedWith($tokens, $token['id'], self::at('10:02:00'), 50));
+
+        // Limite abaissée : un seau entamé avec l'ancienne (100 restantes) ne dépasse pas la nouvelle.
+        $this->allowed($token['id'], self::at('10:04:00'), 20);
+        self::assertSame(100, $this->remainingOf($token['id']));
+        self::assertSame(10, $this->allowedWith($tokens, $token['id'], self::at('10:04:01'), 50));
     }
 
     public function testZeroDisablesTheLimit(): void
@@ -371,12 +396,29 @@ final class TokenRepositoryTest extends DatabaseTestCase
         $tokens = new TokenRepository($this->database, 0);
 
         self::assertSame(500, $this->allowedWith($tokens, $token['id'], self::at('10:00:00'), 500));
-        self::assertNull($this->scalar('SELECT rate_updated_at FROM mailpit_tokens'), 'rien d\'écrit en base');
+        self::assertNull($this->scalar('SELECT rate_remaining FROM mailpit_tokens'), 'rien d\'écrit en base');
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_token_refill'));
     }
 
     public function testUnknownTokenIsNotLimited(): void
     {
         self::assertSame(0, $this->tokens->take(999, self::at('10:00:00')));
+    }
+
+    private function remainingOf(int $tokenId): int
+    {
+        return (int) $this->scalar('SELECT rate_remaining FROM mailpit_tokens WHERE id = ?', [$tokenId]);
+    }
+
+    private function refilledAt(): string
+    {
+        return (string) $this->scalar('SELECT refilled_at FROM mailpit_token_refill WHERE id = 1');
+    }
+
+    /** @return list<mixed> */
+    private function column(string $sql): array
+    {
+        return $this->pdo->query($sql)->fetchAll(\PDO::FETCH_COLUMN);
     }
 
     /** Nombre de requêtes permises parmi $attempts, toutes à l'heure $at. */

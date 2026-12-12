@@ -7,11 +7,13 @@
  * @var callable $icon
  * @var callable $code
  * @var callable $doc
- * @var int $rateLimit requêtes par minute et par jeton (tokens.rate_limit), 0 = sans limite
+ * @var int $rateLimit requêtes par jeton toutes les 2 minutes (tokens.rate_limit), 0 = sans limite
  */
 
-// Une requête regagnée toutes les … secondes, à la française : « 0,5 », « 2 ».
-$every = $rateLimit === 0 ? '' : rtrim(rtrim(number_format(60 / $rateLimit, 2, ',', ''), '0'), ',');
+use App\Persistence\TokenRepository;
+
+// Les seaux de tous les jetons sont remplis ensemble, toutes les … minutes (2).
+$minutes = intdiv(TokenRepository::REFILL_PERIOD, 60);
 ?>
 <section class="section prose" id="creer" aria-labelledby="creer-titre">
     <h2 id="creer-titre">Créer un jeton</h2>
@@ -45,16 +47,19 @@ $every = $rateLimit === 0 ? '' : rtrim(rtrim(number_format(60 / $rateLimit, 2, '
     </p>
     <?php else: ?>
     <p>
-        Chaque jeton a droit à <strong><?= $e($rateLimit) ?> requêtes par minute</strong>, en « seau » : il peut en enchaîner
-        <?= $e($rateLimit) ?> d'affilée, puis il en regagne <?= $e($rateLimit) ?> par minute, au fil de l'eau (une toutes les <?= $e($every) ?> s).
-        <?php if ($rateLimit >= 60): ?>
+        Chaque jeton a droit à <strong><?= $e($rateLimit) ?> requêtes toutes les <?= $e($minutes) ?> minutes</strong>, en « seau ».
+        Toutes les <?= $e($minutes) ?> minutes, les seaux de tous les jetons repartent pleins, en même temps : ce qui n'a pas servi ne se reporte pas.
+        <?php if ($rateLimit > TokenRepository::REFILL_PERIOD): ?>
         Une vérification par seconde, le rythme du <a href="<?= $e($doc('sdk')) ?>">SDK</a> quand l'API ne peut pas attendre, reste sous cette limite.
         <?php else: ?>
-        Une vérification par seconde, le rythme du <a href="<?= $e($doc('sdk')) ?>">SDK</a> quand l'API ne peut pas attendre, la dépasse : il attend alors le délai de <code>Retry-After</code>.
+        Une vérification par seconde, le rythme du <a href="<?= $e($doc('sdk')) ?>">SDK</a> quand l'API ne peut pas attendre, peut l'atteindre : il attend alors le délai de <code>Retry-After</code>.
         <?php endif; ?>
     </p>
-    <p>Au-delà, l'API répond <code>429</code>, sans rien faire, avec l'en-tête <code>Retry-After</code> : le nombre de secondes à attendre avant de réessayer.</p>
-    <?= $code($e('{"error": "trop de requêtes : ' . $rateLimit . ' par minute au plus pour un jeton, réessayez dans ' . max(1, (int) ceil(60 / $rateLimit)) . ' s"}')) ?>
+    <p>
+        Seau vide, l'API répond <code>429</code>, sans rien faire, avec l'en-tête <code>Retry-After</code> : le nombre de secondes jusqu'à
+        la prochaine recharge (<?= $e($minutes) ?> minutes au plus).
+    </p>
+    <?= $code($e('{"error": "trop de requêtes : ' . $rateLimit . ' toutes les ' . $minutes . ' minutes au plus pour un jeton, réessayez dans 37 s"}')) ?>
     <ul>
         <li>Une requête refusée ne compte pas : réessayer après <code>Retry-After</code> suffit. Le SDK le fait seul.</li>
         <li>Une attente (<code>wait=60</code>) ne compte qu'une requête, quelle que soit sa durée : préférez-la à une boucle.</li>

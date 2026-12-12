@@ -13,7 +13,7 @@ use App\Mailpit\Address;
  *   ?sort=asc                                  du plus ancien au plus récent (par défaut : l'inverse)
  *   ?page=2                                    page (50 mails par page)
  *
- * Ils sont transmis à la page d'un mail, pour que le lien « retour » ramène à la même liste.
+ * Ils sont transmis à la page d'un mail, pour que le lien de sa liste, dans le fil d'Ariane, ramène à la même liste.
  */
 final readonly class MessageFilter
 {

@@ -61,7 +61,7 @@ final readonly class View
 
     /**
      * @param array<string, mixed> $vars
-     * @param list<array{label: string, path: ?string}>|null $breadcrumb fil d'Ariane après la racine
+     * @param list<array{label: string, path: ?string, href?: string}>|null $breadcrumb fil d'Ariane après la racine
      *        « / » (l'Accueil) : [] pour l'Accueil lui-même ; null : page sans fil d'Ariane
      * @param bool $organizations sections des organisations dans la barre latérale (relues en base) :
      *        false pour une page d'erreur serveur, qui ne doit pas dépendre de la base

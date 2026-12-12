@@ -8,7 +8,7 @@
  * @var list<array{address: string, messages: int, pattern: bool}> $addresses adresses et motifs de la liste, avec leur nombre de mails
  * @var int $maxAddresses
  * @var list<array{id: int, username: string}> $subscribers
- * @var list<array{id: int, name: string, hint: string, created_at: DateTimeImmutable, last_used_at: ?DateTimeImmutable, created_by: ?int, creator: ?string}> $tokens
+ * @var list<array{id: int, name: string, hint: string, created_at: DateTimeImmutable, last_used_at: ?DateTimeImmutable, created_by: int, creator: string}> $tokens
  * @var string|null $plain jeton en clair, seulement juste après sa création
  * @var string $origin https://api.mondomaine.fr
  * @var bool $manage le compte gère l'équipe (manager, ou au-dessus)
@@ -145,7 +145,7 @@ $filterQuery = http_build_query(['address' => array_values(array_column(array_fi
 <div class="section-head">
     <div>
         <h2>Jetons</h2>
-        <p>Un jeton lit et supprime, par l'API, les mails des adresses de cette liste. Chaque membre de l'équipe peut en créer ; seuls son créateur et les managers le suppriment.</p>
+        <p>Un jeton lit et supprime, par l'API, les mails des adresses de cette liste. Chaque membre de l'équipe peut en créer ; seuls son créateur et les managers le suppriment. Un jeton suit son créateur : il est supprimé dès que celui-ci ne voit plus l'équipe (retiré de l'équipe ou de l'organisation, compte supprimé…).</p>
     </div>
 </div>
 <div class="card">
@@ -167,7 +167,7 @@ $filterQuery = http_build_query(['address' => array_values(array_column(array_fi
             <tr>
                 <td><?= $e($token['name']) ?></td>
                 <td><code><?= $e($token['hint']) ?>…</code></td>
-                <td><?= $token['creator'] === null ? '<span class="muted">compte supprimé</span>' : $e($token['creator']) ?><?php if ($token['created_by'] === $me): ?> <span class="tag">vous</span><?php endif; ?></td>
+                <td><?= $e($token['creator']) ?><?php if ($token['created_by'] === $me): ?> <span class="tag">vous</span><?php endif; ?></td>
                 <td class="nowrap muted"><?= $e($date($token['created_at'])) ?></td>
                 <td class="nowrap muted"><?= $e($date($token['last_used_at'])) ?></td>
                 <td class="actions">

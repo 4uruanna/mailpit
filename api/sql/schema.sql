@@ -75,9 +75,9 @@ CREATE TABLE IF NOT EXISTS mailpit_message_recipients (
   COLLATE = utf8mb4_0900_ai_ci;
 
 -- Comptes du Dashboard (/v1/app). Mot de passe haché avec password_hash().
---  - super administrateurs (role = 'admin') : tous les mails, jetons d'instance, comptes,
---    organisations, page Statut. Créés avec « php bin/create-admin.php » (voir le README), ou promus
---    par un autre super administrateur.
+--  - super administrateurs (role = 'admin') : tous les mails, comptes, organisations, page Statut.
+--    Créés avec « php bin/create-admin.php » (voir le README), ou promus par un autre super
+--    administrateur.
 --  - membres (role = 'member') : les mails que leur donnent
 --    leurs organisations et leurs équipes (voir mailpit_organization_members). Ils s'inscrivent eux-mêmes
 --    (/v1/app/signup) et ne peuvent se connecter qu'une fois leur compte validé par un super administrateur.
@@ -251,12 +251,15 @@ CREATE TABLE IF NOT EXISTS mailpit_login_blocks (
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;
 
--- Jetons des développeurs : ils lisent (et suppriment) les mails des adresses associées.
+-- Jetons des développeurs : chacun est celui d'une liste de mails, créé sur sa page par un compte qui
+-- voit l'équipe (membre de l'équipe, administrateur de son organisation ou super administrateur). Il
+-- lit (et supprime) les mails des adresses et des motifs de la liste (mailpit_list_addresses), tels
+-- qu'ils sont au moment de l'appel.
 -- Seule l'empreinte SHA-256 du jeton est gardée : il n'est affiché qu'une fois, à sa création.
---  - jeton d'instance (list_id NULL) : créé par un super administrateur, ses adresses sont dans
---    mailpit_token_addresses ;
---  - jeton d'une liste (list_id) : créé par un membre de l'équipe, il voit les adresses de la liste
---    (mailpit_list_addresses), telles qu'elles sont au moment de l'appel.
+-- Un jeton suit son créateur : il n'existe que tant que ce compte voit l'équipe de la liste. Retiré
+-- de l'équipe ou de l'organisation, ou rétrogradé, le compte perd ses jetons des équipes qu'il ne
+-- voit plus (supprimés par l'application) ; son compte supprimé, tous ses jetons le sont
+-- (fk_tokens_created_by).
 CREATE TABLE IF NOT EXISTS mailpit_tokens (
     id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
     name         VARCHAR(255) NOT NULL                COMMENT 'Nom libre (projet, développeur…)',
@@ -264,27 +267,14 @@ CREATE TABLE IF NOT EXISTS mailpit_tokens (
     token_hint   VARCHAR(16)  NOT NULL                COMMENT 'Début du jeton, pour le reconnaître',
     created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     last_used_at DATETIME(6)  NULL,
-    list_id      INT UNSIGNED NULL                    COMMENT 'mailpit_lists.id : jeton d''une liste. NULL = jeton d''instance',
-    created_by   INT UNSIGNED NULL                    COMMENT 'mailpit_users.id du créateur d''un jeton de liste. NULL = compte supprimé, ou jeton d''instance',
+    list_id      INT UNSIGNED NOT NULL                COMMENT 'mailpit_lists.id : la liste du jeton',
+    created_by   INT UNSIGNED NOT NULL                COMMENT 'mailpit_users.id : le compte qui a créé le jeton',
     PRIMARY KEY (id),
     UNIQUE KEY uq_token_hash (token_hash),
     KEY idx_list (list_id),
     KEY idx_created_by (created_by),
     CONSTRAINT fk_tokens_list FOREIGN KEY (list_id) REFERENCES mailpit_lists (id) ON DELETE CASCADE,
-    CONSTRAINT fk_tokens_created_by FOREIGN KEY (created_by) REFERENCES mailpit_users (id) ON DELETE SET NULL
-) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4
-  COLLATE = utf8mb4_0900_ai_ci;
-
--- Adresses e-mail associées à chaque jeton, et motifs : une valeur avec « * » (« monapp-*@test.fr »)
--- couvre toutes les adresses correspondantes (voir App\Mailpit\AddressPattern).
-CREATE TABLE IF NOT EXISTS mailpit_token_addresses (
-    token_id   INT UNSIGNED NOT NULL COMMENT 'mailpit_tokens.id',
-    address    VARCHAR(320) NOT NULL COMMENT 'Adresse e-mail, en minuscules',
-    created_at DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (token_id, address),
-    KEY idx_address (address),
-    CONSTRAINT fk_token_addresses_token FOREIGN KEY (token_id) REFERENCES mailpit_tokens (id) ON DELETE CASCADE
+    CONSTRAINT fk_tokens_created_by FOREIGN KEY (created_by) REFERENCES mailpit_users (id) ON DELETE CASCADE
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci;

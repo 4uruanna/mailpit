@@ -172,7 +172,7 @@ final class OrganizationsTest extends AppTestCase
 
         self::assertSame('« dan » est maintenant administrateur de l\'organisation.', $this->flash($this->post($page . '/members/role', ['user_id' => $dan, 'role' => 'admin'], $page)));
         self::assertSame('Rôle inchangé.', $this->flash($this->post($page . '/members/role', ['user_id' => $dan, 'role' => 'admin'], $page)));
-        self::assertSame('« dan » est maintenant simple membre de l\'organisation.', $this->flash($this->post($page . '/members/role', ['user_id' => $dan, 'role' => 'member'], $page)));
+        self::assertSame('« dan » est maintenant simple membre de l\'organisation. Les jetons qu\'il avait créés pour les listes qu\'il ne voit plus sont supprimés.', $this->flash($this->post($page . '/members/role', ['user_id' => $dan, 'role' => 'member'], $page)));
         self::assertSame('Ce compte n\'est pas dans l\'organisation.', $this->flash($this->post($page . '/members/role', ['user_id' => (string) $setup['users']['zoe'], 'role' => 'admin'], $page)));
         // Jamais soi-même : il reste toujours quelqu'un pour gérer l'organisation.
         $alice = (string) $setup['users']['alice'];
@@ -181,7 +181,7 @@ final class OrganizationsTest extends AppTestCase
 
         // Retirer un membre le retire de ses équipes et de leurs listes.
         $this->teams->subscribe($setup['list'], $setup['users']['bob']);
-        self::assertSame('« bob » retiré de l\'organisation, de ses équipes et de leurs listes.', $this->flash($this->post($page . '/members/delete', ['user_id' => (string) $setup['users']['bob']], $page)));
+        self::assertSame('« bob » retiré de l\'organisation, de ses équipes et de leurs listes. Les jetons qu\'il avait créés pour les listes qu\'il ne voit plus sont supprimés.', $this->flash($this->post($page . '/members/delete', ['user_id' => (string) $setup['users']['bob']], $page)));
         self::assertNull($this->teams->role($setup['qa'], $setup['users']['bob']));
         self::assertFalse($this->teams->isSubscribed($setup['list'], $setup['users']['bob']));
 
@@ -271,7 +271,7 @@ final class OrganizationsTest extends AppTestCase
         self::assertSame(403, $this->post($team . '/members/role', ['user_id' => $dan, 'role' => 'manager'], $team)->getStatusCode());
         self::assertSame('Seul un administrateur de l\'organisation retire un manager.', $this->flash($this->post($team . '/members/delete', ['user_id' => (string) $setup['users']['marc']], $team)));
         self::assertSame(403, $this->post($team . '/delete', [], $team)->getStatusCode());
-        self::assertSame('« dan » retiré de l\'équipe et de ses listes.', $this->flash($this->post($team . '/members/delete', ['user_id' => $dan], $team)));
+        self::assertSame('« dan » retiré de l\'équipe et de ses listes. Les jetons qu\'il avait créés pour les listes qu\'il ne voit plus sont supprimés.', $this->flash($this->post($team . '/members/delete', ['user_id' => $dan], $team)));
         self::assertSame('Ce compte n\'est pas dans l\'équipe.', $this->flash($this->post($team . '/members/delete', ['user_id' => $dan], $team)));
 
         // Listes : un nom, puis des adresses et des motifs dans l'espace de l'équipe seulement.
@@ -498,9 +498,11 @@ final class OrganizationsTest extends AppTestCase
         self::assertStringNotContainsString('action="' . $delete . '"', $body);
         self::assertSame(403, $this->post($delete, [], $list)->getStatusCode());
 
-        // Pour le super administrateur, ce n'est pas un jeton d'instance : il est sur la page de sa liste.
+        // Le super administrateur le voit sur la page de sa liste : il n'y a pas d'autre page des jetons,
+        // ni moyen de lui donner une adresse hors de la liste.
         $this->signIn('root');
-        self::assertStringNotContainsString('Tests de bout en bout', $this->page('/v1/app/tokens'));
+        self::assertStringContainsString('Tests de bout en bout', $this->page($list));
+        self::assertSame(404, $this->get('/v1/app/tokens')->getStatusCode());
         self::assertSame(404, $this->get('/v1/app/tokens/' . $tokenId)->getStatusCode());
         self::assertSame(404, $this->post(sprintf('/v1/app/tokens/%d/addresses', $tokenId), ['address' => '*@acme.mail.test.fr'])->getStatusCode(), 'pas d\'adresse hors de la liste');
         self::assertSame(404, $this->post(sprintf('/v1/app/lists/%d/tokens/999/delete', $setup['list']))->getStatusCode());
@@ -516,5 +518,69 @@ final class OrganizationsTest extends AppTestCase
         $delete = sprintf('%s/tokens/%d/delete', $list, (int) $this->scalar('SELECT id FROM mailpit_tokens'));
         self::assertStringContainsString('action="' . $delete . '"', $this->page($list));
         self::assertSame('Jeton « Autre » supprimé.', $this->flash($this->post($delete, [], $list)));
+    }
+
+    public function testATokenFollowsItsCreator(): void
+    {
+        $setup = $this->acme();
+        $this->createUser('chef', 'admin');
+        $this->teams->addMember($setup['qa'], $setup['users']['alice'], 'member');
+        $list = '/v1/app/lists/' . $setup['list'];
+        $team = '/v1/app/teams/' . $setup['qa'];
+        $organization = '/v1/app/organizations/' . $setup['acme'];
+
+        // bob et carol (membres de QA), alice (administratrice d'Acme, membre de QA) et root (super
+        // administrateur, hors de l'équipe) créent chacun un jeton pour la liste.
+        $tokens = [];
+        foreach (['bob', 'carol', 'alice', 'root'] as $username) {
+            $this->signIn($username);
+            $this->post($list . '/tokens', ['name' => 'Jeton de ' . $username], $list);
+            self::assertSame(1, preg_match('#data-copy-source>(mpt_[0-9a-f]{48})</code>#', $this->page($list), $match), $username);
+            $tokens[$username] = $match[1];
+        }
+        // Comptes dont le jeton est encore accepté par l'API ; les autres reçoivent 401.
+        $alive = function () use ($tokens): array {
+            $alive = [];
+            foreach ($tokens as $username => $token) {
+                $status = $this->request('GET', '/v1/messages', ['Authorization' => 'Bearer ' . $token], ip: self::OTHER_IP)->getStatusCode();
+                if ($status === 200) {
+                    $alive[] = $username;
+                } else {
+                    self::assertSame(401, $status, $username);
+                }
+            }
+
+            return $alive;
+        };
+        self::assertSame(['bob', 'carol', 'alice', 'root'], $alive());
+
+        // Retiré de l'équipe par son manager : le jeton de bob est supprimé, l'API le refuse aussitôt.
+        $this->signIn('marc');
+        self::assertSame(
+            '« bob » retiré de l\'équipe et de ses listes. Les jetons qu\'il avait créés pour les listes qu\'il ne voit plus sont supprimés.',
+            $this->flash($this->post($team . '/members/delete', ['user_id' => (string) $setup['users']['bob']], $team)),
+        );
+        self::assertSame(['carol', 'alice', 'root'], $alive());
+        self::assertStringNotContainsString('Jeton de bob', $this->page($list));
+
+        // Retirée de l'équipe, alice la voit encore comme administratrice d'Acme : son jeton reste.
+        $this->post($team . '/members/delete', ['user_id' => (string) $setup['users']['alice']], $team);
+        self::assertNull($this->teams->role($setup['qa'], $setup['users']['alice']));
+        self::assertSame(['carol', 'alice', 'root'], $alive());
+
+        // Redevenue simple membre d'Acme, elle ne voit plus l'équipe : son jeton est supprimé.
+        $this->signIn('root');
+        $this->post($organization . '/members/role', ['user_id' => (string) $setup['users']['alice'], 'role' => 'member'], $organization);
+        self::assertSame(['carol', 'root'], $alive());
+
+        // Super administrateur redevenu membre, dans aucune équipe : son jeton est supprimé.
+        $this->signIn('chef');
+        $this->post(sprintf('/v1/app/users/%d/role', $setup['users']['root']), ['role' => 'member']);
+        self::assertSame(['carol'], $alive());
+
+        // Compte supprimé : ses jetons avec lui.
+        $this->post(sprintf('/v1/app/users/%d/delete', $setup['users']['carol']));
+        self::assertSame([], $alive());
+        self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_tokens'));
     }
 }

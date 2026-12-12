@@ -436,6 +436,37 @@ final class MessageRepositoryTest extends DatabaseTestCase
         self::assertSame(1, $this->repository->list(10, 0, [], patterns: ['monapp-*@test.fr'])['total']);
     }
 
+    public function testWithinRestrictsTheMailsOfAPageToItsAddressesAndPatterns(): void
+    {
+        $this->save(self::payload('l1', ['qa-inscription@acme.fr'], created: '2026-11-08T10:00:00Z'));
+        $this->save(self::payload('l2', ['qa-inscription-42@acme.fr'], created: '2026-11-08T11:00:00Z'));
+        $this->save(self::payload('t1', ['qa-facture@acme.fr'], created: '2026-11-08T12:00:00Z'));
+        $this->save(self::payload('d1', ['dev-1@acme.fr'], created: '2026-11-08T13:00:00Z'));
+        $this->save(self::payload('g1', ['qa-inscription@globex.fr'], created: '2026-11-08T14:00:00Z'));
+        $list = ['qa-inscription@acme.fr', 'qa-inscription-*@acme.fr'];
+
+        // Sans restriction de portée (super administrateur) : la page seule décide.
+        self::assertSame(['l2', 'l1'], array_column($this->repository->list(10, 0, null, within: $list)['messages'], 'id'));
+        self::assertSame(['d1', 't1', 'l2', 'l1'], array_column($this->repository->list(10, 0, null, within: ['*@acme.fr'])['messages'], 'id'));
+        self::assertSame(5, $this->repository->list(10, 0, null, within: null)['total']);
+        self::assertSame(['total' => 0, 'messages' => []], $this->repository->list(10, 0, null, within: []), 'page sans adresse : aucun mail');
+
+        // Croisée avec la portée du compte : seulement ce qu'il voit, et seulement dans la page.
+        $team = ['qa-*@acme.fr'];
+        self::assertSame(['t1', 'l2', 'l1'], array_column($this->repository->list(10, 0, [], patterns: $team, within: ['*@acme.fr'])['messages'], 'id'));
+        self::assertSame(['l2', 'l1'], array_column($this->repository->list(10, 0, [], patterns: $team, within: $list)['messages'], 'id'));
+        self::assertSame(['l1'], array_column($this->repository->list(10, 0, ['qa-inscription@acme.fr'], within: ['*@acme.fr'])['messages'], 'id'));
+        self::assertSame(0, $this->repository->list(10, 0, [], patterns: $team, within: ['dev-*@acme.fr'])['total']);
+        // Filtre d'adresse de la page, en plus.
+        self::assertSame(['l2'], array_column($this->repository->list(10, 0, ['qa-inscription-42@acme.fr'], within: $list)['messages'], 'id'));
+
+        self::assertSame('l2', $this->repository->find('l2', [], patterns: $team, within: $list)['id'] ?? null);
+        self::assertNull($this->repository->find('t1', [], patterns: $team, within: $list), 'vu par le compte, hors de la page');
+        self::assertNull($this->repository->find('d1', [], patterns: $team, within: ['*@acme.fr']), 'dans la page, pas vu par le compte');
+        self::assertSame('g1', $this->repository->find('g1', null, within: ['*@globex.fr'])['id'] ?? null);
+        self::assertNull($this->repository->find('g1', null, within: []));
+    }
+
     public function testPatternsAreExact(): void
     {
         // « _ » et « % » sont des caractères ordinaires d'une adresse, pas des jokers de LIKE.

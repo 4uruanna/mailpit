@@ -86,7 +86,7 @@ final readonly class UsersController
         $this->log($request, sprintf($pending ? 'inscription de « %s » refusée' : 'compte « %s » supprimé', $user['username']));
 
         return $this->back('/v1/app/users', 'success', sprintf(
-            $pending ? 'Inscription de « %s » refusée.' : 'Compte « %s » supprimé : il quitte ses organisations, ses équipes et ses listes (les mails restent).',
+            $pending ? 'Inscription de « %s » refusée.' : 'Compte « %s » supprimé : il quitte ses organisations, ses équipes et ses listes, et ses jetons sont supprimés (les mails restent).',
             $user['username'],
         ));
     }
@@ -110,7 +110,7 @@ final readonly class UsersController
         $this->log($request, sprintf('compte « %s » : rôle %s', $user['username'], $role));
 
         return $this->back($this->path($user), 'success', sprintf(
-            $role === UserRepository::ROLE_ADMIN ? '« %s » est maintenant administrateur.' : '« %s » est maintenant membre.',
+            $role === UserRepository::ROLE_ADMIN ? '« %s » est maintenant administrateur.' : '« %s » est maintenant membre. Les jetons qu\'il avait créés pour les listes qu\'il ne voit plus sont supprimés.',
             $user['username'],
         ));
     }

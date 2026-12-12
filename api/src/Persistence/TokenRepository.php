@@ -7,22 +7,24 @@ namespace App\Persistence;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
-use PDOException;
 
 /**
- * Accès aux tables mailpit_tokens et mailpit_token_addresses (jetons des développeurs).
+ * Accès à la table mailpit_tokens (jetons des développeurs).
  *
  * Un jeton ressemble à « mpt_3f9c…» (52 caractères). Seule son empreinte SHA-256 est en base :
  * il n'est visible qu'au moment de sa création.
  *
- * Deux sortes de jetons :
- *  - jeton d'instance (list_id NULL) : créé par un super administrateur, il voit les adresses et les
- *    motifs qui lui sont associés (mailpit_token_addresses) ;
- *  - jeton d'une liste (list_id) : créé par un membre de l'équipe de la liste, il voit les adresses
- *    et les motifs de la liste (mailpit_list_addresses), tels qu'ils sont au moment de l'appel.
+ * Chaque jeton est celui d'une liste de mails : créé par un compte qui voit l'équipe de la liste
+ * (voir App\Auth\Access::canViewTeam), il voit les adresses et les motifs de la liste
+ * (mailpit_list_addresses), tels qu'ils sont au moment de l'appel.
+ *
+ * Un jeton suit son créateur : il n'existe que tant que ce compte voit l'équipe de sa liste. Quand il
+ * perd cet accès (retiré de l'équipe ou de l'organisation, rétrogradé), ses jetons de cette équipe
+ * sont supprimés (deleteWhereCreatorLostAccess) ; son compte supprimé, tous ses jetons le sont (clé
+ * étrangère fk_tokens_created_by).
  *
  * @phpstan-type Token array{id: int, name: string, hint: string, created_at: DateTimeImmutable,
- *     last_used_at: ?DateTimeImmutable, list_id: ?int, created_by: ?int}
+ *     last_used_at: ?DateTimeImmutable, list_id: int, created_by: int}
  */
 final readonly class TokenRepository
 {
@@ -33,13 +35,13 @@ final readonly class TokenRepository
     }
 
     /**
-     * Crée un jeton.
+     * Crée un jeton pour une liste.
      *
-     * @param int|null $listId    liste du jeton ; null = jeton d'instance
-     * @param int|null $createdBy compte qui crée un jeton de liste
+     * @param int $listId    liste du jeton
+     * @param int $createdBy compte qui le crée : il doit voir l'équipe de la liste (Access::canViewTeam)
      * @return array{id: int, token: string} le jeton en clair, à afficher une seule fois
      */
-    public function create(string $name, ?int $listId = null, ?int $createdBy = null): array
+    public function create(string $name, int $listId, int $createdBy): array
     {
         $token = self::PREFIX . bin2hex(random_bytes(24));
 
@@ -79,44 +81,23 @@ final readonly class TokenRepository
     }
 
     /**
-     * Les jetons d'instance, du plus récent au plus ancien, avec leur nombre d'adresses. Les jetons
-     * des listes sont sur la page de leur liste : forList().
+     * Jetons d'une liste, du plus récent au plus ancien, avec l'identifiant de leur créateur.
      *
-     * @return list<array{id: int, name: string, hint: string, created_at: DateTimeImmutable, last_used_at: ?DateTimeImmutable, list_id: ?int, created_by: ?int, addresses: int}>
-     */
-    public function all(): array
-    {
-        $rows = $this->database->pdo()->query(<<<'SQL'
-            SELECT t.id, t.name, t.token_hint, t.created_at, t.last_used_at, t.list_id, t.created_by, COUNT(a.address) AS addresses
-            FROM mailpit_tokens t
-            LEFT JOIN mailpit_token_addresses a ON a.token_id = t.id
-            WHERE t.list_id IS NULL
-            GROUP BY t.id
-            ORDER BY t.id DESC
-            SQL)->fetchAll();
-
-        return array_map(static fn (array $row): array => self::row($row) + ['addresses' => (int) $row['addresses']], $rows);
-    }
-
-    /**
-     * Jetons d'une liste, du plus récent au plus ancien, avec l'identifiant de leur créateur
-     * (null si son compte a été supprimé).
-     *
-     * @return list<array{id: int, name: string, hint: string, created_at: DateTimeImmutable, last_used_at: ?DateTimeImmutable, list_id: ?int, created_by: ?int, creator: ?string}>
+     * @return list<array{id: int, name: string, hint: string, created_at: DateTimeImmutable, last_used_at: ?DateTimeImmutable, list_id: int, created_by: int, creator: string}>
      */
     public function forList(int $listId): array
     {
         $statement = $this->database->pdo()->prepare(<<<'SQL'
             SELECT t.id, t.name, t.token_hint, t.created_at, t.last_used_at, t.list_id, t.created_by, u.username AS creator
             FROM mailpit_tokens t
-            LEFT JOIN mailpit_users u ON u.id = t.created_by
+            JOIN mailpit_users u ON u.id = t.created_by
             WHERE t.list_id = ?
             ORDER BY t.id DESC
             SQL);
         $statement->execute([$listId]);
 
         return array_map(
-            static fn (array $row): array => self::row($row) + ['creator' => $row['creator'] === null ? null : (string) $row['creator']],
+            static fn (array $row): array => self::row($row) + ['creator' => (string) $row['creator']],
             $statement->fetchAll(),
         );
     }
@@ -131,7 +112,7 @@ final readonly class TokenRepository
         return $row === false ? null : self::row($row);
     }
 
-    /** Supprime le jeton et ses adresses. false s'il n'existait pas. */
+    /** Supprime le jeton. false s'il n'existait pas. */
     public function delete(int $id): bool
     {
         $statement = $this->database->pdo()->prepare('DELETE FROM mailpit_tokens WHERE id = ?');
@@ -141,58 +122,58 @@ final readonly class TokenRepository
     }
 
     /**
-     * Ce que le jeton a le droit de voir : ses adresses et motifs associés (jeton d'instance), ou
-     * ceux de sa liste (jeton de liste), par ordre alphabétique.
+     * Supprime les jetons que le compte a créés sur des listes dont il ne voit plus l'équipe : il n'est
+     * ni membre de l'équipe, ni administrateur de son organisation, ni super administrateur (la règle
+     * d'App\Auth\Access::canViewTeam, écrite en SQL). Ses autres jetons ne sont pas touchés.
+     *
+     * À appeler après chaque changement qui peut lui retirer cet accès, dans la même transaction :
+     * retrait d'une équipe ou d'une organisation, fin d'un rôle d'administrateur d'organisation ou de
+     * super administrateur. Sans effet si le compte voit toujours toutes ses équipes (par exemple
+     * après une promotion).
+     *
+     * @return int nombre de jetons supprimés
+     */
+    public function deleteWhereCreatorLostAccess(int $userId): int
+    {
+        $statement = $this->database->pdo()->prepare(<<<'SQL'
+            DELETE t FROM mailpit_tokens t
+            JOIN mailpit_users u ON u.id = t.created_by
+            JOIN mailpit_lists l ON l.id = t.list_id
+            JOIN mailpit_teams team ON team.id = l.team_id
+            WHERE t.created_by = ?
+              AND u.role <> 'admin'
+              AND NOT EXISTS (
+                  SELECT 1 FROM mailpit_team_members tm
+                  WHERE tm.team_id = team.id AND tm.user_id = t.created_by
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM mailpit_organization_members om
+                  WHERE om.organization_id = team.organization_id AND om.user_id = t.created_by AND om.role = 'admin'
+              )
+            SQL);
+        $statement->execute([$userId]);
+
+        return $statement->rowCount();
+    }
+
+    /**
+     * Ce que le jeton a le droit de voir : les adresses et les motifs de sa liste, au moment de
+     * l'appel, par ordre alphabétique.
      *
      * @return list<string>
      */
     public function scope(int $tokenId): array
     {
         $statement = $this->database->pdo()->prepare(<<<'SQL'
-            SELECT a.address FROM mailpit_token_addresses a WHERE a.token_id = ?
-            UNION ALL
-            SELECT l.address FROM mailpit_tokens t JOIN mailpit_list_addresses l ON l.list_id = t.list_id WHERE t.id = ?
+            SELECT l.address FROM mailpit_tokens t
+            JOIN mailpit_list_addresses l ON l.list_id = t.list_id
+            WHERE t.id = ?
             SQL);
-        $statement->execute([$tokenId, $tokenId]);
-        $entries = array_values(array_unique(array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN))));
+        $statement->execute([$tokenId]);
+        $entries = array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
         sort($entries, SORT_STRING);
 
         return $entries;
-    }
-
-    /** @return list<string> adresses associées au jeton (d'instance), par ordre alphabétique */
-    public function addresses(int $tokenId): array
-    {
-        $statement = $this->database->pdo()->prepare('SELECT address FROM mailpit_token_addresses WHERE token_id = ? ORDER BY address');
-        $statement->execute([$tokenId]);
-
-        return array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
-    }
-
-    /** Associe une adresse (déjà normalisée) au jeton. false si elle l'était déjà. */
-    public function addAddress(int $tokenId, string $address): bool
-    {
-        try {
-            $this->database->pdo()->prepare('INSERT INTO mailpit_token_addresses (token_id, address) VALUES (?, ?)')
-                ->execute([$tokenId, $address]);
-        } catch (PDOException $e) {
-            // 23000 : doublon (clé primaire token_id + address).
-            if ($e->getCode() === '23000') {
-                return false;
-            }
-            throw $e;
-        }
-
-        return true;
-    }
-
-    /** Retire une adresse du jeton. false si elle n'y était pas. */
-    public function removeAddress(int $tokenId, string $address): bool
-    {
-        $statement = $this->database->pdo()->prepare('DELETE FROM mailpit_token_addresses WHERE token_id = ? AND address = ?');
-        $statement->execute([$tokenId, $address]);
-
-        return $statement->rowCount() > 0;
     }
 
     /** @return Token */
@@ -206,8 +187,8 @@ final readonly class TokenRepository
             'hint'         => (string) $row['token_hint'],
             'created_at'   => new DateTimeImmutable((string) $row['created_at'], $utc),
             'last_used_at' => $row['last_used_at'] === null ? null : new DateTimeImmutable((string) $row['last_used_at'], $utc),
-            'list_id'      => $row['list_id'] === null ? null : (int) $row['list_id'],
-            'created_by'   => $row['created_by'] === null ? null : (int) $row['created_by'],
+            'list_id'      => (int) $row['list_id'],
+            'created_by'   => (int) $row['created_by'],
         ];
     }
 }

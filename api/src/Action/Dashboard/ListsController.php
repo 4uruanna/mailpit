@@ -38,7 +38,10 @@ use Slim\Exception\HttpNotFoundException;
  * vraiment membre de l'équipe. Une liste que le compte ne peut pas voir n'existe pas pour lui (404).
  *
  * Un jeton de liste voit, par l'API, les mails des adresses de la liste telles qu'elles sont au moment
- * de l'appel : une adresse ajoutée ou retirée vaut aussitôt pour tous ses jetons.
+ * de l'appel : une adresse ajoutée ou retirée vaut aussitôt pour tous ses jetons. C'est la seule sorte
+ * de jeton développeur. Il suit son créateur : quand celui-ci ne voit plus l'équipe (retiré de l'équipe
+ * ou de l'organisation, rétrogradé, compte supprimé), le jeton est supprimé (voir
+ * TokenRepository::deleteWhereCreatorLostAccess).
  */
 final readonly class ListsController
 {
@@ -243,11 +246,17 @@ final readonly class ListsController
         return [$list, $team];
     }
 
-    /** Début de l'URL de l'exemple curl : voir TokensController::origin(). */
+    /**
+     * Début de l'URL de l'exemple curl. Même détection du HTTPS que force_https : derrière le
+     * frontal OVH (port 443 sans HTTPS=on) ou un proxy de confiance, l'URL vue par PHP est en
+     * http:// (avec « :443 ») alors que le client est en HTTPS. L'exemple ne doit jamais faire
+     * circuler le jeton en clair.
+     */
     private function origin(ServerRequestInterface $request): string
     {
         $uri = $request->getUri();
         if ($uri->getScheme() !== 'https' && $this->https->isHttps($request)) {
+            // Le port reçu est celui de l'hébergement, pas celui du client : on le retire.
             return 'https://' . $uri->getHost();
         }
 

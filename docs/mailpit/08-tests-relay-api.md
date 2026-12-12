@@ -188,7 +188,7 @@ Le Dashboard (`https://api.mondomaine.fr/v1/app/signin`) a **ses propres comptes
 
 ✅ Attendu : « 1 ligne insérée » dans phpMyAdmin, puis l'**Accueil** du Dashboard.
 
-> 💡 Ce premier compte suffit. Les autres personnes s'inscrivent elles-mêmes sur `https://api.mondomaine.fr/v1/app/signup` : vous validez leur compte dans la page **Utilisateurs** du Dashboard, puis vous les ajoutez à une organisation (page **Organisations**) : elles ne voient que les mails des listes de leurs équipes. Voir [Organisations, équipes et listes](../../api/README.md#organisations-équipes-et-listes).
+> 💡 Ce premier compte suffit. Les autres personnes s'inscrivent elles-mêmes sur `https://api.mondomaine.fr/v1/app/signup` : vous validez leur compte dans la page **Utilisateurs** du Dashboard, puis vous les ajoutez à une organisation (**Administration › Organisations**, puis ses **Paramètres**) : elles ne voient que les mails des listes de leurs équipes. Voir [Organisations, équipes et listes](../../api/README.md#organisations-équipes-et-listes).
 
 | Résultat | Signification |
 |---|---|

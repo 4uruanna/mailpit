@@ -173,14 +173,29 @@ final readonly class UserRepository
 
     /**
      * Supprime le compte : il quitte ses organisations, ses équipes et ses listes, et ses jetons sont
-     * supprimés (clé étrangère fk_tokens_created_by ; les mails restent). false s'il n'existait pas.
+     * supprimés (les mails restent). false s'il n'existait pas.
+     *
+     * Les jetons sont supprimés explicitement, dans la même transaction, en plus de la clé étrangère
+     * fk_tokens_created_by (ON DELETE CASCADE) : un jeton ne doit jamais survivre à son créateur, même
+     * sur une base où cette clé manquerait (migration interrompue).
      */
     public function delete(int $id): bool
     {
-        $statement = $this->database->pdo()->prepare('DELETE FROM mailpit_users WHERE id = ?');
-        $statement->execute([$id]);
+        $pdo = $this->database->pdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('DELETE FROM mailpit_tokens WHERE created_by = ?')->execute([$id]);
+            $statement = $pdo->prepare('DELETE FROM mailpit_users WHERE id = ?');
+            $statement->execute([$id]);
+            $pdo->commit();
 
-        return $statement->rowCount() > 0;
+            return $statement->rowCount() > 0;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     /** Remplace le haché (mise à niveau à la connexion, même mot de passe) : rien d'autre ne change. */

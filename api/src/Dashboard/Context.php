@@ -19,7 +19,11 @@ use App\Mailpit\Prefix;
  *    de l'organisation (« *@acme.fr »), le préfixe de l'équipe sur chacun d'eux (« qa-*@acme.fr »),
  *    ou les adresses et motifs de la liste. null : aucune restriction (page « Mails »).
  *
- * @phpstan-type Crumb array{label: string, path: ?string}
+ * Un maillon du fil d'Ariane (Crumb) : son libellé, le chemin de sa page (null : pas de page, comme
+ * « Administration »), et, au besoin, son lien quand il diffère du chemin (href : la page avec ses
+ * filtres). Le chemin seul sert à trouver l'entrée active de la barre latérale.
+ *
+ * @phpstan-type Crumb array{label: string, path: ?string, href?: string}
  */
 final readonly class Context
 {
@@ -110,11 +114,19 @@ final readonly class Context
     /**
      * Fil d'Ariane d'une page sous ce contexte (un mail, les paramètres d'une organisation…).
      *
+     * @param string $query filtres de la page du contexte (« ?sort=asc&page=3 », MessageFilter::query()) :
+     *                      son lien les garde, pour revenir d'un mail à la même liste
      * @return list<Crumb>
      */
-    public function crumbsWith(string $label, ?string $path = null): array
+    public function crumbsWith(string $label, ?string $path = null, string $query = ''): array
     {
-        return [...$this->crumbs, self::crumb($label, $path)];
+        $crumbs = $this->crumbs;
+        $last = array_key_last($crumbs);
+        if ($query !== '' && $last !== null && $crumbs[$last]['path'] === $this->path) {
+            $crumbs[$last]['href'] = $this->path . $query;
+        }
+
+        return [...$crumbs, self::crumb($label, $path)];
     }
 
     /** @return Crumb */

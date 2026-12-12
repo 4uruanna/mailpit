@@ -80,6 +80,20 @@ final class ContextTest extends TestCase
         self::assertSame(['label' => 'Paramètres', 'path' => '/x'], Context::crumb('Paramètres', '/x'));
     }
 
+    public function testTheLinkBackToTheContextKeepsItsFilters(): void
+    {
+        $context = Context::team(self::ACME, self::DOMAINS, true, self::QA);
+
+        $crumbs = $context->crumbsWith('Sujet', query: '?sort=asc&page=2');
+        self::assertSame(['label' => 'QA', 'path' => '/v1/app/teams/7', 'href' => '/v1/app/teams/7?sort=asc&page=2'], $crumbs[1]);
+        self::assertArrayNotHasKey('href', $crumbs[0], 'seul le lien de la page du contexte');
+        self::assertSame($context->crumbs, array_slice($context->crumbsWith('Sujet'), 0, 2), 'sans filtre : liens nus');
+        self::assertSame(
+            ['label' => 'Mails', 'path' => '/v1/app/messages', 'href' => '/v1/app/messages?sort=asc'],
+            Context::mails()->crumbsWith('Sujet', query: '?sort=asc')[0],
+        );
+    }
+
     public function testPagesWhereADeletedMailLeadsBack(): void
     {
         foreach (['/v1/app/messages', '/v1/app/organizations/4', '/v1/app/teams/7', '/v1/app/lists/1234567890'] as $path) {

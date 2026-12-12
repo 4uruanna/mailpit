@@ -187,7 +187,7 @@ $exampleDomain = $domains[0] ?? 'domaine';
                             <button type="submit" class="secondary small"><?= $member['role'] === 'admin' ? 'Rendre membre' : 'Nommer administrateur' ?></button>
                         </form>
                         <form class="inline" method="post" action="<?= $e($url($base . '/members/delete')) ?>"
-                              data-confirm="<?= $e(sprintf('Retirer « %s » de l\'organisation ? Il quitte aussi ses équipes et leurs listes.', $member['username'])) ?>">
+                              data-confirm="<?= $e(sprintf('Retirer « %s » de l\'organisation ? Il quitte aussi ses équipes et leurs listes, et les jetons qu\'il a créés pour ces listes sont supprimés.', $member['username'])) ?>">
                             <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
                             <input type="hidden" name="user_id" value="<?= $e($member['id']) ?>">
                             <button type="submit" class="danger small">Retirer</button>

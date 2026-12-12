@@ -13,7 +13,7 @@ use PDOException;
  * Accès à la table mailpit_users (comptes du Dashboard).
  *
  * Deux rôles d'instance :
- *  - « admin »  : super administrateur, voit tous les mails, gère les jetons, les comptes et les organisations ;
+ *  - « admin »  : super administrateur, voit tous les mails, gère les comptes et les organisations ;
  *  - « member » : membre, voit les mails que lui ouvrent ses rôles dans ses organisations (voir ScopeResolver).
  *
  * Un compte « pending » (inscription pas encore validée par un administrateur) ne peut pas se connecter.
@@ -147,16 +147,34 @@ final readonly class UserRepository
         return $statement->rowCount() > 0;
     }
 
-    /** Change le rôle d'un compte. false s'il n'existe pas ou avait déjà ce rôle. */
+    /**
+     * Change le rôle d'un compte. Un super administrateur redevenu membre perd ses jetons des listes
+     * des équipes qu'il ne voit plus (ni membre de l'équipe, ni administrateur de son organisation :
+     * voir TokenRepository::deleteWhereCreatorLostAccess). false s'il n'existe pas ou avait déjà ce rôle.
+     */
     public function setRole(int $id, string $role): bool
     {
-        $statement = $this->database->pdo()->prepare('UPDATE mailpit_users SET role = ? WHERE id = ?');
-        $statement->execute([$role, $id]);
+        $pdo = $this->database->pdo();
+        $pdo->beginTransaction();
+        try {
+            $statement = $pdo->prepare('UPDATE mailpit_users SET role = ? WHERE id = ?');
+            $statement->execute([$role, $id]);
+            new TokenRepository($this->database)->deleteWhereCreatorLostAccess($id);
+            $pdo->commit();
 
-        return $statement->rowCount() > 0;
+            return $statement->rowCount() > 0;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
-    /** Supprime le compte : il quitte ses organisations, ses équipes et ses listes (les mails restent). false s'il n'existait pas. */
+    /**
+     * Supprime le compte : il quitte ses organisations, ses équipes et ses listes, et ses jetons sont
+     * supprimés (clé étrangère fk_tokens_created_by ; les mails restent). false s'il n'existait pas.
+     */
     public function delete(int $id): bool
     {
         $statement = $this->database->pdo()->prepare('DELETE FROM mailpit_users WHERE id = ?');

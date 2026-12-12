@@ -16,13 +16,15 @@ use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
 /**
- * Authentifie un jeton développeur (« Authorization: Bearer mpt_… », créé dans le Dashboard)
- * et transmet aux actions ce qu'il a le droit de voir (attribut ApiScope::ATTRIBUTE).
+ * Authentifie un jeton développeur (« Authorization: Bearer mpt_… », créé sur la page d'une liste du
+ * Dashboard) et transmet aux actions ce qu'il a le droit de voir : les adresses et les motifs de sa
+ * liste, relus à chaque appel (attribut ApiScope::ATTRIBUTE).
  *
  * Si $relayToken est fourni, le jeton du relais est aussi accepté, avec accès à tous les mails,
  * mais seulement depuis les IP autorisées (webhook.allowed_ips) : sinon 403.
  *
- * 401 si le jeton est absent ou inconnu.
+ * 401 si le jeton est absent ou inconnu (supprimé, avec sa liste, ou parce que son créateur a perdu
+ * l'accès à l'équipe).
  */
 final readonly class ApiTokenMiddleware implements MiddlewareInterface
 {

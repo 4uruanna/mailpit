@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Http;
 
 use App\Persistence\Maintenance;
-use App\Persistence\TokenRepository;
 use App\Tests\Support\AppTestCase;
 use App\Tests\Support\TempDir;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -78,7 +77,7 @@ final class HealthRoutesTest extends AppTestCase
         self::assertSame('Bearer', $response->getHeaderLine('WWW-Authenticate'));
 
         // Un jeton développeur ne suffit pas, et GET n'existe pas.
-        $developer = new TokenRepository($this->database)->create('Projet A')['token'];
+        $developer = $this->createListToken(['alice@test.fr'])['token'];
         self::assertSame(401, $this->ping(headers: ['Authorization' => 'Bearer ' . $developer])->getStatusCode());
         self::assertSame(405, $this->request('GET', '/v1/health', ['Authorization' => 'Bearer ' . self::RELAY_TOKEN])->getStatusCode());
         self::assertSame(0, $this->pings());

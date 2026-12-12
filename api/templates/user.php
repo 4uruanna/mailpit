@@ -36,7 +36,7 @@ $roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
         <form method="post" action="<?= $e($url($base . '/delete')) ?>"
               data-confirm="<?= $e($pending
                   ? sprintf('Refuser l\'inscription de « %s » ? Le compte est supprimé.', $account['username'])
-                  : sprintf('Supprimer le compte « %s » ? Ses adresses sont libérées, leurs mails restent.', $account['username'])) ?>">
+                  : sprintf('Supprimer le compte « %s » ? Il quitte ses organisations, ses équipes et ses listes, et ses jetons sont supprimés. Les mails restent.', $account['username'])) ?>">
             <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
             <button type="submit" class="danger"><?= $icon('trash') ?><?= $pending ? 'Refuser l\'inscription' : 'Supprimer le compte' ?></button>
         </form>
@@ -91,7 +91,7 @@ $roles = ['admin' => 'Super administrateur', 'member' => 'Membre'];
         <div class="card-head">
             <div>
                 <h2>Rôle</h2>
-                <p>Un super administrateur voit tous les mails, gère les jetons d'instance, les comptes et les organisations. Un membre ne voit que les mails que lui donnent ses organisations et ses équipes.</p>
+                <p>Un super administrateur voit tous les mails, gère les comptes et les organisations. Un membre ne voit que les mails que lui donnent ses organisations et ses équipes : redevenu membre, un super administrateur perd les jetons qu'il avait créés pour les listes qu'il ne voit plus.</p>
             </div>
         </div>
         <form method="post" action="<?= $e($url($base . '/role')) ?>" class="row">

@@ -9,8 +9,9 @@ use App\Mailpit\AddressPattern;
 /**
  * Ce qu'un appelant de l'API a le droit de voir, déterminé par son jeton.
  *
- *  - jeton développeur : les mails des adresses associées au jeton (Dashboard > Tokens), et ceux des
- *    adresses couvertes par ses motifs (« monapp-*@mail.amnesic.dev », voir AddressPattern) ;
+ *  - jeton développeur : les mails des adresses de la liste du jeton (créé sur la page de la liste,
+ *    dans le Dashboard), et ceux des adresses couvertes par ses motifs
+ *    (« qa-inscription-*@acme.mail.amnesic.dev », voir AddressPattern), au moment de l'appel ;
  *  - jeton du relais   : tous les mails (lecture seule, depuis les IP autorisées).
  */
 final readonly class ApiScope
@@ -29,7 +30,7 @@ final readonly class ApiScope
     }
 
     /**
-     * @param list<string> $entries adresses et motifs associés au jeton (normalisés) : une valeur
+     * @param list<string> $entries adresses et motifs de la liste du jeton (normalisés) : une valeur
      *                              avec « * » est un motif
      */
     public static function token(int $tokenId, array $entries): self

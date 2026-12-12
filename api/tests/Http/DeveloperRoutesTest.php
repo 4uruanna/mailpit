@@ -4,32 +4,33 @@ declare(strict_types=1);
 
 namespace App\Tests\Http;
 
-use App\Persistence\TokenRepository;
+use App\Persistence\TeamRepository;
 use App\Tests\Support\AppTestCase;
 use App\Tests\Support\TempDir;
 use Psr\Http\Message\ResponseInterface;
 
 /**
  * Routes des développeurs (jeton « mpt_… ») : GET /v1/messages, GET /v1/messages/{id},
- * GET /v1/addresses, DELETE.
+ * GET /v1/addresses, DELETE. Chaque jeton est celui d'une liste (createListToken) : il voit les
+ * adresses et les motifs de sa liste.
  */
 final class DeveloperRoutesTest extends AppTestCase
 {
-    /** Jeton associé à alice@test.fr et carol@test.fr. */
+    /** Jeton d'une liste avec alice@test.fr et carol@test.fr. */
     private string $token;
-    /** Jeton sans adresse. */
+    /** Jeton d'une liste sans adresse. */
     private string $emptyToken;
+    /** Liste de $token. */
+    private int $listId;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $tokens = new TokenRepository($this->database);
-        $created = $tokens->create('Projet A');
-        $tokens->addAddress($created['id'], 'alice@test.fr');
-        $tokens->addAddress($created['id'], 'carol@test.fr');
+        $created = $this->createListToken(['alice@test.fr', 'carol@test.fr']);
         $this->token = $created['token'];
-        $this->emptyToken = $tokens->create('Vide')['token'];
+        $this->listId = $created['list_id'];
+        $this->emptyToken = $this->createListToken([], 'Vide')['token'];
 
         // Mails reçus par Mailpit dans l'ordre a1, b1, ab, a2 (a2 le plus récent).
         $this->postMessage(self::payload('a1', ['Alice@Test.fr'], [['2', 1]], '2026-11-08T10:00:00Z'));
@@ -223,15 +224,12 @@ final class DeveloperRoutesTest extends AppTestCase
     }
 
     /**
-     * Jeton associé au motif monapp-*@test.fr et à alice@test.fr, et trois mails de plus :
+     * Jeton d'une liste avec le motif monapp-*@test.fr et alice@test.fr, et trois mails de plus :
      * p1 (monapp-1), p2 (monapp-2 et bob), x1 (hors du motif : autre domaine, autre préfixe).
      */
     private function patternToken(): string
     {
-        $tokens = new TokenRepository($this->database);
-        $created = $tokens->create('Projet M');
-        $tokens->addAddress($created['id'], 'monapp-*@test.fr');
-        $tokens->addAddress($created['id'], 'alice@test.fr');
+        $created = $this->createListToken(['monapp-*@test.fr', 'alice@test.fr'], 'Projet M');
 
         $this->postMessage(self::payload('p1', ['MonApp-1@Test.fr'], [['2', 1]], '2026-11-08T14:00:00Z'));
         $this->postPart('p1', '2', 'x');
@@ -298,7 +296,7 @@ final class DeveloperRoutesTest extends AppTestCase
         // Motif enregistré quand plusieurs jokers étaient permis : il ne peut plus être ajouté, mais
         // il continue de couvrir ses adresses, et s'utilise tel quel jusqu'à son retrait.
         $token = $this->patternToken();
-        $this->pdo->exec("UPDATE mailpit_token_addresses SET address = 'mon*-*@test.fr' WHERE address = 'monapp-*@test.fr'");
+        $this->pdo->exec("UPDATE mailpit_list_addresses SET address = 'mon*-*@test.fr' WHERE address = 'monapp-*@test.fr'");
 
         $data = self::json($this->get('/v1/messages?address=' . rawurlencode('monapp-2@test.fr'), $token));
         self::assertSame(['p2'], array_column($data['messages'], 'id'));
@@ -376,8 +374,9 @@ final class DeveloperRoutesTest extends AppTestCase
         self::assertSame(['address' => 'alice@test.fr', 'deleted' => 3], self::json($response));
         self::assertSame(['b1'], $this->pdo->query('SELECT mailpit_id FROM mailpit_messages')->fetchAll(\PDO::FETCH_COLUMN));
         self::assertSame([], TempDir::files($this->storageDir));
-        // L'adresse reste associée au jeton.
+        // L'adresse reste dans la liste du jeton.
         self::assertSame(2, self::json($this->get('/v1/addresses'))['count']);
+        self::assertSame(['alice@test.fr', 'carol@test.fr'], new TeamRepository($this->database)->listAddresses($this->listId));
 
         self::assertSame(['address' => 'carol@test.fr', 'deleted' => 0], self::json($this->delete('/v1/addresses?address=carol@test.fr')));
 

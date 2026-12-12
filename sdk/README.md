@@ -1,6 +1,6 @@
 # @gutilab/amnesic-mail
 
-SDK **Node.js** typé (TypeScript) pour l'[API Mailpit](../api/README.md) : avec un **jeton développeur** `mpt_…`, il lit, attend et supprime les mails de test reçus par les adresses associées au jeton.
+SDK **Node.js** typé (TypeScript) pour l'[API Mailpit](../api/README.md) : avec un **jeton développeur** `mpt_…`, il lit, attend et supprime les mails de test reçus par les adresses de la liste du jeton.
 
 Pensé pour les tests de bout en bout : déclencher une inscription, **attendre** le mail, y lire le **code** ou le **lien**.
 
@@ -52,7 +52,9 @@ Node.js **22** ou plus (`fetch` intégré).
 
 ## Le jeton
 
-Un administrateur crée le jeton dans le Dashboard de l'API (**Jetons**), et y associe les adresses de test du développeur, ou un **motif** comme `monapp-*@test.mondomaine.fr`, qui couvre toutes les adresses commençant par `monapp-` (voir [Jetons développeurs](../api/README.md#jetons-développeurs) et [Motifs](../api/README.md#motifs--monapp-mailamnesicdev)). Le jeton ne voit que les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une de ses adresses, ou correspond à l'un de ses motifs.
+Le jeton est un **jeton de liste** : dans le Dashboard de l'API, un manager de l'équipe met dans une liste les adresses de test du développeur, ou un **motif** comme `monapp-*@test.mondomaine.fr`, qui couvre toutes les adresses commençant par `monapp-` ; puis un membre de l'équipe crée le jeton sur la page de la liste (voir [Jetons développeurs](../api/README.md#jetons-développeurs) et [Motifs](../api/README.md#motifs--monapp-mailamnesicdev)). Le jeton ne voit que les mails dont l'un des destinataires (`To`, `Cc` ou `Bcc`) est une des adresses de la liste, ou correspond à l'un de ses motifs. La liste est lue à chaque appel : une adresse que le manager y ajoute est vue aussitôt.
+
+Le jeton suit son créateur : il est supprimé (l'API répond alors `401`) dès que celui-ci ne voit plus l'équipe, par exemple s'il en est retiré ou si son compte est supprimé. Pour une CI, faites-le créer par un compte qui restera dans l'équipe.
 
 Gardez-le hors du code, dans une variable d'environnement ou le gestionnaire de secrets de votre CI :
 
@@ -180,7 +182,7 @@ for await (const summary of mail.iterateMessages({ address })) {
 }
 ```
 
-**Supprimer** : le mail disparaît de l'API (base et pièces jointes) pour **toutes** ses adresses, y compris pour les autres jetons qui le voyaient ; il reste dans Mailpit. `deleteAddressMessages` ne retire pas l'adresse du jeton. Pratique avant un test :
+**Supprimer** : le mail disparaît de l'API (base et pièces jointes) pour **toutes** ses adresses, y compris pour les autres jetons qui le voyaient ; il reste dans Mailpit. `deleteAddressMessages` ne retire pas l'adresse de la liste du jeton. Pratique avant un test :
 
 ```ts
 await mail.deleteAddressMessages(address); // repartir d'une boîte vide
@@ -230,7 +232,7 @@ Toutes les erreurs du SDK héritent d'`AmnesicMailError` :
 | `ApiError` | l'API répond avec un code d'erreur | `status`, `apiMessage` (message de l'API), `body`, `method`, `path`, `attempts` |
 | ├ `BadRequestError` | `400` : paramètre invalide (`limit` hors bornes, `since` sans fuseau…) | |
 | ├ `AuthenticationError` | `401` : jeton absent, inconnu ou supprimé | |
-| ├ `PermissionDeniedError` | `403` : adresse non associée au jeton | |
+| ├ `PermissionDeniedError` | `403` : adresse hors de la liste du jeton (ni couverte par l'un de ses motifs) | |
 | └ `NotFoundError` | `404` : mail inconnu, ou reçu par aucune adresse du jeton (l'API ne distingue pas) | |
 | `ConnectionError` | API injoignable (DNS, connexion refusée, certificat…), relances épuisées | `cause` |
 | `RequestTimeoutError` | pas de réponse dans le délai `timeout` | `timeout` |
@@ -296,7 +298,7 @@ test('mot de passe oublié', async ({ page }) => {
 });
 ```
 
-Pour des tests en parallèle, donnez à chacun **sa propre adresse** : leurs mails ne se mélangent pas. Avec un motif associé au jeton (`monapp-*@test.mondomaine.fr`), chaque test peut en créer une neuve sans passer par le Dashboard : ``const address = `monapp-${randomUUID()}@test.mondomaine.fr` `` (`randomUUID` de `node:crypto`).
+Pour des tests en parallèle, donnez à chacun **sa propre adresse** : leurs mails ne se mélangent pas. Avec un motif dans la liste du jeton (`monapp-*@test.mondomaine.fr`), chaque test peut en créer une neuve sans passer par le Dashboard : ``const address = `monapp-${randomUUID()}@test.mondomaine.fr` `` (`randomUUID` de `node:crypto`).
 
 ## CommonJS et TypeScript
 

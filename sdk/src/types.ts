@@ -197,8 +197,9 @@ export interface WaitForMessageOptions extends RequestOptions {
    */
   filter?: ((message: MessageSummary) => boolean | Promise<boolean>) | undefined;
   /**
-   * Intervalle entre deux interrogations, en millisecondes (1 000 par défaut), quand l'API ne peut
-   * pas attendre pour nous : mails déjà présents mais écartés par `filter`, jeton sans adresse.
+   * Intervalle minimal entre deux vérifications, en millisecondes (1 000 par défaut, 1 000 au
+   * moins : une par seconde au plus), quand l'API ne peut pas attendre pour nous : mails déjà
+   * présents mais écartés par `filter`, jeton sans adresse.
    */
   pollInterval?: number | undefined;
 }

@@ -36,6 +36,12 @@ const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_RETRY_DELAY = 500;
 const DEFAULT_WAIT_TIMEOUT = 60_000;
 const DEFAULT_POLL_INTERVAL = 1_000;
+/**
+ * Intervalle minimal entre deux vérifications d'une attente : une par seconde au plus. L'API
+ * accepte 120 requêtes par minute et par jeton : de quoi lire le mail trouvé, ou attendre deux
+ * mails en parallèle avec le même jeton.
+ */
+export const MIN_POLL_INTERVAL = 1_000;
 
 /** Filtres d'une recherche de mails, communs aux requêtes d'une même attente. */
 interface SearchQuery extends RequestOptions {
@@ -208,22 +214,30 @@ export class AmnesicMailClient {
    * attentes jusqu'à `timeout`. S'il y a plusieurs mails, c'est le plus ancien après `since` qui est
    * renvoyé : pour attendre le suivant, passez son `createdAt` comme nouveau `since`.
    *
+   * Quand l'API répond sans attendre (mails écartés par `filter`, jeton sans adresse), le SDK
+   * vérifie une fois par `pollInterval` au plus (une seconde au moins). La dernière vérification a
+   * lieu à l'échéance, ou un `pollInterval` après la précédente si l'échéance tombe plus tôt.
+   *
    * @throws {WaitTimeoutError} aucun mail correspondant à temps
    */
   async waitForMessage(options: WaitForMessageOptions = {}): Promise<Message> {
     const timeout = numberOption(options.timeout, DEFAULT_WAIT_TIMEOUT, 'timeout', 0);
-    const pollInterval = numberOption(options.pollInterval, DEFAULT_POLL_INTERVAL, 'pollInterval', 0);
+    const pollInterval = numberOption(options.pollInterval, DEFAULT_POLL_INTERVAL, 'pollInterval', MIN_POLL_INTERVAL);
     const since = options.since ?? undefined;
     sinceParam(since); // date invalide : erreur tout de suite, pas après la première requête
     const deadline = Date.now() + timeout;
     // Mails écartés par le filtre (ou supprimés entre la liste et la lecture) : plus proposés.
     const rejected = new Set<string>();
 
+    // Dernière vérification : décidée avant la pause qui y mène, pas d'après l'heure du réveil (un
+    // minuteur peut sonner un peu tôt, et l'attente ferait alors une requête de plus).
+    let last = false;
+
     for (;;) {
       const started = Date.now();
       const remaining = deadline - started;
-      // Une seule vérification, sans attente, une fois le délai écoulé.
-      const wait = remaining > 0 ? Math.min(MAX_WAIT_SECONDS, Math.max(1, Math.ceil(remaining / 1000))) : undefined;
+      // La dernière vérification se fait sans attente.
+      const wait = last || remaining <= 0 ? undefined : Math.min(MAX_WAIT_SECONDS, Math.max(1, Math.ceil(remaining / 1000)));
 
       const message = await this.#findNext({ address: options.address, since, wait, signal: options.signal }, options.filter, rejected);
       if (message !== null) {
@@ -231,15 +245,15 @@ export class AmnesicMailClient {
       }
 
       const now = Date.now();
-      if (remaining <= 0 || now >= deadline) {
+      if (last || now >= deadline) {
         throw new WaitTimeoutError(describeWait(options, timeout, rejected.size), timeout);
       }
-      // L'API a répondu sans attendre (mails écartés par le filtre, jeton sans adresse…) :
-      // pas plus d'une requête par pollInterval.
-      const pause = Math.min(pollInterval - (now - started), deadline - now);
-      if (pause > 0) {
-        await sleep(pause, options.signal);
-      }
+      // L'API a répondu sans attendre (mails écartés par le filtre, jeton sans adresse…) : la
+      // vérification suivante, un pollInterval au moins après celle-ci. Si elle tombe à l'échéance
+      // ou après, c'est la dernière.
+      const next = started + pollInterval;
+      last = next >= deadline;
+      await sleepUntil(next, options.signal);
     }
   }
 
@@ -327,6 +341,13 @@ function normalizeToken(value: unknown): string {
   }
 
   return token;
+}
+
+/** Pause jusqu'à l'instant `target` (`Date.now()`), même si le minuteur sonne un peu tôt. */
+async function sleepUntil(target: number, signal: AbortSignal | undefined): Promise<void> {
+  for (let left = target - Date.now(); left > 0; left = target - Date.now()) {
+    await sleep(left, signal);
+  }
 }
 
 function numberOption(value: number | undefined, fallback: number, name: string, min: number): number {

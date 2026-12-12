@@ -104,7 +104,7 @@ const message = await mail.waitForMessage({ address, since, timeout: 90_000 });
 | `since` | aucun | seulement les mails reçus **strictement après** cette date (`Date` ou texte ISO 8601 avec fuseau). **Sans `since`, un mail déjà présent compte** : utilisez `checkpoint()`, ou une adresse neuve à chaque test |
 | `timeout` | `60000` | durée maximale de l'attente, en ms. Peut dépasser 60 s |
 | `filter` | aucun | `(résumé) => boolean` (ou une promesse) : ne retenir que les mails qui passent ce test |
-| `pollInterval` | `1000` | intervalle entre deux requêtes quand l'API ne peut pas attendre pour nous (voir plus bas), en ms |
+| `pollInterval` | `1000` | intervalle minimal entre deux vérifications quand l'API ne peut pas attendre pour nous (voir plus bas), en ms. **`1000` au moins** : une vérification par seconde au plus (`RangeError` en dessous) |
 | `signal` | aucun | `AbortSignal` pour abandonner l'attente |
 
 Si rien n'arrive à temps : `WaitTimeoutError`.
@@ -119,7 +119,7 @@ Comment ça marche :
   const confirmation = await mail.waitForMessage({ address, since: bienvenue.createdAt });
   ```
 
-- **`filter`** reçoit le résumé du mail (sujet, expéditeur, extrait…), pas son corps. Un mail écarté n'est plus proposé. Tant que des mails écartés sont présents, l'API répond sans attendre : le SDK l'interroge alors toutes les `pollInterval` ms.
+- **`filter`** reçoit le résumé du mail (sujet, expéditeur, extrait…), pas son corps. Un mail écarté n'est plus proposé. Tant que des mails écartés sont présents, l'API répond sans attendre : le SDK vérifie alors une fois par `pollInterval` (une seconde par défaut, et au moins). La dernière vérification a lieu à l'échéance (`timeout`), ou une seconde après la précédente si l'échéance tombe plus tôt : l'erreur `WaitTimeoutError` peut donc arriver jusqu'à une seconde après `timeout`, comme une requête `wait`, arrondie à la seconde supérieure.
 
   ```ts
   const message = await mail.waitForMessage({
@@ -259,7 +259,7 @@ Une redirection n'est jamais suivie (`ApiError` `3xx`) : elle signale presque to
 
 ## Relances, délais et annulation
 
-- **Relances** : après une erreur réseau, `408`, `429`, `500`, `502`, `503` ou `504`, jusqu'à `maxRetries` fois, avec un délai qui double à chaque essai (avec une part d'aléatoire). Un en-tête `Retry-After` est respecté (30 s au plus). Jamais après les autres `4xx` : la même requête recevrait la même réponse. Ni après un délai dépassé : l'attente a déjà consommé le temps prévu.
+- **Relances** : après une erreur réseau, `408`, `429`, `500`, `502`, `503` ou `504`, jusqu'à `maxRetries` fois, avec un délai qui double à chaque essai (avec une part d'aléatoire). Un en-tête `Retry-After` est respecté (30 s au plus). L'API accepte **120 requêtes par minute et par jeton** ; au-delà, elle répond `429` avec `Retry-After` (une seconde, le plus souvent), et le SDK relance après ce délai. Jamais après les autres `4xx` : la même requête recevrait la même réponse. Ni après un délai dépassé : l'attente a déjà consommé le temps prévu.
 - **`deleteMessage`** relancé après une réponse perdue : si l'API répond alors `404`, le mail n'existe plus (l'essai précédent l'a sans doute supprimé) et le résultat est `deleted: true`.
 - **Délai** : `timeout` par requête (corps compris). Une requête avec `wait` y ajoute son attente.
 - **Annulation** : passez un `AbortSignal` ; la promesse est rejetée avec la raison du signal, sans relance.

@@ -115,7 +115,7 @@ final class ErrorPageTest extends TestCase
         }
         $body = (string) $response->getBody();
         self::assertStringContainsString('<h1>Erreur interne</h1>', $body);
-        self::assertStringContainsString('<a href="/api/v1/app/messages">Retour aux mails</a>', $body);
+        self::assertStringContainsString('<a href="/api/v1/app">Retour à l\'accueil</a>', $body);
         self::assertStringNotContainsString('base injoignable', $body);
 
         // Avec debug, le détail est échappé.

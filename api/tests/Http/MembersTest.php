@@ -53,7 +53,7 @@ final class MembersTest extends AppTestCase
     }
 
     /** Ouvre un nouveau navigateur et s'y connecte ; renvoie l'identifiant de sa session. */
-    private function signIn(string $username, string $password = self::PASSWORD, string $expected = '/v1/app/messages'): string
+    private function signIn(string $username, string $password = self::PASSWORD, string $expected = '/v1/app'): string
     {
         $this->browser();
         $response = $this->post('/v1/app/signin', ['username' => $username, 'password' => $password], '/v1/app/signin');
@@ -140,7 +140,7 @@ final class MembersTest extends AppTestCase
         // L'administrateur voit l'inscription en attente (pastille du menu) et la valide.
         $this->signIn('admin');
         $body = (string) $this->get('/v1/app/messages')->getBody();
-        self::assertStringContainsString('Utilisateurs <span class="count" title="1 inscription(s) à valider">1</span>', $body);
+        self::assertStringContainsString('<span class="nav-text">Utilisateurs</span> <span class="count" title="1 inscription(s) à valider">1</span>', $body);
         $body = (string) $this->get('/v1/app/users')->getBody();
         self::assertStringContainsString('<h2>Inscriptions à valider (1)</h2>', $body);
         self::assertStringContainsString('alice.dupont', $body);
@@ -153,10 +153,13 @@ final class MembersTest extends AppTestCase
         self::assertNotNull($this->row('alice.dupont')['approved_at']);
         self::assertStringNotContainsString('class="count"', (string) $this->get('/v1/app/messages')->getBody());
 
-        // Le membre se connecte : menu sans Utilisateurs ni Statut.
+        // Le membre se connecte : menu avec l'Accueil et la Documentation, sans Administration.
         $this->signIn('alice.dupont');
         $body = (string) $this->get('/v1/app/messages')->getBody();
-        self::assertStringContainsString('>Organisations</a>', $body);
+        self::assertStringContainsString('<span class="nav-text">Accueil</span></a>', $body);
+        self::assertStringContainsString('<span class="nav-text">Documentation</span></a>', $body);
+        self::assertStringNotContainsString('Administration', $body);
+        self::assertStringNotContainsString('<span class="nav-text">Organisations</span>', $body);
         self::assertStringNotContainsString('>Adresses</a>', $body);
         self::assertStringContainsString('<span class="name">alice.dupont</span>', $body);
         self::assertStringNotContainsString('>Utilisateurs', $body);
@@ -395,10 +398,10 @@ final class MembersTest extends AppTestCase
         self::assertSame('Les deux nouveaux mots de passe sont différents.', $change(['current_password' => $provisional, 'password' => $new, 'password_confirm' => $new . 'x']));
         self::assertSame('Choisissez un mot de passe différent de l\'actuel.', $change(['current_password' => $provisional, 'password' => $provisional, 'password_confirm' => $provisional]));
         $response = $this->post('/v1/app/account/password', ['current_password' => $provisional, 'password' => $new, 'password_confirm' => $new]);
-        self::assertSame('/v1/app/messages', $response->getHeaderLine('Location'));
+        self::assertSame('/v1/app', $response->getHeaderLine('Location'));
         self::assertSame('Mot de passe changé.', $this->flash($response));
         self::assertSame(0, (int) $this->row('alice')['must_change_password']);
-        self::assertSame(200, $this->get('/v1/app/organizations')->getStatusCode(), 'session gardée après le changement');
+        self::assertSame(200, $this->get('/v1/app')->getStatusCode(), 'session gardée après le changement');
 
         // Un autre administrateur aussi ; mais pas son propre compte.
         $this->browser($admin);
@@ -455,7 +458,7 @@ final class MembersTest extends AppTestCase
         self::assertSame('Rôle inconnu.', $this->flash($this->post(sprintf('/v1/app/users/%d/role', $aliceId), ['role' => 'root'])));
         $this->browser($alice);
         self::assertSame(200, $this->get('/v1/app/users')->getStatusCode());
-        self::assertStringContainsString('>Utilisateurs', (string) $this->get('/v1/app/messages')->getBody());
+        self::assertStringContainsString('<p class="nav-label" id="nav-admin">Administration</p>', (string) $this->get('/v1/app/messages')->getBody());
 
         // Ni son propre rôle, ni son propre compte.
         $this->browser($admin);

@@ -42,7 +42,7 @@ final readonly class SignUpController
     public function show(ServerRequestInterface $request): ResponseInterface
     {
         if ($this->session->userId() !== null) {
-            return $this->view->redirect('/v1/app/messages');
+            return $this->view->redirect('/v1/app');
         }
 
         return $this->view->render('signup', ['username' => ''], title: 'Inscription');
@@ -51,7 +51,7 @@ final readonly class SignUpController
     public function submit(ServerRequestInterface $request): ResponseInterface
     {
         if ($this->session->userId() !== null) {
-            return $this->view->redirect('/v1/app/messages');
+            return $this->view->redirect('/v1/app');
         }
 
         $body = (array) $request->getParsedBody();

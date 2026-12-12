@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Action\Dashboard;
 
 use App\Auth\PasswordPolicy;
+use App\Dashboard\Context;
 use App\Dashboard\Session;
 use App\Dashboard\View;
 use App\Middleware\RequireUserMiddleware;
@@ -34,7 +35,7 @@ final readonly class AccountController
         /** @var array<string, mixed> $user */
         $user = $request->getAttribute(RequireUserMiddleware::USER);
 
-        return $this->view->render('account', ['account' => $user], title: 'Mon compte');
+        return $this->view->render('account', ['account' => $user], title: 'Mon compte', breadcrumb: [Context::crumb('Mon compte', '/v1/app/account')]);
     }
 
     public function changePassword(ServerRequestInterface $request): ResponseInterface
@@ -77,7 +78,7 @@ final readonly class AccountController
 
         $this->session->flash('message', ['type' => 'success', 'message' => 'Mot de passe changé.']);
 
-        return $this->view->redirect($user['must_change_password'] ? '/v1/app/messages' : '/v1/app/account');
+        return $this->view->redirect($user['must_change_password'] ? '/v1/app' : '/v1/app/account');
     }
 
     private function back(string $type, string $message): ResponseInterface

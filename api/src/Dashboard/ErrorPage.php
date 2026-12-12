@@ -163,10 +163,11 @@ final readonly class ErrorPage
 
     /**
      * Compte de la session relu en base, comme le fait RequireUserMiddleware pour les pages : une URL
-     * inconnue (404) ou une méthode refusée (405) n'est passée par aucun de ses middlewares. Une
-     * session qu'il aurait fermée (compte supprimé ou désactivé, mot de passe changé depuis la
-     * connexion) est fermée ici aussi : la page s'affiche sans menu. Sinon, le rôle de la session est
-     * relu (un super administrateur rétrogradé ne garde pas son menu).
+     * inconnue (404) ou une méthode refusée (405) n'est passée par aucun de ses middlewares. Même règle
+     * (Session::revalidate()) : une session qu'il aurait fermée (compte supprimé ou désactivé, mot de
+     * passe changé depuis la connexion) est fermée ici aussi, la page s'affiche sans menu et la page de
+     * connexion dira pourquoi. Sinon, le rôle de la session est relu (un super administrateur
+     * rétrogradé ne garde pas son menu).
      *
      * @return bool true : la barre latérale peut montrer les organisations et les équipes du compte
      */
@@ -184,14 +185,8 @@ final readonly class ErrorPage
 
             return false;
         }
-        if ($user === null || $user['status'] !== UserRepository::STATUS_ACTIVE || !$this->session->matchesPassword($user['password'])) {
-            $this->session->logout();
 
-            return false;
-        }
-        $this->session->refresh($user);
-
-        return true;
+        return $this->session->revalidate($user);
     }
 
     /** Page de secours, sans gabarit ni session. */

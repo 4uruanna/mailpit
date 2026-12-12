@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AmnesicMailClient, WaitTimeoutError } from '../src/index.js';
 import { FakeApi } from './support/fake-api.js';
 
@@ -12,6 +12,25 @@ function setup(options: { addresses?: string[]; waitScale?: number } = {}) {
 
   return { api, mail };
 }
+
+/** Heure de chaque liste de mails (GET /v1/messages), en ms depuis l'appel : à lancer en fausse horloge. */
+function listTimes(api: FakeApi): number[] {
+  const started = Date.now();
+  const times: number[] = [];
+  api.onRequest = (request) => {
+    if (request.method === 'GET' && request.path === '/v1/messages') {
+      times.push(Date.now() - started);
+    }
+  };
+
+  return times;
+}
+
+afterEach(() => {
+  // Dans cet ordre : un espion de setTimeout posé en fausse horloge remettrait sinon le faux.
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe('checkpoint', () => {
   it('date de réception du mail le plus récent, ou null', async () => {
@@ -95,20 +114,33 @@ describe('waitForMessage', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(70);
   });
 
-  it('filter : écarte les autres mails et attend le bon', async () => {
+  it('filter : écarte les autres mails et attend le bon, une vérification par seconde', async () => {
+    vi.useFakeTimers();
     const { api, mail } = setup();
     api.add({ to: to(ESSAI), subject: 'Bienvenue' });
-    api.add({ to: to(ESSAI), subject: 'Votre code' }, { delay: 120 });
+    api.add({ to: to(ESSAI), subject: 'Votre code' }, { delay: 2_500 });
+    const times = listTimes(api);
 
-    const message = await mail.waitForMessage({
-      address: ESSAI,
-      filter: (summary) => summary.subject.includes('code'),
-      pollInterval: 40,
-    });
+    const pending = mail.waitForMessage({ address: ESSAI, filter: (summary) => summary.subject.includes('code') });
+    await vi.advanceTimersByTimeAsync(3_000);
 
-    expect(message.subject).toBe('Votre code');
-    // L'API répond tout de suite (un mail complet existe déjà) : une requête par pollInterval au plus.
-    expect(api.requestsTo('GET', '/v1/messages').length).toBeLessThanOrEqual(8);
+    expect((await pending).subject).toBe('Votre code');
+    // L'API répond tout de suite (un mail complet, écarté, existe déjà) : une vérification par seconde.
+    expect(times).toEqual([0, 1_000, 2_000, 3_000]);
+  });
+
+  it('pollInterval plus long : une vérification par pollInterval', async () => {
+    vi.useFakeTimers();
+    const { api, mail } = setup();
+    api.add({ to: to(ESSAI), subject: 'Bienvenue' });
+    api.add({ to: to(ESSAI), subject: 'Votre code' }, { delay: 2_500 });
+    const times = listTimes(api);
+
+    const pending = mail.waitForMessage({ filter: (summary) => summary.subject.includes('code'), pollInterval: 2_000 });
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    expect((await pending).subject).toBe('Votre code');
+    expect(times).toEqual([0, 2_000, 4_000]);
   });
 
   it('filter asynchrone', async () => {
@@ -159,11 +191,17 @@ describe('waitForMessage', () => {
   });
 
   it('WaitTimeoutError indique les mails écartés par le filtre', async () => {
+    vi.useFakeTimers();
     const { api, mail } = setup();
     api.add({ to: to(ESSAI), subject: 'Bienvenue' });
+    const times = listTimes(api);
 
-    await expect(mail.waitForMessage({ filter: () => false, timeout: 100, pollInterval: 30 }))
-      .rejects.toThrow('aucun mail complet en 100 ms (1 mail(s) écarté(s) par le filtre)');
+    const pending = mail.waitForMessage({ filter: () => false, timeout: 100 }).catch((caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(await pending).toMatchObject({ message: 'aucun mail complet en 100 ms (1 mail(s) écarté(s) par le filtre)' });
+    // Une seconde au moins entre deux vérifications, même si l'échéance tombe plus tôt.
+    expect(times).toEqual([0, 1_000]);
   });
 
   it("timeout: 0 : une seule vérification, sans attente", async () => {
@@ -175,16 +213,19 @@ describe('waitForMessage', () => {
     expect(requests[0]?.query.has('wait')).toBe(false);
   });
 
-  it('au-delà de 60 s : enchaîne des attentes de 60 s au plus', async () => {
-    // Une « seconde » de wait dure 1 ms dans la fausse API : le mail arrive après 2 attentes complètes.
-    const { api, mail } = setup({ waitScale: 1 });
-    api.add({ to: to(ESSAI) }, { delay: 150 });
+  it('au-delà de 60 s : enchaîne des attentes de 60 s au plus, sans pause entre elles', async () => {
+    vi.useFakeTimers();
+    const { api, mail } = setup();
+    api.add({ to: to(ESSAI) }, { delay: 100_000 });
+    const times = listTimes(api);
 
-    await mail.waitForMessage({ timeout: 125_000, pollInterval: 0 });
+    const pending = mail.waitForMessage({ timeout: 125_000 });
+    await vi.advanceTimersByTimeAsync(100_000);
 
+    await pending;
     const waits = api.requestsTo('GET', '/v1/messages').map((request) => request.query.get('wait'));
-    expect(waits.length).toBeGreaterThan(1);
-    expect(new Set(waits)).toEqual(new Set(['60']));
+    expect(waits).toEqual(['60', '60']);
+    expect(times).toEqual([0, 60_000]);
   });
 
   it('wait suit le délai restant, arrondi à la seconde supérieure', async () => {
@@ -196,11 +237,35 @@ describe('waitForMessage', () => {
     expect(api.requestsTo('GET', '/v1/messages')[0]?.query.get('wait')).toBe('3');
   });
 
-  it("jeton sans adresse : l'API répond sans attendre, le SDK temporise", async () => {
+  it("jeton sans adresse : l'API répond sans attendre, le SDK vérifie une fois par seconde", async () => {
+    vi.useFakeTimers();
     const { api, mail } = setup({ addresses: [] });
+    const times = listTimes(api);
 
-    await expect(mail.waitForMessage({ timeout: 200, pollInterval: 60 })).rejects.toThrow(WaitTimeoutError);
-    expect(api.requestsTo('GET', '/v1/messages').length).toBeLessThanOrEqual(5);
+    const pending = mail.waitForMessage({ timeout: 3_500 }).catch((caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    expect(await pending).toBeInstanceOf(WaitTimeoutError);
+    // La dernière vérification, sans attente, une seconde après la précédente : l'échéance (3,5 s)
+    // tombe plus tôt.
+    expect(times).toEqual([0, 1_000, 2_000, 3_000, 4_000]);
+    expect(api.requestsTo('GET', '/v1/messages').map((request) => request.query.get('wait'))).toEqual(['4', '3', '2', '1', null]);
+  });
+
+  it('un minuteur qui sonne un peu tôt ne fait pas de requête de plus', async () => {
+    vi.useFakeTimers();
+    // Chaque pause de plus d'1 ms se termine 1 ms trop tôt, comme sur une machine chargée.
+    const fakeSetTimeout = globalThis.setTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, ms = 0) =>
+      fakeSetTimeout(callback, ms > 1 ? ms - 1 : ms)) as typeof setTimeout);
+    const { api, mail } = setup({ addresses: [] });
+    const times = listTimes(api);
+
+    const pending = mail.waitForMessage({ timeout: 3_500 }).catch((caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    expect(await pending).toBeInstanceOf(WaitTimeoutError);
+    expect(times).toEqual([0, 1_000, 2_000, 3_000, 4_000]);
   });
 
   it('annulation par le signal', async () => {
@@ -216,6 +281,8 @@ describe('waitForMessage', () => {
     const { mail } = setup();
 
     await expect(mail.waitForMessage({ timeout: -1 })).rejects.toThrow(RangeError);
+    await expect(mail.waitForMessage({ pollInterval: 999 }))
+      .rejects.toThrow('pollInterval doit être un nombre supérieur ou égal à 1000 (millisecondes)');
     await expect(mail.waitForMessage({ since: new Date('invalide') })).rejects.toThrow(TypeError);
   });
 });

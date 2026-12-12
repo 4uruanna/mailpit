@@ -43,6 +43,7 @@ final class SettingsTest extends TestCase
         self::assertSame('Europe/Paris', $settings->timezone);
         self::assertTrue($settings->forceHttps, 'HTTPS obligatoire par défaut');
         self::assertSame(10 * 1024 * 1024, $settings->logMaxSize, 'log archivé à 10 Mo par défaut');
+        self::assertSame(120, $settings->tokenRateLimit, '120 requêtes par minute et par jeton par défaut');
     }
 
     public function testAllValues(): void
@@ -63,8 +64,9 @@ final class SettingsTest extends TestCase
                 'max_age_days'        => 0,
                 'storage_dir'         => '/data/messages/',
             ],
-            'app'   => ['session_lifetime' => 60, 'timezone' => 'UTC'],
-            'proxy' => ['trusted_proxies' => ['10.0.0.0/8'], 'header' => 'X-Real-IP'],
+            'app'    => ['session_lifetime' => 60, 'timezone' => 'UTC'],
+            'proxy'  => ['trusted_proxies' => ['10.0.0.0/8'], 'header' => 'X-Real-IP'],
+            'tokens' => ['rate_limit' => 30],
         ]);
 
         self::assertTrue($settings->debug);
@@ -84,12 +86,19 @@ final class SettingsTest extends TestCase
         self::assertSame('UTC', $settings->timezone);
         self::assertFalse($settings->forceHttps);
         self::assertSame(2 * 1024 * 1024, $settings->logMaxSize);
+        self::assertSame(30, $settings->tokenRateLimit);
     }
 
     public function testLogRotationCanBeDisabled(): void
     {
         self::assertSame(0, Settings::fromArray(['log_max_size' => 0] + self::minimal())->logMaxSize);
         self::assertSame(1024 * 1024, Settings::fromArray(['log_max_size' => 1024 * 1024] + self::minimal())->logMaxSize, 'minimum : 1 Mo');
+    }
+
+    public function testTokenRateLimitCanBeDisabled(): void
+    {
+        self::assertSame(0, Settings::fromArray(['tokens' => ['rate_limit' => 0]] + self::minimal())->tokenRateLimit);
+        self::assertSame(120, Settings::fromArray(['tokens' => []] + self::minimal())->tokenRateLimit, 'section sans la clé : 120');
     }
 
     public function testBasePathGetsLeadingSlash(): void
@@ -128,6 +137,9 @@ final class SettingsTest extends TestCase
         yield 'log_max_size trop petit' => [['log_max_size' => 1024 * 1024 - 1] + $config, '« log_max_size » doit être un nombre d\'octets, 1048576 (1 Mo) minimum, ou 0 (jamais de rotation)'];
         yield 'log_max_size négatif'    => [['log_max_size' => -1] + $config, '« log_max_size »'];
         yield 'log_max_size texte'      => [['log_max_size' => '10M'] + $config, '« log_max_size »'];
+        yield 'rate_limit négatif'      => [['tokens' => ['rate_limit' => -1]] + $config, '« tokens.rate_limit » doit être un nombre entier de requêtes par minute, ou 0 (sans limite)'];
+        yield 'rate_limit texte'        => [['tokens' => ['rate_limit' => '120']] + $config, '« tokens.rate_limit »'];
+        yield 'rate_limit décimal'      => [['tokens' => ['rate_limit' => 1.5]] + $config, '« tokens.rate_limit »'];
         yield 'fuseau inconnu'          => [['app' => ['timezone' => 'Mars/Olympus']] + $config, '« app.timezone » : fuseau horaire inconnu « Mars/Olympus »'];
     }
 
@@ -152,5 +164,6 @@ final class SettingsTest extends TestCase
         self::assertSame(4096, $settings->maxMessages);
         self::assertSame(7, $settings->maxAgeDays);
         self::assertTrue($settings->forceHttps);
+        self::assertSame(120, $settings->tokenRateLimit);
     }
 }

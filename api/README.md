@@ -94,7 +94,7 @@ Elles exigent un jeton développeur, créé sur la page d'une liste du Dashboard
 | `GET` | `/v1/addresses` | Les adresses et les motifs de sa liste, avec leur nombre de mails.<br>`200 {"count":2, "addresses":[{"address":"alice@test.mondomaine.fr", "messages":3, "pattern":false}, …]}` |
 | `DELETE` | `/v1/addresses?address=…` | Supprime tous les mails reçus par cette adresse (elle reste dans la liste), ou par les adresses que couvre ce motif de la liste.<br>`200 {"address":"…", "deleted":3}` · `400` `address` absent, ou motif invalide · `403` adresse (ou motif) qui n'est pas dans la liste du jeton |
 
-Pour toutes : `401` jeton absent, inconnu ou supprimé (par un manager de la liste, par son créateur, ou parce que son créateur ne voit plus l'équipe) · `429` plus de **120 requêtes par minute** pour ce jeton, avec l'en-tête `Retry-After` (en secondes) : voir [Limite de requêtes](#limite-de-requêtes--120-par-minute-et-par-jeton).
+Pour toutes : `401` jeton absent, inconnu ou supprimé (par un manager de la liste, par son créateur, ou parce que son créateur ne voit plus l'équipe) · `429` plus de **120 requêtes par minute** pour ce jeton (par défaut, réglable avec `tokens.rate_limit` dans `config.php`), avec l'en-tête `Retry-After` (en secondes) : voir [Limite de requêtes](#limite-de-requêtes--120-par-minute-et-par-jeton).
 
 `GET /v1/messages` et `GET /v1/messages/{id}` acceptent aussi le **jeton du relais**, depuis les IP de `webhook.allowed_ips` uniquement (sinon `403`) : il voit alors tous les mails. Pratique pour les tests depuis le serveur Mailpit ([Partie 8](../docs/mailpit/08-tests-relay-api.md)).
 
@@ -204,6 +204,7 @@ cp config.example.php config.php
 | `webhook.max_attachment_size` | taille maximale d'une pièce jointe, 8 Mo par défaut |
 | `webhook.max_messages` | nombre de mails gardés, 4096 par défaut (comme `MP_MAX_MESSAGES` côté Mailpit). `0` = sans limite |
 | `webhook.max_age_days` | les mails sont supprimés (base **et** pièces jointes) ce nombre de jours après leur réception par Mailpit, 7 par défaut (comme `MP_MAX_AGE=7d` côté Mailpit). `0` = jamais. Voir [Rétention](#rétention--7-jours-et-4096-mails-au-plus) |
+| `tokens.rate_limit` | jetons développeurs : requêtes par minute et par jeton, 120 par défaut (le double d'une vérification par seconde). `0` = sans limite. Voir [Limite de requêtes](#limite-de-requêtes--120-par-minute-et-par-jeton) |
 | `app.session_lifetime` | Dashboard : déconnexion après ce nombre de secondes d'inactivité (2 h par défaut) |
 | `app.timezone` | Dashboard : fuseau horaire d'affichage des dates (`Europe/Paris` par défaut) |
 | `force_https` | `true` (défaut) : HTTPS obligatoire. `false` **uniquement** pour un essai en local sans HTTPS. Voir [HTTPS obligatoire](#https-obligatoire) |
@@ -512,7 +513,7 @@ Les pièces jointes des tests sont écrites dans un dossier temporaire, supprim�
 | `?wait=…` : `"count": 0` au bout du délai alors que le mail est dans Mailpit | Mail encore incomplet (pièces jointes en cours d'envoi par le relais : il apparaît sans `wait`, avec `"complete": false`), `since` après son `created_at` (horloges décalées : voir [Attendre un mail](#attendre-un-mail--wait-et-since)), autre adresse, ou relais en retard ou arrêté (page **Statut**) |
 | `?wait=…` : réponse immédiate, sans `waited_ms` | L'API en ligne est une version précédente, qui ignore `wait` et `since` : renvoyez `src/` en FTP |
 | `?wait=…` : coupure ou `504` avant la fin du délai | Délai trop court ailleurs : `--max-time` de `curl` (ou délai du client HTTP) inférieur à `wait`, ou proxy / CDN qui coupe avant 60 s. Réduisez `wait`, ou allongez ces délais |
-| Jeton développeur : `429` | Plus de 120 requêtes par minute avec ce jeton (`[api-auth] jeton n° … limité` dans `var/log/api.log`) : boucle sans pause, ou trop de tests en parallèle avec le même jeton. Attendez `Retry-After` secondes avant de relancer (le [SDK](../sdk/README.md) le fait seul), espacez les vérifications d'une seconde, utilisez `wait`, ou donnez un jeton à chaque projet |
+| Jeton développeur : `429` | Plus de 120 requêtes par minute (ou de `tokens.rate_limit`) avec ce jeton (`[api-auth] jeton n° … limité` dans `var/log/api.log`) : boucle sans pause, ou trop de tests en parallèle avec le même jeton. Attendez `Retry-After` secondes avant de relancer (le [SDK](../sdk/README.md) le fait seul), espacez les vérifications d'une seconde, utilisez `wait`, donnez un jeton à chaque projet, ou relevez `tokens.rate_limit` dans `config.php` |
 | Jetons développeurs : erreur `500` avec `Unknown column 'rate_remaining'` dans le log | Les fichiers de l'API ont été envoyés sans la migration `2026-12-token-rate-limit.sql` : importez-la (voir [Créer les tables](#2-créer-les-tables)) |
 | Jeton développeur : `"total": 0` alors que des mails existent | La liste du jeton n'a aucune adresse, ou l'adresse ne correspond à aucun destinataire `To` / `Cc` / `Bcc` |
 | Jeton développeur : `403` | `?address=` désigne une adresse qui n'est pas dans la liste du jeton (ni couverte par l'un de ses motifs) |
@@ -796,7 +797,9 @@ Le jeton **suit son créateur** : il est supprimé dès que celui-ci ne voit plu
 
 Chaque jeton a un **seau** de 120 requêtes, qui se remplit de 120 par minute (2 par seconde, au prorata du temps écoulé) sans jamais dépasser 120. Chaque requête en prend une. Un script peut donc enchaîner 120 requêtes d'affilée, puis 2 par seconde ; à son rythme habituel (une vérification par seconde au plus, comme le [SDK](../sdk/README.md)), il ne touche jamais la limite.
 
-Seau vide, l'API répond `429`, sans rien faire, avec l'en-tête `Retry-After` (le nombre de secondes à attendre : `1` au plus, avec ce débit) :
+120 est la valeur par défaut : `tokens.rate_limit` dans `config.php` fixe le nombre de requêtes par minute (la taille du seau et son débit), et `0` supprime la limite. Sous 60, une vérification par seconde la dépasse : espacez les vérifications (`pollInterval` du SDK) ou utilisez `wait`. Le chapitre **Jetons** de la documentation du Dashboard affiche la valeur de l'instance.
+
+Seau vide, l'API répond `429`, sans rien faire, avec l'en-tête `Retry-After` (le nombre de secondes à attendre : au plus `60 / tokens.rate_limit`, arrondi à la seconde au-dessus, soit `1` avec 120) :
 
 ```json
 {"error": "trop de requêtes : 120 par minute au plus pour un jeton, réessayez dans 1 s"}

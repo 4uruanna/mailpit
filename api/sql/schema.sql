@@ -260,8 +260,9 @@ CREATE TABLE IF NOT EXISTS mailpit_login_blocks (
 -- de l'équipe ou de l'organisation, ou rétrogradé, le compte perd ses jetons des équipes qu'il ne
 -- voit plus (supprimés par l'application) ; son compte supprimé, tous ses jetons le sont
 -- (fk_tokens_created_by).
--- Limite de requêtes : un seau de 120 requêtes par jeton, qui se remplit de 120 par minute
--- (rate_remaining, rate_updated_at ; voir TokenRepository::take). Au-delà : 429.
+-- Limite de requêtes : un seau de tokens.rate_limit requêtes par jeton (config.php, 120 par
+-- défaut), qui se remplit d'autant par minute (rate_remaining, rate_updated_at ; voir
+-- TokenRepository::take). Au-delà : 429.
 CREATE TABLE IF NOT EXISTS mailpit_tokens (
     id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
     name            VARCHAR(255) NOT NULL                COMMENT 'Nom libre (projet, développeur…)',

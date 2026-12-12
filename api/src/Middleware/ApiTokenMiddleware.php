@@ -26,9 +26,9 @@ use Psr\Http\Server\RequestHandlerInterface;
  * 401 si le jeton est absent ou inconnu (supprimé, avec sa liste, ou parce que son créateur a perdu
  * l'accès à l'équipe).
  *
- * 429 (avec Retry-After, en secondes) au-delà de TokenRepository::RATE_LIMIT requêtes par minute pour
- * un même jeton de liste (voir TokenRepository::take) : une requête refusée ne compte pas. Le jeton du
- * relais n'est pas limité.
+ * 429 (avec Retry-After, en secondes) au-delà de tokens.rate_limit requêtes par minute (120 par
+ * défaut) pour un même jeton de liste (voir TokenRepository::take) : une requête refusée ne compte pas.
+ * Le jeton du relais n'est pas limité.
  */
 final readonly class ApiTokenMiddleware implements MiddlewareInterface
 {
@@ -74,7 +74,7 @@ final readonly class ApiTokenMiddleware implements MiddlewareInterface
             error_log(sprintf(
                 '[api-auth] jeton n° %d limité (%d requêtes par minute) : %s %s',
                 $token['id'],
-                TokenRepository::RATE_LIMIT,
+                $this->tokens->rateLimit,
                 $request->getMethod(),
                 $request->getUri()->getPath(),
             ));
@@ -82,7 +82,7 @@ final readonly class ApiTokenMiddleware implements MiddlewareInterface
             return Json::response($this->responseFactory, 429, [
                 'error' => sprintf(
                     'trop de requêtes : %d par minute au plus pour un jeton, réessayez dans %d s',
-                    TokenRepository::RATE_LIMIT,
+                    $this->tokens->rateLimit,
                     $retryAfter,
                 ),
             ])->withHeader('Retry-After', (string) $retryAfter);

@@ -92,6 +92,15 @@ return [
         'storage_dir' => __DIR__ . '/var/messages',
     ],
 
+    // Jetons développeurs (mpt_…), créés sur la page d'une liste du Dashboard.
+    'tokens' => [
+        // Requêtes par minute et par jeton : chaque jeton peut en enchaîner autant d'affilée, puis
+        // en regagne autant par minute. Au-delà, l'API répond 429 avec l'en-tête Retry-After.
+        // 120 = le double d'une vérification par seconde (rythme du SDK quand l'API ne peut pas
+        // attendre). 0 = sans limite. Le jeton du relais n'est jamais limité.
+        'rate_limit' => 120,
+    ],
+
     // Dashboard des administrateurs et des membres (https://api.amnesic.dev/v1/app/signin).
     // Les comptes sont dans la table mailpit_users : le premier administrateur se crée avec
     // « php bin/create-admin.php » (voir le README), les membres s'inscrivent sur /v1/app/signup.

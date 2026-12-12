@@ -23,8 +23,9 @@ use PDO;
  * sont supprimés (deleteWhereCreatorLostAccess) ; son compte supprimé, tous ses jetons le sont (clé
  * étrangère fk_tokens_created_by).
  *
- * Chaque jeton a sa limite de requêtes (take) : un seau de RATE_LIMIT requêtes, qui se remplit de
- * RATE_LIMIT par minute (2 par seconde). Une requête en prend une ; seau vide, elle est refusée.
+ * Chaque jeton a sa limite de requêtes (take) : un seau de $rateLimit requêtes (tokens.rate_limit
+ * dans config.php, 120 par défaut), qui se remplit de $rateLimit par minute. Une requête en prend
+ * une ; seau vide, elle est refusée.
  *
  * @phpstan-type Token array{id: int, name: string, hint: string, created_at: DateTimeImmutable,
  *     last_used_at: ?DateTimeImmutable, list_id: int, created_by: int}
@@ -33,13 +34,19 @@ final readonly class TokenRepository
 {
     public const string PREFIX = 'mpt_';
     /**
-     * Requêtes par minute et par jeton, et rafale permise (capacité du seau) : le double d'une
-     * vérification par seconde, rythme maximal du SDK quand l'API ne peut pas attendre.
+     * Requêtes par minute et par jeton, et rafale permise (capacité du seau), par défaut : le double
+     * d'une vérification par seconde, rythme maximal du SDK quand l'API ne peut pas attendre.
      */
-    public const int RATE_LIMIT = 120;
+    public const int DEFAULT_RATE_LIMIT = 120;
 
-    public function __construct(private Database $database)
-    {
+    /**
+     * @param int $rateLimit requêtes par minute et par jeton, rafale comprise (tokens.rate_limit),
+     *                       0 = sans limite
+     */
+    public function __construct(
+        private Database $database,
+        public int $rateLimit = self::DEFAULT_RATE_LIMIT,
+    ) {
     }
 
     /**
@@ -91,10 +98,11 @@ final readonly class TokenRepository
     /**
      * Prend une requête dans le seau du jeton $id (sa limite de requêtes).
      *
-     * Le seau contient au plus RATE_LIMIT requêtes et en regagne RATE_LIMIT par minute, au prorata du
+     * Le seau contient au plus $rateLimit requêtes et en regagne $rateLimit par minute, au prorata du
      * temps écoulé. Une requête en prend une ; s'il en reste moins d'une, elle est refusée, sans rien
      * prendre. Un jeton neuf (rate_remaining à NULL) a son seau plein. Tout se fait en une seule
-     * requête UPDATE : deux appels simultanés ne prennent jamais la même requête.
+     * requête UPDATE : deux appels simultanés ne prennent jamais la même requête. Avec $rateLimit à
+     * 0, toute requête est permise, sans rien écrire en base.
      *
      * @param DateTimeImmutable|null $at heure de l'appel (les tests la fixent) ; par défaut celle de
      *                                   MySQL, commune à tous les processus PHP
@@ -103,6 +111,10 @@ final readonly class TokenRepository
      */
     public function take(int $id, ?DateTimeImmutable $at = null): int
     {
+        if ($this->rateLimit === 0) {
+            return 0;
+        }
+
         // Avec une heure fixée, chaque occurrence de « now » est un paramètre.
         $now = $at === null ? 'NOW(6)' : 'CAST(? AS DATETIME(6))';
         $time = $at === null ? [] : [$at->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u')];
@@ -111,7 +123,7 @@ final readonly class TokenRepository
         $available = sprintf(
             'IF(rate_remaining IS NULL, %1$d, LEAST(%1$d, rate_remaining'
             . ' + GREATEST(0, TIMESTAMPDIFF(MICROSECOND, rate_updated_at, %2$s)) * %1$d / 60E6))',
-            self::RATE_LIMIT,
+            $this->rateLimit,
             $now,
         );
 
@@ -134,7 +146,7 @@ final readonly class TokenRepository
         }
 
         // Temps pour regagner ce qui manque jusqu'à une requête entière.
-        return max(1, (int) ceil((1 - (float) $remaining) * 60 / self::RATE_LIMIT));
+        return max(1, (int) ceil((1 - (float) $remaining) * 60 / $this->rateLimit));
     }
 
     /**

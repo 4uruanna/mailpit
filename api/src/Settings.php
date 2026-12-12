@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 use App\Log\LogRotator;
+use App\Persistence\TokenRepository;
 use InvalidArgumentException;
 
 /**
@@ -47,6 +48,8 @@ final readonly class Settings
         public int $maxAgeDays = 7,
         /** Le log (log_file) est archivé en « .1 » à cette taille, en octets, 0 = jamais. */
         public int $logMaxSize = LogRotator::DEFAULT_MAX_SIZE,
+        /** Jetons développeurs : requêtes par minute et par jeton, rafale comprise, 0 = sans limite. */
+        public int $tokenRateLimit = TokenRepository::DEFAULT_RATE_LIMIT,
     ) {
     }
 
@@ -120,7 +123,18 @@ final readonly class Settings
             forceHttps: $forceHttps,
             maxAgeDays: self::maxAgeDays($webhook),
             logMaxSize: self::logMaxSize($config),
+            tokenRateLimit: self::tokenRateLimit($config),
         );
+    }
+
+    private static function tokenRateLimit(array $config): int
+    {
+        $value = $config['tokens']['rate_limit'] ?? TokenRepository::DEFAULT_RATE_LIMIT;
+        if (!is_int($value) || $value < 0) {
+            throw new InvalidArgumentException('« tokens.rate_limit » doit être un nombre entier de requêtes par minute, ou 0 (sans limite)');
+        }
+
+        return $value;
     }
 
     private static function logMaxSize(array $config): int

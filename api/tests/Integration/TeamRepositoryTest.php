@@ -33,6 +33,38 @@ final class TeamRepositoryTest extends DatabaseTestCase
         return (int) $this->pdo->lastInsertId();
     }
 
+    public function testTeamIsRenamedWithoutTouchingItsPrefixMembersOrLists(): void
+    {
+        $qa = (int) $this->teams->create($this->acme, 'QA', 'qa-');
+        $dev = (int) $this->teams->create($this->acme, 'Dév', 'dev-');
+        $alice = $this->user('alice');
+        $this->teams->addMember($qa, $alice, TeamRepository::ROLE_MANAGER);
+        $list = (int) $this->teams->createList($qa, 'Inscriptions');
+
+        self::assertSame('renamed', $this->teams->rename($qa, 'Qualité'));
+        $team = $this->teams->find($qa);
+        self::assertNotNull($team);
+        self::assertSame('Qualité', $team['name']);
+        self::assertSame('qa-', $team['prefix'], 'le préfixe ne change pas');
+        self::assertSame(TeamRepository::ROLE_MANAGER, $this->teams->role($qa, $alice));
+        self::assertSame($qa, $this->teams->findList($list)['team_id'] ?? null);
+
+        self::assertSame('unchanged', $this->teams->rename($qa, 'Qualité'));
+        self::assertSame('renamed', $this->teams->rename($qa, 'qualité'), 'sa propre casse peut changer');
+        self::assertSame('name', $this->teams->rename($qa, 'DÉV'), 'nom d\'une autre équipe, quelle que soit la casse');
+        self::assertSame('name', $this->teams->rename($qa, 'dev'), 'ni les accents : clé unique de la base');
+        self::assertSame('qualité', $this->teams->find($qa)['name'] ?? null);
+        self::assertSame('Dév', $this->teams->find($dev)['name'] ?? null);
+
+        // Le nom d'une équipe d'une autre organisation est libre.
+        $globex = (int) $this->organizations->create('Globex', 'globex.mail.test.fr');
+        $this->teams->create($globex, 'Support', 'support-');
+        self::assertSame('renamed', $this->teams->rename($qa, 'Support'));
+
+        $this->teams->delete($qa);
+        self::assertSame('unknown', $this->teams->rename($qa, 'Autre'));
+    }
+
     public function testTeamsReservePrefixesThatNeverOverlap(): void
     {
         $qa = $this->teams->create($this->acme, 'QA', 'qa-');

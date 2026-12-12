@@ -20,8 +20,10 @@ use Slim\Exception\HttpNotFoundException;
  * Équipes d'une organisation : chacune a un préfixe d'adresses réservé, des membres et des listes.
  *
  * GET  /v1/app/teams/{id}                    page de l'équipe, en onglets (?tab=) : ses mails     [membre de l'équipe]
- *                                            (mails, par défaut), ses listes (lists), ses membres (members)
+ *                                            (mails, par défaut), ses listes (lists), ses membres (members),
+ *                                            ses paramètres (settings : administrateur de l'organisation)
  * GET  /v1/app/teams/{id}/messages/{messageId}  un de ses mails, dans son contexte               [membre de l'équipe]
+ * POST /v1/app/teams/{id}/rename             renomme l'équipe (name)                              [administrateur de l'organisation]
  * POST /v1/app/teams/{id}/delete             supprime l'équipe                                    [administrateur de l'organisation]
  * POST /v1/app/teams/{id}/members            ajoute un membre de l'organisation (user_id, role)   [manager]
  * POST /v1/app/teams/{id}/members/role       change le rôle d'un membre (user_id, role)           [administrateur de l'organisation]
@@ -36,8 +38,11 @@ use Slim\Exception\HttpNotFoundException;
  */
 final readonly class TeamsController
 {
-    /** Onglets de la page d'une équipe (?tab=…). Le premier est celui par défaut. */
-    public const array TABS = ['mails', 'lists', 'members'];
+    /**
+     * Onglets de la page d'une équipe (?tab=…). Le premier est celui par défaut. « settings » n'est
+     * ouvert qu'aux comptes qui gèrent l'organisation : pour les autres, il mène à l'onglet par défaut.
+     */
+    public const array TABS = ['mails', 'lists', 'members', 'settings'];
 
     public function __construct(
         private TeamRepository $teams,
@@ -63,6 +68,9 @@ final readonly class TeamsController
         $manage = $manageOrganization || $this->access->canManageTeam($user, $team);
         $query = $request->getQueryParams();
         $tab = in_array($query['tab'] ?? null, self::TABS, true) ? $query['tab'] : self::TABS[0];
+        if ($tab === 'settings' && !$manageOrganization) {
+            $tab = self::TABS[0];
+        }
 
         $members = $this->teams->members($team['id']);
         $inTeam = array_column($members, 'id');
@@ -86,7 +94,43 @@ final readonly class TeamsController
             'me'                 => $user['id'],
             'tab'                => $tab,
             'mailbox'            => $tab === 'mails' ? $this->messagesPage->mailbox($request, $context) : null,
+            'nameMaxLength'      => TeamRepository::NAME_MAX_LENGTH,
         ], title: $team['name'], breadcrumb: $context->crumbs);
+    }
+
+    /**
+     * Renomme l'équipe. Son préfixe ne change pas : ses adresses, ses listes, leurs abonnés et leurs
+     * jetons restent les mêmes.
+     *
+     * @param array{id: string} $args
+     */
+    public function rename(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $user = $this->user($request);
+        $team = $this->team($request, $args);
+        if (!$this->access->canManageOrganization($user, $team['organization_id'])) {
+            throw new HttpForbiddenException($request, 'Seul un administrateur de l\'organisation renomme une équipe.');
+        }
+        $path = sprintf('/v1/app/teams/%d?tab=settings', $team['id']);
+
+        $name = OrganizationsController::name(((array) $request->getParsedBody())['name'] ?? null, TeamRepository::NAME_MAX_LENGTH);
+        if ($name === null) {
+            return $this->back($path, 'error', sprintf('Donnez un nom à l\'équipe (%d caractères au maximum).', TeamRepository::NAME_MAX_LENGTH));
+        }
+
+        $result = $this->teams->rename($team['id'], $name);
+        if ($result === 'unknown') {
+            throw new HttpNotFoundException($request, 'Équipe inconnue.');
+        }
+        if ($result === 'unchanged') {
+            return $this->back($path, 'success', 'Nom inchangé.');
+        }
+        if ($result === 'name') {
+            return $this->back($path, 'error', sprintf('Une équipe de cette organisation s\'appelle déjà « %s ».', $name));
+        }
+        $this->log($user, sprintf('équipe « %s » renommée « %s »', $team['name'], $name));
+
+        return $this->back($path, 'success', sprintf('Équipe « %s » renommée « %s ».', $team['name'], $name));
     }
 
     /**

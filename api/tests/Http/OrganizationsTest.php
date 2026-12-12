@@ -96,7 +96,7 @@ final class OrganizationsTest extends AppTestCase
         self::assertStringContainsString('Nom de domaine invalide', $this->flash($this->post($form, ['name' => 'Acme', 'domain' => '*.mail.test.fr'], $form)));
 
         $response = $this->post($form, ['name' => ' Acme ', 'domain' => ' @Acme.Mail.Test.fr '], $form);
-        self::assertSame('/v1/app/organizations/1/settings', $response->getHeaderLine('Location'), 'ses paramètres, pour lui nommer un administrateur');
+        self::assertSame('/v1/app/organizations/1/settings?tab=members', $response->getHeaderLine('Location'), 'onglet Membres de ses paramètres, pour lui nommer un administrateur');
         self::assertSame('Organisation « Acme » créée : elle reçoit les mails de *@acme.mail.test.fr. Ajoutez-lui maintenant un administrateur.', $this->flash($response));
         self::assertSame('Une organisation s\'appelle déjà « Acme ».', $this->flash($this->post($form, ['name' => 'Acme', 'domain' => 'autre.mail.test.fr'], $form)));
         self::assertSame('Le domaine acme.mail.test.fr appartient déjà à une organisation.', $this->flash($this->post($form, ['name' => 'Globex', 'domain' => 'acme.mail.test.fr'], $form)));
@@ -223,6 +223,125 @@ final class OrganizationsTest extends AppTestCase
         $response = $this->post($team . '/delete', [], $team);
         self::assertSame($page . '?tab=teams', $response->getHeaderLine('Location'));
         self::assertStringContainsString('Équipe « Dev » supprimée', $this->flash($response));
+    }
+
+    public function testOrganizationSettingsAreSplitIntoTabs(): void
+    {
+        $setup = $this->acme();
+        $page = '/v1/app/organizations/' . $setup['acme'];
+        $settings = $page . '/settings';
+        $qa = '/v1/app/teams/' . $setup['qa'];
+
+        $this->signIn('alice');
+        // Domaines, l'onglet par défaut : ni les membres, ni les équipes.
+        $body = $this->page($settings);
+        self::assertStringContainsString('<nav class="tabs" aria-label="Sections des paramètres">', $body);
+        foreach ([[$settings, 'Domaines', 1, true], [$settings . '?tab=members', 'Membres', 4, false], [$settings . '?tab=teams', 'Équipes', 1, false]] as [$href, $label, $count, $active]) {
+            self::assertMatchesRegularExpression('#' . preg_quote(sprintf('<a href="%s" %s>', $href, $active ? 'class="active" aria-current="page"' : ''), '#') . '<svg[^>]*>.*?</svg>' . preg_quote(sprintf('%s <span class="count">%d</span></a>', $label, $count), '#') . '#', $body, $label);
+        }
+        self::assertStringContainsString('<h2>Domaines</h2>', $body);
+        self::assertStringContainsString('<code>acme.mail.test.fr</code>', $body);
+        self::assertStringNotContainsString('<h2>Membres</h2>', $body);
+        self::assertStringNotContainsString('<h2>Équipes</h2>', $body);
+        self::assertStringContainsString('<a href="' . $settings . '" class="nav-item nav-secondary active" aria-current="page">', $body);
+
+        // Membres : le formulaire d'ajout et les comptes, rien d'autre.
+        $body = $this->page($settings . '?tab=members');
+        self::assertStringContainsString('<h2>Membres</h2>', $body);
+        self::assertStringContainsString('<label for="username">Ajouter un compte</label>', $body);
+        self::assertStringContainsString('<span>carol </span>', $body);
+        self::assertStringNotContainsString('<h2>Domaines</h2>', $body);
+        self::assertStringNotContainsString('<h2>Équipes</h2>', $body);
+        self::assertStringContainsString('<a href="' . $settings . '" class="nav-item nav-secondary active" aria-current="page">', $body, 'la barre latérale ignore l\'onglet');
+
+        // Équipes : la création, et le lien « Renommer » de chacune vers ses paramètres.
+        $body = $this->page($settings . '?tab=teams');
+        self::assertStringContainsString('<h2>Équipes</h2>', $body);
+        self::assertStringContainsString('<label for="team-name">Nouvelle équipe</label>', $body);
+        self::assertStringContainsString('<a class="subject" href="' . $qa . '">QA</a>', $body);
+        self::assertMatchesRegularExpression('#<a class="button secondary small" href="' . preg_quote($qa, '#') . '\?tab=settings" aria-label="Renommer l&\#039;équipe « QA »"><svg[^>]*>.*?</svg>Renommer</a>#', $body);
+        self::assertStringNotContainsString('<h2>Membres</h2>', $body);
+
+        // Un onglet inconnu : les domaines.
+        self::assertStringContainsString('<h2>Domaines</h2>', $this->page($settings . '?tab=inconnu'));
+
+        // Chaque formulaire ramène à son onglet.
+        $zoe = (string) $setup['users']['zoe'];
+        self::assertSame($settings . '?tab=members', $this->post($page . '/members', ['username' => 'zoe'], $settings)->getHeaderLine('Location'));
+        self::assertSame($settings . '?tab=members', $this->post($page . '/members/role', ['user_id' => $zoe, 'role' => 'admin'], $settings)->getHeaderLine('Location'));
+        self::assertSame($settings . '?tab=members', $this->post($page . '/members/delete', ['user_id' => $zoe], $settings)->getHeaderLine('Location'));
+        $response = $this->post($page . '/teams', ['name' => 'QA', 'prefix' => 'autre-'], $settings);
+        self::assertSame($settings . '?tab=teams', $response->getHeaderLine('Location'));
+        self::assertSame('Une équipe de cette organisation s\'appelle déjà « QA ».', $this->flash($response));
+
+        $this->signIn('root');
+        self::assertSame($settings, $this->post($page . '/domains', ['domain' => 'fly.autredomaine.com'], $settings)->getHeaderLine('Location'));
+        self::assertSame($settings, $this->post($page . '/domains/delete', ['domain' => 'fly.autredomaine.com'], $settings)->getHeaderLine('Location'));
+    }
+
+    public function testOrganizationAdministratorsRenameTeams(): void
+    {
+        $setup = $this->acme();
+        $page = '/v1/app/organizations/' . $setup['acme'];
+        $team = '/v1/app/teams/' . $setup['qa'];
+        $settings = $team . '?tab=settings';
+
+        // Administratrice de l'organisation : un onglet Paramètres sur la page de l'équipe.
+        $this->signIn('alice');
+        self::assertStringContainsString('<a href="' . $settings . '" >', $this->page($team));
+        $body = $this->page($settings);
+        self::assertStringContainsString('<a href="' . $settings . '" class="active" aria-current="page">', $body);
+        self::assertStringContainsString('<form method="post" action="' . $team . '/rename" class="row">', $body);
+        self::assertStringContainsString('<input type="text" id="team-name" name="name" maxlength="100" value="QA" required', $body);
+        self::assertStringContainsString('<dt>Préfixe</dt><dd><code>qa-</code></dd>', $body);
+
+        $response = $this->post($team . '/rename', ['name' => "  Qualité\tlogicielle "], $team);
+        self::assertSame($settings, $response->getHeaderLine('Location'));
+        self::assertSame('Équipe « QA » renommée « Qualité logicielle ».', $this->flash($response));
+        self::assertSame('Qualité logicielle', $this->teams->find($setup['qa'])['name'] ?? null);
+        self::assertSame('qa-', $this->teams->find($setup['qa'])['prefix'] ?? null, 'le préfixe ne change pas');
+
+        // Le nouveau nom partout : titre, barre latérale, fil d'Ariane, page et paramètres de l'organisation.
+        $body = $this->page($team);
+        self::assertStringContainsString('<h1>Qualité logicielle</h1>', $body);
+        self::assertStringContainsString('<a href="' . $team . '" class="nav-item active" aria-current="page"><svg', $body);
+        self::assertStringContainsString('<span class="nav-text">Qualité logicielle</span>', $body);
+        self::assertStringContainsString('<span class="crumb-current" aria-current="page">Qualité logicielle</span>', $body);
+        self::assertStringContainsString('<a class="subject" href="' . $team . '">Qualité logicielle</a>', $this->page($page . '?tab=teams'));
+        self::assertStringContainsString('<a class="subject" href="' . $team . '">Qualité logicielle</a>', $this->page($page . '/settings?tab=teams'));
+        self::assertSame(['marc', 'bob', 'carol'], array_column($this->teams->members($setup['qa']), 'username'), 'ses membres restent');
+        self::assertSame(['Inscriptions'], array_column($this->teams->lists($setup['qa'], $setup['users']['alice']), 'name'), 'ses listes aussi');
+
+        // Erreurs : nom vide ou trop long, nom d'une autre équipe (casse et accents ignorés), nom inchangé.
+        $this->teams->create($setup['acme'], 'Dév', 'dev-');
+        self::assertSame('Donnez un nom à l\'équipe (100 caractères au maximum).', $this->flash($this->post($team . '/rename', ['name' => '   '], $team)));
+        self::assertSame('Donnez un nom à l\'équipe (100 caractères au maximum).', $this->flash($this->post($team . '/rename', ['name' => str_repeat('a', 101)], $team)));
+        self::assertSame('Donnez un nom à l\'équipe (100 caractères au maximum).', $this->flash($this->post($team . '/rename', [], $team)));
+        self::assertSame('Une équipe de cette organisation s\'appelle déjà « dév ».', $this->flash($this->post($team . '/rename', ['name' => 'dév'], $team)));
+        self::assertSame('Une équipe de cette organisation s\'appelle déjà « DEV ».', $this->flash($this->post($team . '/rename', ['name' => 'DEV'], $team)));
+        self::assertSame('Nom inchangé.', $this->flash($this->post($team . '/rename', ['name' => 'Qualité logicielle'], $team)));
+        self::assertSame('Équipe « Qualité logicielle » renommée « qualité logicielle ».', $this->flash($this->post($team . '/rename', ['name' => 'qualité logicielle'], $team)));
+
+        // Super administrateur, même sans être membre de l'organisation.
+        $this->signIn('root');
+        self::assertStringContainsString('<a href="' . $settings . '" class="active" aria-current="page">', $this->page($settings));
+        self::assertSame('Équipe « qualité logicielle » renommée « QA ».', $this->flash($this->post($team . '/rename', ['name' => 'QA'], $team)));
+
+        // Manager et membre de l'équipe : ni onglet, ni renommage (l'onglet demandé mène aux mails).
+        foreach (['marc', 'bob'] as $username) {
+            $this->signIn($username);
+            $body = $this->page($settings);
+            self::assertStringNotContainsString('?tab=settings', $body, $username);
+            self::assertStringNotContainsString('/rename', $body, $username);
+            self::assertStringContainsString('<a href="' . $team . '" class="active" aria-current="page">', $body, $username . ' : onglet Mails');
+            self::assertSame(403, $this->post($team . '/rename', ['name' => 'Piratée'], $team)->getStatusCode(), $username);
+        }
+
+        // Hors de l'organisation : l'équipe n'existe pas.
+        $this->signIn('zoe');
+        self::assertSame(404, $this->post($team . '/rename', ['name' => 'Piratée'])->getStatusCode());
+        self::assertSame(404, $this->post('/v1/app/teams/999/rename', ['name' => 'Piratée'])->getStatusCode());
+        self::assertSame('QA', $this->teams->find($setup['qa'])['name'] ?? null);
     }
 
     public function testOrganizationPagesAreClosedToOtherAccounts(): void

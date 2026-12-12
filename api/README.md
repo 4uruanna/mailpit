@@ -843,7 +843,7 @@ curl -s 'https://api.amnesic.dev/v1/messages?address=monapp-*@mail.amnesic.dev' 
 
 > ⚠️ Un motif large donne accès à beaucoup de mails : un motif égal à l'espace de l'équipe (`monapp-*@mail.amnesic.dev` dans l'exemple) montre au jeton **tous** les mails de l'équipe sur ce domaine, y compris ceux de ses autres listes. Si l'équipe a plusieurs projets, préférez un sous-motif propre à chacun (`monapp-inscription-*@…`).
 
-> 💡 En Node.js / TypeScript, le SDK [`@gutilab/amnesic-mail`](../sdk/README.md) appelle ces routes pour vous : `waitForMessage()` attend le prochain mail (au-delà de 60 s si besoin) et le renvoie en entier, `extractCode()` et `extractLinks()` y lisent un code ou un lien.
+> 💡 En Node.js / TypeScript, le SDK [`amnesic-mail-sdk`](../sdk/README.md) appelle ces routes pour vous : `waitForMessage()` attend le prochain mail (au-delà de 60 s si besoin) et le renvoie en entier, `extractCode()` et `extractLinks()` y lisent un code ou un lien.
 
 ### Lister les mails : `GET /v1/messages`
 

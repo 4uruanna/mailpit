@@ -1,5 +1,5 @@
 {
-  "name": "@gutilab/amnesic-mail",
+  "name": "amnesic-mail-sdk",
   "version": "0.1.0",
   "description": "SDK Node.js typé pour l’API Mailpit : lire, attendre et supprimer les mails de test avec un jeton développeur.",
   "keywords": [
@@ -11,6 +11,7 @@
     "sdk"
   ],
   "license": "Apache-2.0",
+  "homepage": "https://github.com/4uruanna/mailpit/tree/main/sdk#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/4uruanna/mailpit.git",
@@ -32,9 +33,6 @@
   "sideEffects": false,
   "engines": {
     "node": ">=22"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "scripts": {
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",

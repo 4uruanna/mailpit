@@ -11,10 +11,11 @@
  *   Accueil
  *   une section par organisation du compte (App\Dashboard\Navigation) : l'organisation, ses équipes
  *     visibles, et « Paramètres » pour qui la gère
- *   Documentation
+ *   Documentation : le sommaire, puis un lien par chapitre (App\Dashboard\Documentation)
  *   Administration (super administrateurs) : Organisations, Utilisateurs, Statut
  * L'élément marqué « active » est la page affichée, ou à défaut son plus proche parent dans le fil
- * d'Ariane (l'équipe pour une liste ou un mail de cette liste ; l'Accueil pour la page Mails).
+ * d'Ariane (l'équipe pour une liste ou un mail de cette liste ; l'Accueil pour la page Mails ; le
+ * chapitre pour une page de la Documentation).
  *
  * @var string $content HTML de la page (déjà échappé)
  * @var string|null $title
@@ -34,6 +35,7 @@
  * @var callable $avatar
  */
 
+use App\Dashboard\Documentation;
 use App\Dashboard\Icons;
 
 // Page affichée (dernier élément du fil d'Ariane), et élément actif de la barre latérale : cette
@@ -43,7 +45,10 @@ $current = match (true) {
     $breadcrumb === []   => '/v1/app',
     default              => $breadcrumb[array_key_last($breadcrumb)]['path'],
 };
-$navPaths = ['/v1/app', '/v1/app/docs'];
+$navPaths = ['/v1/app', Documentation::PATH];
+foreach (array_keys(Documentation::CHAPTERS) as $chapter) {
+    $navPaths[] = Documentation::path($chapter);
+}
 foreach ($navigation as $section) {
     $navPaths[] = '/v1/app/organizations/' . $section['id'];
     foreach ($section['teams'] as $team) {
@@ -130,8 +135,13 @@ $showBreadcrumb = $breadcrumb !== null && $breadcrumb !== [];
             </div>
             <?php endforeach; ?>
 
-            <div class="nav-group">
-                <?= $navItem('/v1/app/docs', 'book', 'Documentation') ?>
+            <div class="nav-group nav-docs" role="group" aria-label="Documentation">
+                <?= $navItem(Documentation::PATH, 'book', 'Documentation', 'nav-docs-head') ?>
+                <div class="nav-sub">
+                    <?php foreach (Documentation::CHAPTERS as $chapter => $doc): ?>
+                        <?= $navItem(Documentation::path($chapter), $doc['icon'], $doc['title']) ?>
+                    <?php endforeach; ?>
+                </div>
             </div>
 
             <?php if ($isAdmin): ?>

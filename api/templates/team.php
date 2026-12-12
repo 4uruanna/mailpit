@@ -4,6 +4,7 @@
  *   mails     ses mails : ceux de son préfixe que le compte a le droit de voir (gabarit mailbox)
  *   lists     ses listes de mails (création : manager)
  *   members   ses membres (ajout, rôle, retrait : manager, administrateur de l'organisation)
+ *   settings  ses paramètres : nom (renommage) et préfixe (administrateur de l'organisation)
  *
  * @var array{id: int, organization_id: int, name: string, prefix: string, created_at: DateTimeImmutable} $team
  * @var array{id: int, name: string}|null $organization
@@ -17,6 +18,7 @@
  * @var int $me ID du compte connecté
  * @var string $tab onglet affiché
  * @var array<string, mixed>|null $mailbox variables de mailbox.php (onglet mails)
+ * @var int $nameMaxLength longueur maximale du nom d'une équipe
  * @var string $csrf
  * @var callable $e
  * @var callable $url
@@ -34,6 +36,9 @@ $tabs = [
     'lists'   => ['Listes', 'list', count($lists)],
     'members' => ['Membres', 'users', count($members)],
 ];
+if ($manageOrganization) {
+    $tabs['settings'] = ['Paramètres', 'settings', null];
+}
 ?>
 <div class="page-head">
     <div>
@@ -209,4 +214,45 @@ $tabs = [
     </table>
 </div>
 <?php endif; ?>
+<?php endif; ?>
+
+<?php if ($tab === 'settings'): ?>
+<div class="section-head">
+    <div>
+        <h2>Paramètres</h2>
+        <p>Réservés aux administrateurs de l'organisation.</p>
+    </div>
+</div>
+<div class="grid-2">
+    <div class="card">
+        <div class="card-head">
+            <div>
+                <h3>Nom de l'équipe</h3>
+                <p>Affiché dans la barre latérale, le fil d'Ariane et les pages de l'organisation. Deux équipes d'une organisation ne portent jamais le même nom.</p>
+            </div>
+        </div>
+        <form method="post" action="<?= $e($url($base . '/rename')) ?>" class="row">
+            <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
+            <div class="grow">
+                <label for="team-name">Nom</label>
+                <input type="text" id="team-name" name="name" maxlength="<?= $e($nameMaxLength) ?>" value="<?= $e($team['name']) ?>" required aria-describedby="team-name-hint">
+            </div>
+            <button type="submit"><?= $icon('pencil') ?>Renommer</button>
+        </form>
+        <p class="hint" id="team-name-hint">Le préfixe ne change pas : les adresses de l'équipe, ses listes, leurs abonnés et leurs jetons restent les mêmes.</p>
+    </div>
+    <div class="card">
+        <div class="card-head">
+            <div>
+                <h3>Préfixe réservé</h3>
+                <p>Il ne se change pas : il définit les adresses de l'équipe, et celles de ses listes.</p>
+            </div>
+        </div>
+        <dl class="meta">
+            <dt>Préfixe</dt><dd><code><?= $e($team['prefix']) ?></code></dd>
+            <dt>Adresses</dt><dd><?php if ($patterns === []): ?><span class="muted">aucune (l'organisation n'a pas de domaine)</span><?php else: ?><?php foreach ($patterns as $i => $pattern): ?><?= $i > 0 ? '<br>' : '' ?><code><?= $e($pattern) ?></code><?php endforeach; ?><?php endif; ?></dd>
+            <dt>Créée le</dt><dd><?= $e($date($team['created_at'])) ?></dd>
+        </dl>
+    </div>
+</div>
 <?php endif; ?>

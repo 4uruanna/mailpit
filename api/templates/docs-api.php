@@ -7,7 +7,7 @@
  * @var callable $icon
  * @var callable $code
  * @var callable $doc
- * @var int $rateLimit requêtes par minute et par jeton (tokens.rate_limit), 0 = sans limite
+ * @var int $rateLimit requêtes par jeton toutes les 2 minutes (tokens.rate_limit), 0 = sans limite
  */
 
 $auth = "-H 'Authorization: Bearer mpt_…'";
@@ -83,7 +83,7 @@ $address = 'qa-inscription@acme.mail.mondomaine.fr';
                 <tr><td><code>403</code></td><td><code>address</code> n'est ni une adresse de la liste du jeton, ni couverte par l'un de ses motifs, ni l'un de ses motifs. Ou requête en <code>http://</code> : l'API n'accepte que <code>https://</code>.</td></tr>
                 <tr><td><code>404</code></td><td>Mail inconnu, ou reçu par aucune adresse de la liste.</td></tr>
                 <?php if ($rateLimit > 0): ?>
-                <tr><td><code>429</code></td><td>Plus de <?= $e($rateLimit) ?> requêtes par minute avec ce jeton : réessayez après le nombre de secondes de l'en-tête <code>Retry-After</code>. Voir <a href="<?= $e($doc('jetons', 'limite')) ?>">Limite de requêtes</a>.</td></tr>
+                <tr><td><code>429</code></td><td>Plus de <?= $e($rateLimit) ?> requêtes avec ce jeton depuis la dernière recharge (toutes les 2 minutes) : réessayez après le nombre de secondes de l'en-tête <code>Retry-After</code>. Voir <a href="<?= $e($doc('jetons', 'limite')) ?>">Limite de requêtes</a>.</td></tr>
                 <?php endif; ?>
             </tbody>
         </table>

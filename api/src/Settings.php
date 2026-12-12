@@ -48,7 +48,7 @@ final readonly class Settings
         public int $maxAgeDays = 7,
         /** Le log (log_file) est archivé en « .1 » à cette taille, en octets, 0 = jamais. */
         public int $logMaxSize = LogRotator::DEFAULT_MAX_SIZE,
-        /** Jetons développeurs : requêtes par minute et par jeton, rafale comprise, 0 = sans limite. */
+        /** Jetons développeurs : requêtes par jeton entre deux recharges (toutes les 2 minutes), 0 = sans limite. */
         public int $tokenRateLimit = TokenRepository::DEFAULT_RATE_LIMIT,
     ) {
     }
@@ -131,7 +131,7 @@ final readonly class Settings
     {
         $value = $config['tokens']['rate_limit'] ?? TokenRepository::DEFAULT_RATE_LIMIT;
         if (!is_int($value) || $value < 0) {
-            throw new InvalidArgumentException('« tokens.rate_limit » doit être un nombre entier de requêtes par minute, ou 0 (sans limite)');
+            throw new InvalidArgumentException('« tokens.rate_limit » doit être un nombre entier de requêtes par jeton toutes les 2 minutes, ou 0 (sans limite)');
         }
 
         return $value;

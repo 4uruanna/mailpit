@@ -137,7 +137,7 @@ final class SettingsTest extends TestCase
         yield 'log_max_size trop petit' => [['log_max_size' => 1024 * 1024 - 1] + $config, '« log_max_size » doit être un nombre d\'octets, 1048576 (1 Mo) minimum, ou 0 (jamais de rotation)'];
         yield 'log_max_size négatif'    => [['log_max_size' => -1] + $config, '« log_max_size »'];
         yield 'log_max_size texte'      => [['log_max_size' => '10M'] + $config, '« log_max_size »'];
-        yield 'rate_limit négatif'      => [['tokens' => ['rate_limit' => -1]] + $config, '« tokens.rate_limit » doit être un nombre entier de requêtes par minute, ou 0 (sans limite)'];
+        yield 'rate_limit négatif'      => [['tokens' => ['rate_limit' => -1]] + $config, '« tokens.rate_limit » doit être un nombre entier de requêtes par jeton toutes les 2 minutes, ou 0 (sans limite)'];
         yield 'rate_limit texte'        => [['tokens' => ['rate_limit' => '120']] + $config, '« tokens.rate_limit »'];
         yield 'rate_limit décimal'      => [['tokens' => ['rate_limit' => 1.5]] + $config, '« tokens.rate_limit »'];
         yield 'fuseau inconnu'          => [['app' => ['timezone' => 'Mars/Olympus']] + $config, '« app.timezone » : fuseau horaire inconnu « Mars/Olympus »'];

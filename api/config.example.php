@@ -94,10 +94,11 @@ return [
 
     // Jetons développeurs (mpt_…), créés sur la page d'une liste du Dashboard.
     'tokens' => [
-        // Requêtes par minute et par jeton : chaque jeton peut en enchaîner autant d'affilée, puis
-        // en regagne autant par minute. Au-delà, l'API répond 429 avec l'en-tête Retry-After.
-        // 120 = le double d'une vérification par seconde (rythme du SDK quand l'API ne peut pas
-        // attendre). 0 = sans limite. Le jeton du relais n'est jamais limité.
+        // Requêtes par jeton toutes les 2 minutes : toutes les 2 minutes, les seaux de tous les
+        // jetons repartent pleins, ensemble, et ce qui n'a pas servi ne se reporte pas. Seau vide,
+        // l'API répond 429 avec l'en-tête Retry-After (les secondes jusqu'à la prochaine recharge).
+        // 120 = une vérification par seconde (rythme du SDK quand l'API ne peut pas attendre).
+        // 0 = sans limite. Le jeton du relais n'est jamais limité.
         'rate_limit' => 120,
     ],
 

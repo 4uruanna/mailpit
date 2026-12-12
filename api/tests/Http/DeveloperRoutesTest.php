@@ -182,14 +182,12 @@ final class DeveloperRoutesTest extends AppTestCase
         self::assertSame(401, $this->delete('/v1/addresses?address=alice@test.fr', 'mpt_inconnu')->getStatusCode());
     }
 
-    public function testEachListTokenIsLimitedTo120RequestsPerMinute(): void
+    public function testEachListTokenIsLimitedTo120RequestsEvery2Minutes(): void
     {
-        // Seau du jeton presque vide, et figé : sa dernière requête date « de dans une heure », il ne
-        // regagne rien d'ici là (le détail du seau est vérifié dans TokenRepositoryTest).
-        $freeze = fn (float $remaining) => $this->pdo->prepare(
-            'UPDATE mailpit_tokens SET rate_remaining = ?, rate_updated_at = NOW(6) + INTERVAL 1 HOUR WHERE token_hash = ?',
-        )->execute([$remaining, hash('sha256', $this->token)]);
-        $freeze(0.5);
+        // Seau du jeton vide, dernière recharge il y a 75 s : la prochaine dans 45 s (le détail du seau
+        // et des recharges est vérifié dans TokenRepositoryTest).
+        $this->refilledSecondsAgo(75);
+        $this->setRemaining($this->token, 0);
 
         $refused = [
             $this->get('/v1/messages'),
@@ -201,45 +199,60 @@ final class DeveloperRoutesTest extends AppTestCase
         ];
         foreach ($refused as $response) {
             self::assertSame(429, $response->getStatusCode());
-            self::assertSame('1', $response->getHeaderLine('Retry-After'));
-            self::assertSame(['error' => 'trop de requêtes : 120 par minute au plus pour un jeton, réessayez dans 1 s'], self::json($response));
+            self::assertSame('45', $response->getHeaderLine('Retry-After'));
+            self::assertSame(['error' => 'trop de requêtes : 120 toutes les 2 minutes au plus pour un jeton, réessayez dans 45 s'], self::json($response));
         }
         self::assertSame(1, (int) $this->scalar("SELECT COUNT(*) FROM mailpit_messages WHERE mailpit_id = 'a1'"), 'rien de supprimé');
-        self::assertSame(0.5, (float) $this->scalar('SELECT rate_remaining FROM mailpit_tokens WHERE token_hash = ?', [hash('sha256', $this->token)]), 'les refus ne prennent rien');
+        self::assertSame(0, $this->remaining($this->token), 'les refus ne prennent rien');
 
         // Les autres jetons ont leur propre seau ; celui du relais n'est pas limité.
         self::assertSame(200, $this->get('/v1/messages', $this->emptyToken)->getStatusCode());
+        self::assertSame(119, $this->remaining($this->emptyToken));
         self::assertSame(200, $this->get('/v1/messages', self::RELAY_TOKEN, self::RELAY_IP)->getStatusCode());
         // Un jeton inconnu reste un 401.
         self::assertSame(401, $this->get('/v1/messages', 'mpt_inconnu')->getStatusCode());
 
-        // Une requête regagnée : elle passe, la suivante non.
-        $freeze(1.0);
+        // 2 minutes après la recharge, la requête suivante remplit les seaux de tous les jetons.
+        $this->refilledSecondsAgo(120);
         self::assertSame(200, $this->get('/v1/messages')->getStatusCode());
-        self::assertSame(429, $this->get('/v1/messages')->getStatusCode());
+        self::assertSame(119, $this->remaining($this->token));
+        self::assertNull($this->scalar('SELECT rate_remaining FROM mailpit_tokens WHERE token_hash = ?', [hash('sha256', $this->emptyToken)]), 'seau de l\'autre jeton rempli aussi');
     }
 
     public function testRateLimitIsConfigurable(): void
     {
-        $freeze = fn (float $remaining) => $this->pdo->prepare(
-            'UPDATE mailpit_tokens SET rate_remaining = ?, rate_updated_at = NOW(6) + INTERVAL 1 HOUR WHERE token_hash = ?',
-        )->execute([$remaining, hash('sha256', $this->token)]);
-
-        // 6 par minute : une requête toutes les 10 s, la moitié manque encore.
         $this->useConfig(['tokens' => ['rate_limit' => 6]] + $this->config());
-        $freeze(0.5);
+        for ($i = 0; $i < 6; $i++) {
+            self::assertSame(200, $this->get('/v1/messages')->getStatusCode());
+        }
+        $this->refilledSecondsAgo(75);
         $response = $this->get('/v1/messages');
         self::assertSame(429, $response->getStatusCode());
-        self::assertSame('5', $response->getHeaderLine('Retry-After'));
-        self::assertSame(['error' => 'trop de requêtes : 6 par minute au plus pour un jeton, réessayez dans 5 s'], self::json($response));
+        self::assertSame('45', $response->getHeaderLine('Retry-After'));
+        self::assertSame(['error' => 'trop de requêtes : 6 toutes les 2 minutes au plus pour un jeton, réessayez dans 45 s'], self::json($response));
 
         // 0 : sans limite, même seau vide ; rien n'est écrit.
         $this->useConfig(['tokens' => ['rate_limit' => 0]] + $this->config());
-        $freeze(0.0);
         for ($i = 0; $i < 5; $i++) {
             self::assertSame(200, $this->get('/v1/messages')->getStatusCode());
         }
-        self::assertSame(0.0, (float) $this->scalar('SELECT rate_remaining FROM mailpit_tokens WHERE token_hash = ?', [hash('sha256', $this->token)]));
+        self::assertSame(0, $this->remaining($this->token));
+    }
+
+    /** Dernière recharge des seaux (heure de MySQL) il y a $seconds secondes. */
+    private function refilledSecondsAgo(int $seconds): void
+    {
+        $this->pdo->prepare('REPLACE INTO mailpit_token_refill (id, refilled_at) VALUES (1, NOW(6) - INTERVAL ? SECOND)')->execute([$seconds]);
+    }
+
+    private function setRemaining(string $token, int $remaining): void
+    {
+        $this->pdo->prepare('UPDATE mailpit_tokens SET rate_remaining = ? WHERE token_hash = ?')->execute([$remaining, hash('sha256', $token)]);
+    }
+
+    private function remaining(string $token): int
+    {
+        return (int) $this->scalar('SELECT rate_remaining FROM mailpit_tokens WHERE token_hash = ?', [hash('sha256', $token)]);
     }
 
     public function testRelayTokenListsEverythingFromAllowedIpsOnly(): void

@@ -7,7 +7,7 @@
  * @var callable $icon
  * @var callable $code
  * @var callable $doc
- * @var int $rateLimit requêtes par minute et par jeton (tokens.rate_limit), 0 = sans limite
+ * @var int $rateLimit requêtes par jeton toutes les 2 minutes (tokens.rate_limit), 0 = sans limite
  */
 ?>
 <section class="section prose" id="wait" aria-labelledby="wait-titre">

@@ -36,7 +36,7 @@ final readonly class HomeController
         private MessagesController $messagesPage,
         private View $view,
         private HttpsDetector $https,
-        /** Requêtes par minute et par jeton (tokens.rate_limit), 0 = sans limite : chapitre « Jetons d'API ». */
+        /** Requêtes par jeton toutes les 2 minutes (tokens.rate_limit), 0 = sans limite : chapitre « Jetons d'API ». */
         private int $tokenRateLimit,
     ) {
     }

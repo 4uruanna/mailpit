@@ -27,7 +27,9 @@ use Slim\Exception\HttpNotFoundException;
  * GET  /v1/app/organizations/{id}                     page de l'organisation, en onglets (?tab=) :      [membre de l'organisation]
  *                                                     ses mails (mails, par défaut), ses équipes (teams)
  * GET  /v1/app/organizations/{id}/messages/{messageId}  un de ses mails, dans son contexte               [membre de l'organisation]
- * GET  /v1/app/organizations/{id}/settings            paramètres : domaines, membres, équipes           [administrateur de l'organisation]
+ * GET  /v1/app/organizations/{id}/settings            paramètres, en onglets (?tab=) : ses domaines     [administrateur de l'organisation]
+ *                                                     (domains, par défaut), ses membres (members),
+ *                                                     ses équipes (teams)
  * POST /v1/app/organizations/{id}/delete              supprime l'organisation                           [super administrateur]
  * POST /v1/app/organizations/{id}/domains             lui donne un domaine                              [super administrateur]
  * POST /v1/app/organizations/{id}/domains/delete      lui retire un domaine                             [super administrateur]
@@ -47,6 +49,9 @@ final readonly class OrganizationsController
 {
     /** Onglets de la page d'une organisation (?tab=…). Le premier est celui par défaut. */
     public const array TABS = ['mails', 'teams'];
+
+    /** Onglets de ses paramètres (?tab=…). Le premier est celui par défaut. */
+    public const array SETTINGS_TABS = ['domains', 'members', 'teams'];
 
     public function __construct(
         private OrganizationRepository $organizations,
@@ -103,7 +108,7 @@ final readonly class OrganizationsController
         }
         $this->log($user, sprintf('organisation « %s » créée, domaine %s', $name, $domain));
 
-        return $this->back(sprintf('/v1/app/organizations/%d/settings', $created), 'success', sprintf(
+        return $this->back(self::path(['id' => (int) $created], 'members'), 'success', sprintf(
             'Organisation « %s » créée : elle reçoit les mails de *@%s. Ajoutez-lui maintenant un administrateur.',
             $name,
             $domain,
@@ -164,8 +169,9 @@ final readonly class OrganizationsController
     }
 
     /**
-     * Paramètres de l'organisation, pour ses administrateurs (et les super administrateurs) :
-     * domaines, membres, équipes.
+     * Paramètres de l'organisation, pour ses administrateurs (et les super administrateurs), en
+     * onglets : domaines (par défaut), membres, équipes. Chaque onglet montre le nombre de ses
+     * éléments ; seul celui affiché est rempli.
      *
      * @param array{id: string} $args
      */
@@ -175,6 +181,8 @@ final readonly class OrganizationsController
         $organization = $this->managed($request, $args);
         $domains = $this->organizations->domains($organization['id']);
         $member = $this->organizations->role($organization['id'], $user['id']) !== null;
+        $tab = $request->getQueryParams()['tab'] ?? null;
+        $tab = in_array($tab, self::SETTINGS_TABS, true) ? $tab : self::SETTINGS_TABS[0];
 
         return $this->view->render('organization-settings', [
             'organization' => $organization,
@@ -184,6 +192,7 @@ final readonly class OrganizationsController
             'super'        => $this->access->isSuperAdmin($user),
             'me'           => $user['id'],
             'maxDomains'   => OrganizationRepository::MAX_DOMAINS,
+            'tab'          => $tab,
         ], title: 'Paramètres · ' . $organization['name'], breadcrumb: Context::organization($organization, $domains, $member)->crumbsWith('Paramètres', self::path($organization)));
     }
 
@@ -252,7 +261,7 @@ final readonly class OrganizationsController
     {
         $user = $this->user($request);
         $organization = $this->managed($request, $args);
-        $path = self::path($organization);
+        $path = self::path($organization, 'members');
 
         $body = (array) $request->getParsedBody();
         $role = $body['role'] ?? OrganizationRepository::ROLE_MEMBER;
@@ -280,7 +289,7 @@ final readonly class OrganizationsController
     {
         $user = $this->user($request);
         $organization = $this->managed($request, $args);
-        $path = self::path($organization);
+        $path = self::path($organization, 'members');
 
         $body = (array) $request->getParsedBody();
         $role = $body['role'] ?? null;
@@ -314,7 +323,7 @@ final readonly class OrganizationsController
     {
         $user = $this->user($request);
         $organization = $this->managed($request, $args);
-        $path = self::path($organization);
+        $path = self::path($organization, 'members');
 
         $member = $this->member($organization['id'], ((array) $request->getParsedBody())['user_id'] ?? null);
         if ($member === null) {
@@ -335,7 +344,7 @@ final readonly class OrganizationsController
     {
         $user = $this->user($request);
         $organization = $this->managed($request, $args);
-        $path = self::path($organization);
+        $path = self::path($organization, 'teams');
 
         $body = (array) $request->getParsedBody();
         $name = self::name($body['name'] ?? null, TeamRepository::NAME_MAX_LENGTH);
@@ -431,13 +440,15 @@ final readonly class OrganizationsController
     }
 
     /**
-     * Paramètres de l'organisation : là où ramènent ses formulaires.
+     * Paramètres de l'organisation, ou l'un de leurs onglets : là où ramènent ses formulaires
+     * (domaines : l'onglet par défaut).
      *
      * @param array{id: int} $organization
+     * @param ''|'members'|'teams' $tab
      */
-    private static function path(array $organization): string
+    private static function path(array $organization, string $tab = ''): string
     {
-        return sprintf('/v1/app/organizations/%d/settings', $organization['id']);
+        return sprintf('/v1/app/organizations/%d/settings', $organization['id']) . ($tab === '' ? '' : '?tab=' . $tab);
     }
 
     /** @param array{username: string} $user */

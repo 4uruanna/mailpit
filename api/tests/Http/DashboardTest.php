@@ -229,7 +229,7 @@ final class DashboardTest extends AppTestCase
 
         $response = $this->request('POST', '/v1/app/organizations', ip: self::OTHER_IP, form: ['_csrf' => $csrf] + $form);
         self::assertSame(303, $response->getStatusCode());
-        self::assertMatchesRegularExpression('#^/v1/app/organizations/\d+/settings$#', $response->getHeaderLine('Location'));
+        self::assertMatchesRegularExpression('#^/v1/app/organizations/\d+/settings\?tab=members$#', $response->getHeaderLine('Location'));
         self::assertSame('Acme', $this->scalar('SELECT name FROM mailpit_organizations'));
     }
 

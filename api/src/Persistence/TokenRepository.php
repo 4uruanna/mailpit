@@ -7,6 +7,7 @@ namespace App\Persistence;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
+use Throwable;
 
 /**
  * Accès à la table mailpit_tokens (jetons des développeurs).
@@ -24,8 +25,9 @@ use PDO;
  * étrangère fk_tokens_created_by).
  *
  * Chaque jeton a sa limite de requêtes (take) : un seau de $rateLimit requêtes (tokens.rate_limit
- * dans config.php, 120 par défaut), qui se remplit de $rateLimit par minute. Une requête en prend
- * une ; seau vide, elle est refusée.
+ * dans config.php, 120 par défaut). Une requête en prend une ; seau vide, elle est refusée. Toutes
+ * les REFILL_PERIOD secondes (2 minutes), les seaux de tous les jetons sont remplis ensemble, par
+ * une seule requête UPDATE.
  *
  * @phpstan-type Token array{id: int, name: string, hint: string, created_at: DateTimeImmutable,
  *     last_used_at: ?DateTimeImmutable, list_id: int, created_by: int}
@@ -34,14 +36,16 @@ final readonly class TokenRepository
 {
     public const string PREFIX = 'mpt_';
     /**
-     * Requêtes par minute et par jeton, et rafale permise (capacité du seau), par défaut : le double
-     * d'une vérification par seconde, rythme maximal du SDK quand l'API ne peut pas attendre.
+     * Requêtes par jeton entre deux recharges (capacité du seau), par défaut : une vérification par
+     * seconde pendant REFILL_PERIOD, rythme maximal du SDK quand l'API ne peut pas attendre.
      */
     public const int DEFAULT_RATE_LIMIT = 120;
+    /** Les seaux de tous les jetons sont remplis ensemble, toutes les 2 minutes (en secondes). */
+    public const int REFILL_PERIOD = 120;
 
     /**
-     * @param int $rateLimit requêtes par minute et par jeton, rafale comprise (tokens.rate_limit),
-     *                       0 = sans limite
+     * @param int $rateLimit requêtes par jeton entre deux recharges (tokens.rate_limit), 0 = sans
+     *                       limite
      */
     public function __construct(
         private Database $database,
@@ -98,16 +102,17 @@ final readonly class TokenRepository
     /**
      * Prend une requête dans le seau du jeton $id (sa limite de requêtes).
      *
-     * Le seau contient au plus $rateLimit requêtes et en regagne $rateLimit par minute, au prorata du
-     * temps écoulé. Une requête en prend une ; s'il en reste moins d'une, elle est refusée, sans rien
-     * prendre. Un jeton neuf (rate_remaining à NULL) a son seau plein. Tout se fait en une seule
-     * requête UPDATE : deux appels simultanés ne prennent jamais la même requête. Avec $rateLimit à
-     * 0, toute requête est permise, sans rien écrire en base.
+     * Le seau contient au plus $rateLimit requêtes. Une requête en prend une ; seau vide, elle est
+     * refusée, sans rien prendre. Un jeton neuf (rate_remaining à NULL) a son seau plein. Prendre se
+     * fait en une seule requête UPDATE : deux appels simultanés ne prennent jamais la même requête.
+     * Les seaux ne se remplissent pas au fil de l'eau : toutes les REFILL_PERIOD secondes, ceux de
+     * tous les jetons repartent pleins, ensemble (refillIfDue), et ce qui n'a pas servi ne se
+     * reporte pas. Avec $rateLimit à 0, toute requête est permise, sans rien écrire en base.
      *
      * @param DateTimeImmutable|null $at heure de l'appel (les tests la fixent) ; par défaut celle de
      *                                   MySQL, commune à tous les processus PHP
-     * @return int 0 si la requête est permise, sinon le nombre de secondes (1 au moins) avant la
-     *             prochaine requête permise (en-tête Retry-After)
+     * @return int 0 si la requête est permise, sinon le nombre de secondes jusqu'à la prochaine
+     *             recharge, 1 au moins et REFILL_PERIOD au plus (en-tête Retry-After)
      */
     public function take(int $id, ?DateTimeImmutable $at = null): int
     {
@@ -118,35 +123,84 @@ final readonly class TokenRepository
         // Avec une heure fixée, chaque occurrence de « now » est un paramètre.
         $now = $at === null ? 'NOW(6)' : 'CAST(? AS DATETIME(6))';
         $time = $at === null ? [] : [$at->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u')];
-        // Requêtes disponibles à « now » : le reste du seau, plus ce qu'il a regagné depuis, sans
-        // dépasser la capacité. GREATEST(0, …) : une horloge qui recule ne vide pas le seau.
-        $available = sprintf(
-            'IF(rate_remaining IS NULL, %1$d, LEAST(%1$d, rate_remaining'
-            . ' + GREATEST(0, TIMESTAMPDIFF(MICROSECOND, rate_updated_at, %2$s)) * %1$d / 60E6))',
-            $this->rateLimit,
-            $now,
-        );
-
         $pdo = $this->database->pdo();
+
+        $this->refillIfDue($pdo, $now, $time);
+
+        // LEAST : une limite abaissée dans config.php vaut tout de suite, même pour un seau entamé.
+        $available = sprintf('LEAST(%1$d, COALESCE(rate_remaining, %1$d))', $this->rateLimit);
         $statement = $pdo->prepare(sprintf(
-            'UPDATE mailpit_tokens SET rate_remaining = %1$s - 1, rate_updated_at = %2$s WHERE id = ? AND %1$s >= 1',
+            'UPDATE mailpit_tokens SET rate_remaining = %1$s - 1 WHERE id = ? AND %1$s >= 1',
             $available,
-            $now,
         ));
-        $statement->execute([...$time, ...$time, $id, ...$time]);
+        $statement->execute([$id]);
         if ($statement->rowCount() > 0) {
             return 0;
         }
 
-        $statement = $pdo->prepare(sprintf('SELECT %s FROM mailpit_tokens WHERE id = ?', $available));
+        // Refusée : temps restant jusqu'à la prochaine recharge.
+        $statement = $pdo->prepare(sprintf(
+            'SELECT TIMESTAMPDIFF(MICROSECOND, r.refilled_at, %s) FROM mailpit_tokens t'
+            . ' LEFT JOIN mailpit_token_refill r ON r.id = 1 WHERE t.id = ?',
+            $now,
+        ));
         $statement->execute([...$time, $id]);
-        $remaining = $statement->fetchColumn();
-        if ($remaining === false) {
+        $elapsed = $statement->fetchColumn();
+        if ($elapsed === false) {
             return 0; // jeton supprimé entre-temps : sa prochaine requête recevra 401
         }
 
-        // Temps pour regagner ce qui manque jusqu'à une requête entière.
-        return max(1, (int) ceil((1 - (float) $remaining) * 60 / $this->rateLimit));
+        // Une horloge qui a reculé (recharge « dans le futur ») n'impose jamais plus d'une période.
+        $left = self::REFILL_PERIOD - (int) $elapsed / 1_000_000;
+
+        return min(self::REFILL_PERIOD, max(1, (int) ceil($left)));
+    }
+
+    /**
+     * Remplit les seaux de tous les jetons, en une seule requête UPDATE, si la dernière recharge
+     * (mailpit_token_refill, une seule ligne) date de REFILL_PERIOD secondes ou plus. Aussi si elle
+     * est plus de REFILL_PERIOD secondes « dans le futur » : une horloge qui recule ne bloque pas les
+     * recharges. La ligne est créée si elle manque.
+     *
+     * Le cas courant (pas encore l'heure) ne fait qu'une lecture. Sinon, l'heure de la recharge et les
+     * seaux changent dans la même transaction : une requête simultanée attend la fin de la recharge
+     * (verrou de la ligne), puis la trouve faite. Aucune ne prend dans un seau sur le point d'être
+     * rempli pour recevoir un Retry-After de 2 minutes.
+     *
+     * @param list<string> $time paramètre de chaque occurrence de $now (vide pour NOW(6))
+     */
+    private function refillIfDue(PDO $pdo, string $now, array $time): void
+    {
+        $due = sprintf('ABS(TIMESTAMPDIFF(MICROSECOND, refilled_at, %s)) >= %d', $now, self::REFILL_PERIOD * 1_000_000);
+
+        $statement = $pdo->prepare(sprintf('SELECT %s FROM mailpit_token_refill WHERE id = 1', $due));
+        $statement->execute($time);
+        $isDue = $statement->fetchColumn();
+        if ($isDue !== false && (int) $isDue === 0) {
+            return;
+        }
+
+        $pdo->beginTransaction();
+        try {
+            // Revérifié sous verrou : une requête simultanée a peut-être déjà rechargé. Lignes
+            // touchées : 1 (créée) ou 2 (heure avancée) si c'est à cette requête de recharger.
+            $claim = $pdo->prepare(sprintf(
+                'INSERT INTO mailpit_token_refill (id, refilled_at) VALUES (1, %1$s)'
+                . ' ON DUPLICATE KEY UPDATE refilled_at = IF(%2$s, %1$s, refilled_at)',
+                $now,
+                $due,
+            ));
+            $claim->execute([...$time, ...$time, ...$time]);
+            if ($claim->rowCount() > 0) {
+                $pdo->exec('UPDATE mailpit_tokens SET rate_remaining = NULL WHERE rate_remaining IS NOT NULL');
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     /**

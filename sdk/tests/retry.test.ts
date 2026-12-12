@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AmnesicMailClient,
   ApiError,
@@ -92,6 +92,32 @@ describe('relances', () => {
     await mail.listMessages();
     expect(calls).toHaveLength(2);
     expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('attend un Retry-After de 2 minutes au plus : la recharge des seaux de l\'API', async () => {
+    vi.useFakeTimers();
+    try {
+      const { mail, calls } = client(
+        {},
+        json(429, { error: 'trop de requêtes' }, { 'Retry-After': '90' }),
+        json(429, { error: 'trop de requêtes' }, { 'Retry-After': '600' }),
+        json(200, emptyList),
+      );
+      const result = mail.listMessages();
+
+      await vi.advanceTimersByTimeAsync(89_999);
+      expect(calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(calls, '600 s ramenées à 120 s').toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toMatchObject({ total: 0 });
+      expect(calls).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('deleteMessage : un 404 après une réponse perdue veut dire « déjà supprimé »', async () => {

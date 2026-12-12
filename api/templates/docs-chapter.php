@@ -9,7 +9,7 @@
  *   $origin    début des URL de l'API (« https://api.mondomaine.fr »)
  *   $code      bloc de code (texte déjà échappé)
  *   $doc       URL d'un chapitre, ou d'une de ses sections : $doc('jetons', 'creer')
- *   $rateLimit requêtes par minute et par jeton (tokens.rate_limit), 0 = sans limite
+ *   $rateLimit requêtes par jeton toutes les 2 minutes (tokens.rate_limit), 0 = sans limite
  *
  * @var string $slug
  * @var array{title: string, summary: string, icon: string, part: string, sections: array<string, string>} $chapter
@@ -17,7 +17,7 @@
  * @var string|null $previous chapitre précédent
  * @var string|null $next chapitre suivant
  * @var string $origin début des URL de l'API vues par le client
- * @var int $rateLimit requêtes par minute et par jeton, 0 = sans limite
+ * @var int $rateLimit requêtes par jeton toutes les 2 minutes, 0 = sans limite
  * @var callable $e
  * @var callable $url
  * @var callable $icon

@@ -35,8 +35,11 @@ export interface HttpResponse<T> {
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 /** Délai maximal entre deux essais, backoff exponentiel compris. */
 const MAX_BACKOFF = 8_000;
-/** Un `Retry-After` plus long est ramené à cette durée. */
-const MAX_RETRY_AFTER = 30_000;
+/**
+ * Un `Retry-After` plus long est ramené à cette durée : 2 minutes, le plus que l'API demande (le temps
+ * jusqu'à la prochaine recharge des seaux des jetons).
+ */
+const MAX_RETRY_AFTER = 120_000;
 
 const USER_AGENT = `amnesic-mail-sdk/${VERSION}`;
 

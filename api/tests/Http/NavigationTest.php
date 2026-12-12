@@ -463,17 +463,17 @@ final class NavigationTest extends AppTestCase
         $this->signIn('zoe');
 
         $tokens = $this->page('/v1/app/docs/jetons');
-        self::assertStringContainsString('Chaque jeton a droit à <strong>120 requêtes par minute</strong>', $tokens);
-        self::assertStringContainsString('(une toutes les 0,5 s)', $tokens);
-        self::assertStringContainsString('reste sous cette limite', $tokens);
-        self::assertStringContainsString('<tr><td><code>429</code></td><td>Plus de 120 requêtes par minute', $this->page('/v1/app/docs/api'));
+        self::assertStringContainsString('Chaque jeton a droit à <strong>120 requêtes toutes les 2 minutes</strong>', $tokens);
+        self::assertStringContainsString('les seaux de tous les jetons repartent pleins, en même temps', $tokens);
+        self::assertStringContainsString('peut l\'atteindre', $tokens, 'une vérification par seconde : 120 en 2 minutes');
+        self::assertStringContainsString('120 toutes les 2 minutes au plus pour un jeton', $tokens);
+        self::assertStringContainsString('<tr><td><code>429</code></td><td>Plus de 120 requêtes avec ce jeton depuis la dernière recharge', $this->page('/v1/app/docs/api'));
 
-        $this->useConfig(['tokens' => ['rate_limit' => 30]] + $this->config());
+        $this->useConfig(['tokens' => ['rate_limit' => 300]] + $this->config());
         $tokens = $this->page('/v1/app/docs/jetons');
-        self::assertStringContainsString('<strong>30 requêtes par minute</strong>', $tokens);
-        self::assertStringContainsString('(une toutes les 2 s)', $tokens);
-        self::assertStringContainsString('la dépasse', $tokens, 'une vérification par seconde dépasse 30 par minute');
-        self::assertStringContainsString('réessayez dans 2 s', $tokens);
+        self::assertStringContainsString('<strong>300 requêtes toutes les 2 minutes</strong>', $tokens);
+        self::assertStringContainsString('reste sous cette limite', $tokens, 'une vérification par seconde reste sous 300 en 2 minutes');
+        self::assertStringContainsString('300 toutes les 2 minutes au plus pour un jeton', $tokens);
 
         $this->useConfig(['tokens' => ['rate_limit' => 0]] + $this->config());
         $tokens = $this->page('/v1/app/docs/jetons');

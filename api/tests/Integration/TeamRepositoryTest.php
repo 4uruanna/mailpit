@@ -225,4 +225,80 @@ final class TeamRepositoryTest extends DatabaseTestCase
         self::assertNull($this->tokens->authenticate($token['token']));
         self::assertIsInt($this->teams->create($this->acme, 'QA', 'qa-'));
     }
+
+    public function testTeamsVisibleInTheSidebar(): void
+    {
+        $qa = (int) $this->teams->create($this->acme, 'QA', 'qa-');
+        $dev = (int) $this->teams->create($this->acme, 'Dev', 'dev-');
+        $globex = (int) $this->organizations->create('Globex', 'globex.mail.test.fr');
+        $ops = (int) $this->teams->create($globex, 'Ops', 'ops-');
+        $alice = $this->user('alice');
+        $bob = $this->user('bob');
+        $zoe = $this->user('zoe');
+        $this->organizations->addMember($this->acme, $alice, 'admin');
+        $this->organizations->addMember($this->acme, $bob, 'member');
+        $this->organizations->addMember($globex, $bob, 'member');
+        $this->teams->addMember($qa, $bob, 'manager');
+        $this->teams->addMember($ops, $bob, 'member');
+        $this->teams->addMember($qa, $alice, 'member');
+
+        $visible = fn (int $user, bool $super = false): array => array_map(
+            static fn (array $team): array => [$team['name'], $team['role']],
+            $this->teams->visibleInOrganizations($user, $super),
+        );
+
+        // Administratrice d'Acme : toutes ses équipes, avec son rôle dans chacune (null : pas membre).
+        self::assertSame([['Dev', null], ['QA', 'member']], $visible($alice));
+        // Membre : ses seules équipes, dans chacune de ses organisations.
+        self::assertSame([['Ops', 'member'], ['QA', 'manager']], $visible($bob));
+        self::assertSame($ops, $this->teams->visibleInOrganizations($bob, false)[0]['id']);
+        self::assertSame($globex, $this->teams->visibleInOrganizations($bob, false)[0]['organization_id']);
+        // Hors de toute organisation : rien, même super administrateur (la barre latérale ne montre que ses organisations).
+        self::assertSame([], $visible($zoe));
+        self::assertSame([], $visible($zoe, true));
+        // Super administrateur membre d'une organisation : toutes ses équipes.
+        $this->organizations->addMember($globex, $zoe, 'member');
+        self::assertSame([['Ops', null]], $visible($zoe, true));
+        self::assertSame([], $visible($zoe));
+
+        // Une équipe que l'on quitte disparaît ; une organisation aussi.
+        $this->teams->removeMember($ops, $bob);
+        self::assertSame([['QA', 'manager']], $visible($bob));
+        $this->organizations->removeMember($this->acme, $bob);
+        self::assertSame([], $visible($bob));
+        self::assertSame($dev, $this->teams->visibleInOrganizations($alice, false)[0]['id']);
+    }
+
+    public function testSubscriptionsOfAnAccount(): void
+    {
+        $qa = (int) $this->teams->create($this->acme, 'QA', 'qa-');
+        $globex = (int) $this->organizations->create('Globex', 'globex.mail.test.fr');
+        $ops = (int) $this->teams->create($globex, 'Ops', 'ops-');
+        $bob = $this->user('bob');
+        $this->organizations->addMember($this->acme, $bob, 'member');
+        $this->organizations->addMember($globex, $bob, 'member');
+        $this->teams->addMember($qa, $bob, 'member');
+        $this->teams->addMember($ops, $bob, 'member');
+        $factures = (int) $this->teams->createList($qa, 'Factures');
+        $inscriptions = (int) $this->teams->createList($qa, 'Inscriptions');
+        $alertes = (int) $this->teams->createList($ops, 'Alertes');
+        $this->teams->createList($qa, 'Pas abonné');
+        $this->teams->addListAddress($inscriptions, 'qa-inscription@acme.mail.test.fr');
+        $this->teams->addListAddress($inscriptions, 'qa-inscription-*@acme.mail.test.fr');
+        foreach ([$inscriptions, $alertes, $factures] as $list) {
+            $this->teams->subscribe($list, $bob);
+        }
+
+        // Par organisation, équipe, puis liste.
+        self::assertSame([
+            ['id' => $factures, 'name' => 'Factures', 'addresses' => 0, 'team_id' => $qa, 'team' => 'QA', 'organization_id' => $this->acme, 'organization' => 'Acme'],
+            ['id' => $inscriptions, 'name' => 'Inscriptions', 'addresses' => 2, 'team_id' => $qa, 'team' => 'QA', 'organization_id' => $this->acme, 'organization' => 'Acme'],
+            ['id' => $alertes, 'name' => 'Alertes', 'addresses' => 0, 'team_id' => $ops, 'team' => 'Ops', 'organization_id' => $globex, 'organization' => 'Globex'],
+        ], $this->teams->subscriptions($bob));
+
+        $this->teams->unsubscribe($factures, $bob);
+        $this->teams->removeMember($ops, $bob);
+        self::assertSame(['Inscriptions'], array_column($this->teams->subscriptions($bob), 'name'));
+        self::assertSame([], $this->teams->subscriptions($this->user('zoe')));
+    }
 }

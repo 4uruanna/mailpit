@@ -23,12 +23,20 @@ use PDO;
  * sont supprimés (deleteWhereCreatorLostAccess) ; son compte supprimé, tous ses jetons le sont (clé
  * étrangère fk_tokens_created_by).
  *
+ * Chaque jeton a sa limite de requêtes (take) : un seau de RATE_LIMIT requêtes, qui se remplit de
+ * RATE_LIMIT par minute (2 par seconde). Une requête en prend une ; seau vide, elle est refusée.
+ *
  * @phpstan-type Token array{id: int, name: string, hint: string, created_at: DateTimeImmutable,
  *     last_used_at: ?DateTimeImmutable, list_id: int, created_by: int}
  */
 final readonly class TokenRepository
 {
     public const string PREFIX = 'mpt_';
+    /**
+     * Requêtes par minute et par jeton, et rafale permise (capacité du seau) : le double d'une
+     * vérification par seconde, rythme maximal du SDK quand l'API ne peut pas attendre.
+     */
+    public const int RATE_LIMIT = 120;
 
     public function __construct(private Database $database)
     {
@@ -78,6 +86,55 @@ final readonly class TokenRepository
             SQL)->execute([(int) $row['id']]);
 
         return ['id' => (int) $row['id'], 'name' => (string) $row['name']];
+    }
+
+    /**
+     * Prend une requête dans le seau du jeton $id (sa limite de requêtes).
+     *
+     * Le seau contient au plus RATE_LIMIT requêtes et en regagne RATE_LIMIT par minute, au prorata du
+     * temps écoulé. Une requête en prend une ; s'il en reste moins d'une, elle est refusée, sans rien
+     * prendre. Un jeton neuf (rate_remaining à NULL) a son seau plein. Tout se fait en une seule
+     * requête UPDATE : deux appels simultanés ne prennent jamais la même requête.
+     *
+     * @param DateTimeImmutable|null $at heure de l'appel (les tests la fixent) ; par défaut celle de
+     *                                   MySQL, commune à tous les processus PHP
+     * @return int 0 si la requête est permise, sinon le nombre de secondes (1 au moins) avant la
+     *             prochaine requête permise (en-tête Retry-After)
+     */
+    public function take(int $id, ?DateTimeImmutable $at = null): int
+    {
+        // Avec une heure fixée, chaque occurrence de « now » est un paramètre.
+        $now = $at === null ? 'NOW(6)' : 'CAST(? AS DATETIME(6))';
+        $time = $at === null ? [] : [$at->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u')];
+        // Requêtes disponibles à « now » : le reste du seau, plus ce qu'il a regagné depuis, sans
+        // dépasser la capacité. GREATEST(0, …) : une horloge qui recule ne vide pas le seau.
+        $available = sprintf(
+            'IF(rate_remaining IS NULL, %1$d, LEAST(%1$d, rate_remaining'
+            . ' + GREATEST(0, TIMESTAMPDIFF(MICROSECOND, rate_updated_at, %2$s)) * %1$d / 60E6))',
+            self::RATE_LIMIT,
+            $now,
+        );
+
+        $pdo = $this->database->pdo();
+        $statement = $pdo->prepare(sprintf(
+            'UPDATE mailpit_tokens SET rate_remaining = %1$s - 1, rate_updated_at = %2$s WHERE id = ? AND %1$s >= 1',
+            $available,
+            $now,
+        ));
+        $statement->execute([...$time, ...$time, $id, ...$time]);
+        if ($statement->rowCount() > 0) {
+            return 0;
+        }
+
+        $statement = $pdo->prepare(sprintf('SELECT %s FROM mailpit_tokens WHERE id = ?', $available));
+        $statement->execute([...$time, $id]);
+        $remaining = $statement->fetchColumn();
+        if ($remaining === false) {
+            return 0; // jeton supprimé entre-temps : sa prochaine requête recevra 401
+        }
+
+        // Temps pour regagner ce qui manque jusqu'à une requête entière.
+        return max(1, (int) ceil((1 - (float) $remaining) * 60 / self::RATE_LIMIT));
     }
 
     /**

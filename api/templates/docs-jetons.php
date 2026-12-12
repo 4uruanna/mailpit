@@ -8,6 +8,8 @@
  * @var callable $code
  * @var callable $doc
  */
+
+use App\Persistence\TokenRepository;
 ?>
 <section class="section prose" id="creer" aria-labelledby="creer-titre">
     <h2 id="creer-titre">Créer un jeton</h2>
@@ -30,6 +32,22 @@
     <?= $code("export AMNESIC_MAIL_TOKEN='mpt_…'\ncurl -s -H \"Authorization: Bearer \$AMNESIC_MAIL_TOKEN\" '" . $e($api) . "/addresses'") ?>
     <?= $code($e("{\n  \"count\": 2,\n  \"addresses\": [\n    {\"address\": \"qa-inscription@acme.mail.mondomaine.fr\", \"messages\": 3, \"pattern\": false},\n    {\"address\": \"qa-inscription-*@acme.mail.mondomaine.fr\", \"messages\": 5, \"pattern\": true}\n  ]\n}")) ?>
     <p>Les routes de l'API sont détaillées dans <a href="<?= $e($doc('api')) ?>">Routes de l'API</a>.</p>
+</section>
+
+<section class="section prose" id="limite" aria-labelledby="limite-titre">
+    <h2 id="limite-titre">Limite de requêtes</h2>
+    <p>
+        Chaque jeton a droit à <strong><?= $e(TokenRepository::RATE_LIMIT) ?> requêtes par minute</strong>, en « seau » : il peut en enchaîner
+        <?= $e(TokenRepository::RATE_LIMIT) ?> d'affilée, puis il en regagne <?= $e(TokenRepository::RATE_LIMIT / 60) ?> par seconde.
+        Une vérification par seconde, comme le fait le <a href="<?= $e($doc('sdk')) ?>">SDK</a>, n'en utilise que la moitié.
+    </p>
+    <p>Au-delà, l'API répond <code>429</code>, sans rien faire, avec l'en-tête <code>Retry-After</code> : le nombre de secondes à attendre avant de réessayer.</p>
+    <?= $code($e('{"error": "trop de requêtes : ' . TokenRepository::RATE_LIMIT . ' par minute au plus pour un jeton, réessayez dans 1 s"}')) ?>
+    <ul>
+        <li>Une requête refusée ne compte pas : réessayer après <code>Retry-After</code> suffit. Le SDK le fait seul.</li>
+        <li>Une attente (<code>wait=60</code>) ne compte qu'une requête, quelle que soit sa durée : préférez-la à une boucle.</li>
+        <li>Chaque jeton a sa propre limite : pour beaucoup de tests en parallèle, donnez un jeton à chaque projet.</li>
+    </ul>
 </section>
 
 <section class="section prose" id="duree" aria-labelledby="duree-titre">

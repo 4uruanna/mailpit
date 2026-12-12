@@ -182,6 +182,43 @@ final class DeveloperRoutesTest extends AppTestCase
         self::assertSame(401, $this->delete('/v1/addresses?address=alice@test.fr', 'mpt_inconnu')->getStatusCode());
     }
 
+    public function testEachListTokenIsLimitedTo120RequestsPerMinute(): void
+    {
+        // Seau du jeton presque vide, et figé : sa dernière requête date « de dans une heure », il ne
+        // regagne rien d'ici là (le détail du seau est vérifié dans TokenRepositoryTest).
+        $freeze = fn (float $remaining) => $this->pdo->prepare(
+            'UPDATE mailpit_tokens SET rate_remaining = ?, rate_updated_at = NOW(6) + INTERVAL 1 HOUR WHERE token_hash = ?',
+        )->execute([$remaining, hash('sha256', $this->token)]);
+        $freeze(0.5);
+
+        $refused = [
+            $this->get('/v1/messages'),
+            $this->get('/v1/messages?address=alice@test.fr&wait=5'),
+            $this->get('/v1/messages/a1'),
+            $this->get('/v1/addresses'),
+            $this->delete('/v1/messages/a1'),
+            $this->delete('/v1/addresses?address=alice@test.fr'),
+        ];
+        foreach ($refused as $response) {
+            self::assertSame(429, $response->getStatusCode());
+            self::assertSame('1', $response->getHeaderLine('Retry-After'));
+            self::assertSame(['error' => 'trop de requêtes : 120 par minute au plus pour un jeton, réessayez dans 1 s'], self::json($response));
+        }
+        self::assertSame(1, (int) $this->scalar("SELECT COUNT(*) FROM mailpit_messages WHERE mailpit_id = 'a1'"), 'rien de supprimé');
+        self::assertSame(0.5, (float) $this->scalar('SELECT rate_remaining FROM mailpit_tokens WHERE token_hash = ?', [hash('sha256', $this->token)]), 'les refus ne prennent rien');
+
+        // Les autres jetons ont leur propre seau ; celui du relais n'est pas limité.
+        self::assertSame(200, $this->get('/v1/messages', $this->emptyToken)->getStatusCode());
+        self::assertSame(200, $this->get('/v1/messages', self::RELAY_TOKEN, self::RELAY_IP)->getStatusCode());
+        // Un jeton inconnu reste un 401.
+        self::assertSame(401, $this->get('/v1/messages', 'mpt_inconnu')->getStatusCode());
+
+        // Une requête regagnée : elle passe, la suivante non.
+        $freeze(1.0);
+        self::assertSame(200, $this->get('/v1/messages')->getStatusCode());
+        self::assertSame(429, $this->get('/v1/messages')->getStatusCode());
+    }
+
     public function testRelayTokenListsEverythingFromAllowedIpsOnly(): void
     {
         $data = self::json($this->get('/v1/messages?limit=25', self::RELAY_TOKEN, self::RELAY_IP));

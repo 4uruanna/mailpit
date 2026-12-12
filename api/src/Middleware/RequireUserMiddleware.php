@@ -16,7 +16,7 @@ use Psr\Http\Server\RequestHandlerInterface;
  * Pages réservées aux comptes connectés (administrateurs et membres) : sinon, redirection vers
  * /v1/app/signin. Le compte est relu en base à chaque requête, et la session fermée s'il a été
  * supprimé, s'il n'est plus actif, ou si son mot de passe a changé depuis la connexion
- * (réinitialisé par un administrateur, changé depuis une autre session).
+ * (réinitialisé par un administrateur, changé depuis une autre session) : Session::revalidate().
  *
  * Le compte est transmis aux pages (attribut USER, sans le haché du mot de passe). Son rôle est relu
  * à chaque requête : un membre promu administrateur (ou l'inverse) l'est dès sa page suivante.
@@ -41,16 +41,10 @@ final readonly class RequireUserMiddleware implements MiddlewareInterface
     {
         $id = $this->session->userId();
         $user = $id === null ? null : $this->users->find($id);
-        if ($user === null || $user['status'] !== UserRepository::STATUS_ACTIVE || !$this->session->matchesPassword($user['password'])) {
-            $this->session->logout();
-            if ($user !== null) {
-                $this->session->flash('message', ['type' => 'error', 'message' => 'Session fermée : reconnectez-vous.']);
-            }
-
+        if (!$this->session->revalidate($user)) {
             return $this->view->redirect('/v1/app/signin');
         }
 
-        $this->session->refresh($user);
         if ($user['role'] === UserRepository::ROLE_ADMIN) {
             $this->session->setPendingUsers($this->users->countPending());
         }

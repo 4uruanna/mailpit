@@ -457,6 +457,31 @@ final class NavigationTest extends AppTestCase
         self::assertStringNotContainsString('Tous les mails', $body);
     }
 
+    public function testDocumentationShowsTheConfiguredRateLimit(): void
+    {
+        $this->createUser('zoe');
+        $this->signIn('zoe');
+
+        $tokens = $this->page('/v1/app/docs/jetons');
+        self::assertStringContainsString('Chaque jeton a droit à <strong>120 requêtes par minute</strong>', $tokens);
+        self::assertStringContainsString('(une toutes les 0,5 s)', $tokens);
+        self::assertStringContainsString('reste sous cette limite', $tokens);
+        self::assertStringContainsString('<tr><td><code>429</code></td><td>Plus de 120 requêtes par minute', $this->page('/v1/app/docs/api'));
+
+        $this->useConfig(['tokens' => ['rate_limit' => 30]] + $this->config());
+        $tokens = $this->page('/v1/app/docs/jetons');
+        self::assertStringContainsString('<strong>30 requêtes par minute</strong>', $tokens);
+        self::assertStringContainsString('(une toutes les 2 s)', $tokens);
+        self::assertStringContainsString('la dépasse', $tokens, 'une vérification par seconde dépasse 30 par minute');
+        self::assertStringContainsString('réessayez dans 2 s', $tokens);
+
+        $this->useConfig(['tokens' => ['rate_limit' => 0]] + $this->config());
+        $tokens = $this->page('/v1/app/docs/jetons');
+        self::assertStringContainsString('Cette instance ne limite pas le nombre de requêtes d\'un jeton.', $tokens);
+        self::assertStringNotContainsString('<code>429</code>', $tokens);
+        self::assertStringNotContainsString('<code>429</code>', $this->page('/v1/app/docs/api'));
+    }
+
     public function testDocumentationIsOpenToEveryAccount(): void
     {
         $this->createUser('zoe');

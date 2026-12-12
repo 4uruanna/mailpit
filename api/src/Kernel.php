@@ -89,7 +89,7 @@ final class Kernel
 
         $database = new Database($settings->db);
         $messages = new MessageRepository($database);
-        $tokens = new TokenRepository($database);
+        $tokens = new TokenRepository($database, $settings->tokenRateLimit);
         $users = new UserRepository($database);
         $organizations = new OrganizationRepository($database);
         $teams = new TeamRepository($database);
@@ -151,7 +151,7 @@ final class Kernel
         $organizationsPage = new OrganizationsController($organizations, $teams, $users, $access, $session, $view, $messagesPage);
         $teamsPage = new TeamsController($teams, $organizations, $access, $session, $view, $messagesPage);
         $listsPage = new ListsController($teams, $organizations, $tokens, $messages, $access, $session, $view, $https, $messagesPage);
-        $homePage = new HomeController($navigation, $teams, $messagesPage, $view, $https);
+        $homePage = new HomeController($navigation, $teams, $messagesPage, $view, $https, $settings->tokenRateLimit);
         $usersPage = new UsersController($users, $organizations, $session, $view);
         $statusPage = new StatusController($healthPings, $view, new LatencyChart($timezone));
         // Compte connecté et actif ; avec mot de passe provisoire, seulement « Mon compte » et la déconnexion.

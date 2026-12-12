@@ -6,6 +6,7 @@ namespace App\Action\Dashboard;
 
 use App\Auth\MailScope;
 use App\Auth\ScopeResolver;
+use App\Dashboard\Context;
 use App\Dashboard\MessageFilter;
 use App\Dashboard\Session;
 use App\Dashboard\View;
@@ -19,20 +20,25 @@ use Slim\Exception\HttpNotFoundException;
 use Slim\Psr7\Stream;
 
 /**
- * GET /v1/app/messages                          tous les mails, 50 par page, filtrables (voir MessageFilter)
+ * GET /v1/app/messages                          « Mails » : tous les mails que voit le compte, 50 par
+ *                                               page, filtrables (voir MessageFilter)
  * GET /v1/app/messages/{id}                     un mail, en onglets (?tab=) : mail, attachments, headers
  * GET /v1/app/messages/{id}/html                corps HTML du mail, affiché dans un cadre isolé (iframe)
  * GET /v1/app/messages/{id}/parts/{partId}      téléchargement d'une pièce jointe
- * POST /v1/app/messages/delete                  supprime les mails cochés dans la liste (champ ids[])
+ * POST /v1/app/messages/delete                  supprime les mails cochés dans une liste (champ ids[])
  * POST /v1/app/messages/{id}/delete             supprime un mail
+ *
+ * Les pages d'une organisation, d'une équipe et d'une liste montrent aussi leurs mails (mailbox()),
+ * et un mail ouvert depuis elles (« /v1/app/lists/{id}/messages/{messageId} », voir page()) garde
+ * leur chemin dans son fil d'Ariane : voir Context.
  *
  * Une suppression efface le mail de la base (pièces et destinataires compris) et ses fichiers.
  * Le mail reste dans Mailpit. La confirmation est demandée dans le navigateur (dashboard.js).
  *
  * Un super administrateur voit tous les mails. Un autre compte ne voit que ceux reçus (To, Cc ou Bcc)
- * par les adresses que lui donnent ses organisations, ses équipes, ses abonnements aux listes et ses
- * adresses réservées (voir ScopeResolver) : pour tout autre mail, page « Mail inconnu » (404), et
- * une suppression est sans effet. Un mail envoyé aussi à d'autres adresses est supprimé pour tous.
+ * par les adresses que lui donnent ses organisations, ses équipes et ses abonnements aux listes
+ * (voir ScopeResolver) : pour tout autre mail, page « Mail inconnu » (404), et une suppression est
+ * sans effet. Un mail envoyé aussi à d'autres adresses est supprimé pour tous.
  */
 final readonly class MessagesController
 {
@@ -55,39 +61,87 @@ final readonly class MessagesController
 
     public function index(ServerRequestInterface $request): ResponseInterface
     {
-        $filter = MessageFilter::fromQuery($request->getQueryParams());
-        $scope = $this->scope($request);
-        // Un compte ne peut filtrer que sur les adresses qu'il voit : une autre ne donne aucun mail.
-        $selected = array_values(array_filter($filter->addresses, $scope->allows(...)));
-
-        $result = $filter->addresses === []
-            ? $this->messages->list(self::PER_PAGE, ($filter->page - 1) * self::PER_PAGE, $scope->addresses, oldestFirst: $filter->oldestFirst, patterns: $scope->patterns)
-            : $this->messages->list(self::PER_PAGE, ($filter->page - 1) * self::PER_PAGE, $selected, oldestFirst: $filter->oldestFirst);
-
-        // Adresses proposées par le filtre : toutes pour un super administrateur ; sinon les adresses
-        // exactes du compte (même sans mail) et celles, ayant reçu un mail, de ses motifs. Une adresse
-        // sélectionnée qui n'a plus de mail reste proposée (cochée, à 0).
-        $recipients = ($scope->isAll()
-            ? $this->messages->recipients()
-            : $this->messages->countByAddress($scope->addresses) + $this->messages->recipientsMatching($scope->patterns))
-            + array_fill_keys($selected, 0);
-        ksort($recipients);
+        $context = Context::mails();
 
         return $this->view->render('messages', [
+            'mailbox' => $this->mailbox($request, $context),
+            'scope'   => $this->scope($request),
+        ], title: 'Mails', breadcrumb: $context->crumbs);
+    }
+
+    /**
+     * Mails d'un contexte (page « Mails », organisation, équipe ou liste) que le compte a le droit de
+     * voir, filtrés et paginés d'après l'URL : variables du gabarit partagé « mailbox ».
+     *
+     * Les adresses proposées par le filtre sont celles du contexte que le compte voit : toutes (super
+     * administrateur, page « Mails ») ; sinon les adresses exactes (même sans mail) et celles, ayant
+     * reçu un mail, des motifs. Une adresse sélectionnée qui n'a plus de mail reste proposée (cochée,
+     * à 0). Un compte ne peut filtrer que sur ces adresses : une autre ne donne aucun mail.
+     *
+     * @return array{messages: list<array<string, mixed>>, total: int, pages: int, perPage: int, filter: MessageFilter, recipients: array<string, int>, context: Context}
+     */
+    public function mailbox(ServerRequestInterface $request, Context $context): array
+    {
+        $filter = MessageFilter::fromQuery($request->getQueryParams());
+        $scope = $this->scope($request);
+        $within = $context->within === null ? null : MailScope::of($context->within);
+        $visible = static fn (string $address): bool => $scope->allows($address) && ($within === null || $within->allows($address));
+        $selected = array_values(array_filter($filter->addresses, $visible));
+        $offset = ($filter->page - 1) * self::PER_PAGE;
+
+        $result = $filter->addresses === []
+            ? $this->messages->list(self::PER_PAGE, $offset, $scope->addresses, oldestFirst: $filter->oldestFirst, patterns: $scope->patterns, within: $context->within)
+            : $this->messages->list(self::PER_PAGE, $offset, $selected, oldestFirst: $filter->oldestFirst, within: $context->within);
+
+        if ($scope->isAll()) {
+            $recipients = $within === null
+                ? $this->messages->recipients()
+                : $this->messages->countByAddress($within->addresses ?? []) + $this->messages->recipientsMatching($within->patterns);
+        } else {
+            $recipients = $this->messages->countByAddress($scope->addresses ?? []) + $this->messages->recipientsMatching($scope->patterns);
+            if ($within !== null) {
+                $recipients = array_filter($recipients, static fn (int|string $address): bool => $within->allows((string) $address), ARRAY_FILTER_USE_KEY);
+            }
+        }
+        $recipients += array_fill_keys($selected, 0);
+        ksort($recipients, SORT_STRING);
+
+        return [
             'messages'   => $result['messages'],
             'total'      => $result['total'],
             'pages'      => max(1, (int) ceil($result['total'] / self::PER_PAGE)),
             'perPage'    => self::PER_PAGE,
             'filter'     => $filter,
             'recipients' => $recipients,
-            'scope'      => $scope,
-        ], title: 'Messages');
+            'context'    => $context,
+        ];
+    }
+
+    /**
+     * Les derniers mails que voit le compte (page d'accueil), et leur nombre total.
+     *
+     * @return array{total: int, messages: list<array<string, mixed>>}
+     */
+    public function latest(ServerRequestInterface $request, int $limit): array
+    {
+        $scope = $this->scope($request);
+
+        return $this->messages->list($limit, 0, $scope->addresses, patterns: $scope->patterns);
     }
 
     /** @param array{id: string} $args */
     public function show(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $message = $this->message($request, $args['id']);
+        return $this->page($request, $args['id'], Context::mails());
+    }
+
+    /**
+     * Page d'un mail ouvert depuis un contexte : le mail doit en faire partie (sinon « Mail
+     * inconnu », 404), et son fil d'Ariane, ses onglets et son lien de retour restent dans ce contexte.
+     */
+    public function page(ServerRequestInterface $request, string $id, Context $context): ResponseInterface
+    {
+        $message = $this->message($request, $id, $context);
         $query = $request->getQueryParams();
 
         $tab = in_array($query['tab'] ?? null, self::TABS, true) ? $query['tab'] : self::TABS[0];
@@ -100,16 +154,18 @@ final readonly class MessagesController
             $hasText                                                     => 'text',
             default                                                      => 'none',
         };
+        $subject = $message['subject'] !== '' ? $message['subject'] : '(sans sujet)';
 
         return $this->view->render('message', [
             'message'      => $message,
             'filter'       => MessageFilter::fromQuery($query),
+            'context'      => $context,
             'tab'          => $tab,
             'content'      => $view,
             'hasText'      => $hasText,
             'hasHtml'      => $hasHtml,
             'remoteImages' => ($query['images'] ?? '') === '1',
-        ], title: $message['subject'] !== '' ? $message['subject'] : '(sans sujet)');
+        ], title: $subject, breadcrumb: $context->crumbsWith(self::shorten($subject)));
     }
 
     /**
@@ -242,17 +298,20 @@ final readonly class MessagesController
     }
 
     /**
-     * Liste à retrouver après la suppression : les filtres sont relus dans le champ « back »
-     * (chaîne de requête de la liste), puis réécrits : rien d'autre ne peut passer dans l'URL.
+     * Liste à retrouver après la suppression, lue dans le champ « back » : le chemin d'une page qui
+     * liste des mails (Context::PATH_PATTERN : « Mails », une organisation, une équipe, une liste),
+     * puis ses filtres. Les filtres sont relus puis réécrits, et un autre chemin ramène à « Mails » :
+     * rien d'autre ne peut passer dans l'URL de redirection.
      *
      * @param array<string, mixed> $body
      */
     private function backTo(array $body): string
     {
-        $back = is_string($body['back'] ?? null) ? ltrim($body['back'], '?') : '';
-        parse_str(substr($back, 0, 8192), $query);
+        $back = is_string($body['back'] ?? null) ? substr($body['back'], 0, 8192) : '';
+        [$path, $queryString] = str_contains($back, '?') ? explode('?', $back, 2) : [$back, ''];
+        parse_str($queryString, $query);
 
-        return '/v1/app/messages' . MessageFilter::fromQuery($query)->query();
+        return (preg_match(Context::PATH_PATTERN, $path) === 1 ? $path : Context::MAILS) . MessageFilter::fromQuery($query)->query();
     }
 
     private function back(string $path, string $type, string $message): ResponseInterface
@@ -262,16 +321,28 @@ final readonly class MessagesController
         return $this->view->redirect($path);
     }
 
-    /** @return array<string, mixed> */
-    private function message(ServerRequestInterface $request, string $id): array
+    /**
+     * Le mail, si le compte a le droit de le voir (et s'il fait partie du contexte donné).
+     *
+     * @return array<string, mixed>
+     */
+    private function message(ServerRequestInterface $request, string $id, ?Context $context = null): array
     {
         $scope = $this->scope($request);
-        $message = preg_match(Message::ID_PATTERN, $id) === 1 ? $this->messages->find($id, $scope->addresses, patterns: $scope->patterns) : null;
+        $message = preg_match(Message::ID_PATTERN, $id) === 1
+            ? $this->messages->find($id, $scope->addresses, patterns: $scope->patterns, within: $context?->within)
+            : null;
         if ($message === null) {
             throw new HttpNotFoundException($request, 'Mail inconnu.');
         }
 
         return $message;
+    }
+
+    /** Sujet raccourci pour le fil d'Ariane (le titre de la page le donne en entier). */
+    private static function shorten(string $subject): string
+    {
+        return mb_strlen($subject) > 60 ? rtrim(mb_substr($subject, 0, 59)) . '…' : $subject;
     }
 
     /** Mails que le compte connecté a le droit de voir (voir ScopeResolver). */

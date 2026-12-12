@@ -11,6 +11,7 @@ use App\Action\Api\ListMessagesAction;
 use App\Action\Api\ShowMessageAction;
 use App\Action\CreateMessageAction;
 use App\Action\Dashboard\AccountController;
+use App\Action\Dashboard\HomeController;
 use App\Action\Dashboard\ListsController;
 use App\Action\Dashboard\MessagesController;
 use App\Action\Dashboard\OrganizationsController;
@@ -26,6 +27,7 @@ use App\Auth\LoginThrottle;
 use App\Auth\ScopeResolver;
 use App\Dashboard\ErrorPage;
 use App\Dashboard\LatencyChart;
+use App\Dashboard\Navigation;
 use App\Dashboard\SecurityHeaders;
 use App\Dashboard\Session;
 use App\Dashboard\View;
@@ -134,17 +136,22 @@ final class Kernel
         // ── Dashboard : super administrateurs, organisations, équipes et membres ─────────────
         $session = new Session($settings->basePath . '/v1/app', $settings->sessionLifetime);
         $timezone = new DateTimeZone($settings->timezone);
-        $view = new View(dirname(__DIR__) . '/templates', $settings->basePath, $timezone, $session, $responseFactory);
+        // Barre latérale : les organisations du compte connecté et leurs équipes, relues à chaque page.
+        $navigation = new Navigation($organizations, $teams);
+        $view = new View(dirname(__DIR__) . '/templates', $settings->basePath, $timezone, $session, $responseFactory, $navigation);
         $signIn = new SignInController(new LoginThrottle($users, new LoginAttemptRepository($database)), $session, $view, $ipResolver);
         $signUp = new SignUpController($users, $session, $view, $ipResolver);
         $accountPage = new AccountController($users, $session, $view);
         $messagesPage = new MessagesController($messages, $files, new ScopeResolver($database), $session, $view);
         // Organisations (domaines), équipes (préfixes réservés) et listes de mails : chaque page vérifie
         // elle-même le rôle du compte dans l'organisation ou l'équipe concernée (voir Access).
+        // Leurs pages montrent aussi leurs mails (MessagesController::mailbox()), et un mail ouvert depuis
+        // elles garde leur chemin dans son fil d'Ariane (voir Context).
         $access = new Access($organizations, $teams);
-        $organizationsPage = new OrganizationsController($organizations, $teams, $users, $access, $session, $view);
-        $teamsPage = new TeamsController($teams, $organizations, $access, $session, $view);
-        $listsPage = new ListsController($teams, $organizations, $tokens, $messages, $access, $session, $view, $https);
+        $organizationsPage = new OrganizationsController($organizations, $teams, $users, $access, $session, $view, $messagesPage);
+        $teamsPage = new TeamsController($teams, $organizations, $access, $session, $view, $messagesPage);
+        $listsPage = new ListsController($teams, $organizations, $tokens, $messages, $access, $session, $view, $https, $messagesPage);
+        $homePage = new HomeController($navigation, $teams, $messagesPage, $view, $https);
         $usersPage = new UsersController($users, $organizations, $session, $view);
         $statusPage = new StatusController($healthPings, $view, new LatencyChart($timezone));
         // Compte connecté et actif ; avec mot de passe provisoire, seulement « Mon compte » et la déconnexion.
@@ -165,7 +172,7 @@ final class Kernel
             $create, $upload, $health, $ipFilter, $relayAuth, $maintenance,
             $list, $show, $deleteMessage, $listAddresses, $deleteAddress, $tokenAuth, $listAuth,
             $session, $view, $signIn, $signUp, $accountPage, $messagesPage, $usersPage, $statusPage,
-            $organizationsPage, $teamsPage, $listsPage, $requireUser, $requireUserProvisional, $https,
+            $organizationsPage, $teamsPage, $listsPage, $homePage, $requireUser, $requireUserProvisional, $https,
         ): void {
             // Middlewares de route : le dernier ajouté s'exécute en premier (filtre IP, jeton, puis
             // la route ; le nettoyage a lieu une fois la réponse calculée).
@@ -193,8 +200,8 @@ final class Kernel
             });
 
             $v1->group('/app', function (RouteCollectorProxy $dashboard) use (
-                $view, $signIn, $signUp, $accountPage, $messagesPage, $usersPage, $statusPage,
-                $organizationsPage, $teamsPage, $listsPage, $requireUser, $requireUserProvisional,
+                $signIn, $signUp, $accountPage, $messagesPage, $usersPage, $statusPage,
+                $organizationsPage, $teamsPage, $listsPage, $homePage, $requireUser, $requireUserProvisional,
             ): void {
                 // Pages publiques : connexion et inscription (un compte inscrit attend la validation d'un administrateur).
                 $dashboard->get('/signin', [$signIn, 'show']);
@@ -211,8 +218,9 @@ final class Kernel
 
                 // Tout compte connecté : hors super administrateurs, un compte ne voit que les mails que lui
                 // donnent ses organisations, ses équipes et ses abonnements.
-                $dashboard->group('', function (RouteCollectorProxy $user) use ($view, $messagesPage, $organizationsPage, $teamsPage, $listsPage): void {
-                    $user->get('', static fn (): ResponseInterface => $view->redirect('/v1/app/messages'));
+                $dashboard->group('', function (RouteCollectorProxy $user) use ($messagesPage, $organizationsPage, $teamsPage, $listsPage, $homePage): void {
+                    $user->get('', [$homePage, 'index']);
+                    $user->get('/docs', [$homePage, 'docs']);
                     $user->get('/messages', [$messagesPage, 'index']);
                     $user->get('/messages/{id:[A-Za-z0-9_-]+}', [$messagesPage, 'show']);
                     $user->get('/messages/{id:[A-Za-z0-9_-]+}/html', [$messagesPage, 'html']);
@@ -221,9 +229,10 @@ final class Kernel
                     $user->post('/messages/{id:[A-Za-z0-9_-]+}/delete', [$messagesPage, 'deleteOne']);
 
                     // Organisations, équipes et listes : le rôle demandé par chaque action est vérifié par sa page.
-                    $user->get('/organizations', [$organizationsPage, 'index']);
-                    $user->post('/organizations', [$organizationsPage, 'create']);
+                    // …/messages/{messageId} : un de leurs mails, ouvert depuis leur page.
                     $user->get('/organizations/{id:[0-9]+}', [$organizationsPage, 'show']);
+                    $user->get('/organizations/{id:[0-9]+}/messages/{messageId:[A-Za-z0-9_-]+}', [$organizationsPage, 'message']);
+                    $user->get('/organizations/{id:[0-9]+}/settings', [$organizationsPage, 'settings']);
                     $user->post('/organizations/{id:[0-9]+}/delete', [$organizationsPage, 'delete']);
                     $user->post('/organizations/{id:[0-9]+}/domains', [$organizationsPage, 'addDomain']);
                     $user->post('/organizations/{id:[0-9]+}/domains/delete', [$organizationsPage, 'removeDomain']);
@@ -232,12 +241,14 @@ final class Kernel
                     $user->post('/organizations/{id:[0-9]+}/members/delete', [$organizationsPage, 'removeMember']);
                     $user->post('/organizations/{id:[0-9]+}/teams', [$organizationsPage, 'createTeam']);
                     $user->get('/teams/{id:[0-9]+}', [$teamsPage, 'show']);
+                    $user->get('/teams/{id:[0-9]+}/messages/{messageId:[A-Za-z0-9_-]+}', [$teamsPage, 'message']);
                     $user->post('/teams/{id:[0-9]+}/delete', [$teamsPage, 'delete']);
                     $user->post('/teams/{id:[0-9]+}/members', [$teamsPage, 'addMember']);
                     $user->post('/teams/{id:[0-9]+}/members/role', [$teamsPage, 'changeMemberRole']);
                     $user->post('/teams/{id:[0-9]+}/members/delete', [$teamsPage, 'removeMember']);
                     $user->post('/teams/{id:[0-9]+}/lists', [$teamsPage, 'createList']);
                     $user->get('/lists/{id:[0-9]+}', [$listsPage, 'show']);
+                    $user->get('/lists/{id:[0-9]+}/messages/{messageId:[A-Za-z0-9_-]+}', [$listsPage, 'message']);
                     $user->post('/lists/{id:[0-9]+}/delete', [$listsPage, 'delete']);
                     $user->post('/lists/{id:[0-9]+}/addresses', [$listsPage, 'addAddress']);
                     $user->post('/lists/{id:[0-9]+}/addresses/delete', [$listsPage, 'removeAddress']);
@@ -248,7 +259,10 @@ final class Kernel
                 })->add($requireUser);
 
                 // Super administrateurs seulement : un autre compte reçoit une page 403.
-                $dashboard->group('', function (RouteCollectorProxy $admin) use ($usersPage, $statusPage): void {
+                $dashboard->group('', function (RouteCollectorProxy $admin) use ($organizationsPage, $usersPage, $statusPage): void {
+                    // Administration › Organisations : toutes les organisations, et leur création.
+                    $admin->get('/organizations', [$organizationsPage, 'index']);
+                    $admin->post('/organizations', [$organizationsPage, 'create']);
                     $admin->get('/users', [$usersPage, 'index']);
                     $admin->get('/users/{id:[0-9]+}', [$usersPage, 'show']);
                     $admin->post('/users/{id:[0-9]+}/approve', [$usersPage, 'approve']);

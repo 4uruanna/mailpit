@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Action\Dashboard;
 
 use App\Auth\PasswordPolicy;
+use App\Dashboard\Context;
 use App\Dashboard\Session;
 use App\Dashboard\View;
 use App\Middleware\RequireUserMiddleware;
@@ -43,7 +44,7 @@ final readonly class UsersController
         return $this->view->render('users', [
             'users' => $this->users->all(),
             'me'    => $this->me($request),
-        ], title: 'Utilisateurs');
+        ], title: 'Utilisateurs', breadcrumb: self::crumbs());
     }
 
     /** @param array{id: string} $args */
@@ -58,7 +59,17 @@ final readonly class UsersController
             'organizations' => $this->organizations->forUser($user['id']),
             'me'          => $this->me($request),
             'provisional' => is_array($provisional) && ($provisional['id'] ?? null) === $user['id'] ? (string) $provisional['password'] : null,
-        ], title: $user['username']);
+        ], title: $user['username'], breadcrumb: [...self::crumbs(), Context::crumb($user['username'], sprintf('/v1/app/users/%d', $user['id']))]);
+    }
+
+    /**
+     * Fil d'Ariane des pages des comptes : Administration › Utilisateurs.
+     *
+     * @return list<array{label: string, path: ?string}>
+     */
+    private static function crumbs(): array
+    {
+        return [Context::crumb('Administration'), Context::crumb('Utilisateurs', '/v1/app/users')];
     }
 
     /** @param array{id: string} $args */

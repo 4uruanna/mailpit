@@ -24,9 +24,16 @@ use RuntimeException;
  *   $avatar($label, $key)  pastille ronde avec l'initiale de $label, teinte stable selon $key
  *   $csrf              jeton anti-CSRF, à mettre dans chaque formulaire POST (champ « _csrf »)
  *   $currentUser       identifiant du compte connecté, ou null (aussi sans session démarrée)
- *   $isAdmin           le compte connecté est un administrateur (menus Tokens, Utilisateurs, Statut)
+ *   $isAdmin           le compte connecté est un super administrateur (menu Administration)
  *   $pendingUsers      inscriptions en attente de validation (administrateurs seulement, sinon 0)
  *   $flash             message à afficher : ['type' => 'success'|'error', 'message' => '…'] ou null
+ *   $partial('nom', [...])  HTML d'un gabarit partagé (ex. « mailbox » : liste de mails), avec ces
+ *                      variables en plus des aides ci-dessus
+ *
+ * Et dans layout.php seulement :
+ *   $navigation        sections de la barre latérale : les organisations du compte (Navigation)
+ *   $breadcrumb        fil d'Ariane de la page, après la racine (Context::crumb()) : [] sur l'Accueil,
+ *                      null sur une page qui n'en a pas (connexion, erreur…)
  */
 final readonly class View
 {
@@ -43,6 +50,7 @@ final readonly class View
         private DateTimeZone $timezone,
         private Session $session,
         private ResponseFactoryInterface $responseFactory,
+        private ?Navigation $navigation = null,
     ) {
     }
 
@@ -51,8 +59,14 @@ final readonly class View
         return $this->basePath . $path;
     }
 
-    /** @param array<string, mixed> $vars */
-    public function render(string $template, array $vars = [], int $status = 200, ?string $title = null): ResponseInterface
+    /**
+     * @param array<string, mixed> $vars
+     * @param list<array{label: string, path: ?string}>|null $breadcrumb fil d'Ariane après la racine
+     *        « / » (l'Accueil) : [] pour l'Accueil lui-même ; null : page sans fil d'Ariane
+     * @param bool $organizations sections des organisations dans la barre latérale (relues en base) :
+     *        false pour une page d'erreur serveur, qui ne doit pas dépendre de la base
+     */
+    public function render(string $template, array $vars = [], int $status = 200, ?string $title = null, ?array $breadcrumb = null, bool $organizations = true): ResponseInterface
     {
         // Sans session démarrée (page d'erreur d'une URL inconnue, par ex.) : ni menu, ni formulaire,
         // ni message flash, et rien n'est écrit dans $_SESSION.
@@ -72,9 +86,16 @@ final readonly class View
             // 'flash' => null dans $vars : aucun message, et celui en attente reste pour la page suivante.
             'flash'        => array_key_exists('flash', $vars) ? $vars['flash'] : ($session ? $this->session->takeFlash('message') : null),
         ];
+        $helpers['partial'] = fn (string $partial, array $partialVars = []): string => $this->include($partial, $partialVars + $helpers);
 
         $content = $this->include($template, $vars + $helpers);
-        $html = $this->include('layout', ['content' => $content, 'title' => $title, 'page' => $template] + $helpers);
+        $html = $this->include('layout', [
+            'content'    => $content,
+            'title'      => $title,
+            'page'       => $template,
+            'breadcrumb' => $breadcrumb,
+            'navigation' => $organizations && $helpers['currentUser'] !== null ? $this->navigation() : [],
+        ] + $helpers);
 
         $response = $this->responseFactory->createResponse($status)->withHeader('Content-Type', 'text/html; charset=utf-8');
         $response->getBody()->write($html);
@@ -169,6 +190,28 @@ final readonly class View
     private static function version(string $content): string
     {
         return substr(hash('xxh3', $content), 0, 10);
+    }
+
+    /**
+     * Sections de la barre latérale du compte connecté. Une erreur (base injoignable…) ne doit pas
+     * empêcher d'afficher la page, souvent la page d'erreur elle-même : la barre reste alors sans
+     * organisation, et l'erreur est écrite dans le log.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function navigation(): array
+    {
+        $userId = $this->session->userId();
+        if ($this->navigation === null || $userId === null) {
+            return [];
+        }
+        try {
+            return $this->navigation->sections($userId, $this->session->isAdmin());
+        } catch (\Throwable $e) {
+            error_log(sprintf('[dashboard] barre latérale indisponible : %s', $e->getMessage()));
+
+            return [];
+        }
     }
 
     /**

@@ -64,7 +64,9 @@ final readonly class ErrorPage
                 'details' => $details,
                 // Un message flash en attente reste pour la page suivante.
                 'flash'   => null,
-            ], $status, $title);
+                // Erreur serveur (base injoignable…) : barre latérale sans les organisations, qui
+                // demanderaient la base.
+            ], $status, $title, organizations: $status < 500);
         } catch (Throwable $failure) {
             error_log(sprintf('[dashboard] page d\'erreur %d impossible à afficher, page minimale envoyée : %s', $status, self::summary($failure)));
             $response = $this->minimal($status, $title, $message, $details);
@@ -162,12 +164,12 @@ final readonly class ErrorPage
         $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         $html = sprintf(
-            "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<title>%s · Amnesic Mail</title>\n</head>\n<body>\n<h1>%s</h1>\n<p>%s</p>\n%s<p><a href=\"%s\">Retour aux mails</a></p>\n</body>\n</html>\n",
+            "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<title>%s · Amnesic Mail</title>\n</head>\n<body>\n<h1>%s</h1>\n<p>%s</p>\n%s<p><a href=\"%s\">Retour à l'accueil</a></p>\n</body>\n</html>\n",
             $e($title),
             $e($title),
             $e($message),
             $details !== null ? '<pre>' . $e($details) . "</pre>\n" : '',
-            $e($this->basePath . '/v1/app/messages'),
+            $e($this->basePath . '/v1/app'),
         );
 
         $response = $this->responseFactory->createResponse($status)->withHeader('Content-Type', 'text/html; charset=utf-8');

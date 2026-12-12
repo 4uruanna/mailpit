@@ -38,6 +38,16 @@ final readonly class Access
     }
 
     /**
+     * Page de l'organisation (ses mails, ses équipes) : super administrateur, ou membre de l'organisation.
+     *
+     * @param User $user
+     */
+    public function canViewOrganization(array $user, int $organizationId): bool
+    {
+        return $this->isSuperAdmin($user) || $this->organizations->role($organizationId, $user['id']) !== null;
+    }
+
+    /**
      * Membres et équipes de l'organisation : super administrateur, ou administrateur de l'organisation.
      *
      * @param User $user

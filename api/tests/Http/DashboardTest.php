@@ -56,7 +56,7 @@ final class DashboardTest extends AppTestCase
         ]);
 
         self::assertSame(303, $response->getStatusCode());
-        self::assertSame('/v1/app/messages', $response->getHeaderLine('Location'));
+        self::assertSame('/v1/app', $response->getHeaderLine('Location'));
     }
 
     public function testPagesRedirectToSignInWhenNotSignedIn(): void
@@ -205,7 +205,7 @@ final class DashboardTest extends AppTestCase
         // Depuis une troisième adresse, l'administrateur se connecte.
         $response = $signIn('192.0.2.51', self::PASSWORD);
         self::assertSame(303, $response->getStatusCode());
-        self::assertSame('/v1/app/messages', $response->getHeaderLine('Location'));
+        self::assertSame('/v1/app', $response->getHeaderLine('Location'));
     }
 
     public function testSignedInAdminSeesMessagesAndNeedsCsrf(): void
@@ -224,12 +224,12 @@ final class DashboardTest extends AppTestCase
         $form = ['name' => 'Acme', 'domain' => 'acme.test.fr'];
         $response = $this->request('POST', '/v1/app/organizations', ip: self::OTHER_IP, form: $form);
         self::assertSame(303, $response->getStatusCode());
-        self::assertSame('/v1/app/messages', $response->getHeaderLine('Location'));
+        self::assertSame('/v1/app', $response->getHeaderLine('Location'));
         self::assertSame(0, (int) $this->scalar('SELECT COUNT(*) FROM mailpit_organizations'));
 
         $response = $this->request('POST', '/v1/app/organizations', ip: self::OTHER_IP, form: ['_csrf' => $csrf] + $form);
         self::assertSame(303, $response->getStatusCode());
-        self::assertMatchesRegularExpression('#^/v1/app/organizations/\d+$#', $response->getHeaderLine('Location'));
+        self::assertMatchesRegularExpression('#^/v1/app/organizations/\d+/settings$#', $response->getHeaderLine('Location'));
         self::assertSame('Acme', $this->scalar('SELECT name FROM mailpit_organizations'));
     }
 
@@ -293,7 +293,7 @@ final class DashboardTest extends AppTestCase
         $csrf = self::csrf($this->request('GET', $path, ip: self::OTHER_IP));
         $location = $this->request('POST', $path . '/tokens', ip: self::OTHER_IP, form: ['_csrf' => $csrf, 'name' => 'Projet A'])
             ->getHeaderLine('Location');
-        self::assertSame($path, $location);
+        self::assertSame($path . '?tab=tokens', $location);
 
         // Frontal OVH : port 443 sans HTTPS=on, l'URL vue par PHP est donc « http://api.test:443 ».
         $request = new ServerRequestFactory()->createServerRequest('GET', 'http://api.test:443' . $location, [
@@ -355,7 +355,7 @@ final class DashboardTest extends AppTestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString("script-src 'self'", $response->getHeaderLine('Content-Security-Policy'));
         self::assertStringContainsString('<meta http-equiv="refresh" content="60; url=/v1/app/status?auto=1">', $body);
-        self::assertMatchesRegularExpression('#class="nav-item active" aria-current="page"><svg[^>]*>(?:(?!</a>).)*</svg>Statut</a>#s', $body);
+        self::assertMatchesRegularExpression('#class="nav-item active" aria-current="page"><svg[^>]*>(?:(?!</a>).)*</svg><span class="nav-text">Statut</span></a>#s', $body);
         self::assertStringContainsString('<span class="badge ok">Connecté</span>', $body);
         self::assertStringContainsString('instance « mailpit-&lt;prod&gt; »', $body, 'libellé échappé');
         self::assertStringContainsString("<dt>Dernière latence</dt>\n        <dd>85 ms</dd>", $body);
@@ -438,7 +438,7 @@ final class DashboardTest extends AppTestCase
 
         $body = (string) $response->getBody();
         self::assertStringStartsWith('<!doctype html>', ltrim($body), $path);
-        self::assertStringContainsString('<a class="button" href="/v1/app/messages">Retour aux mails</a>', $body, $path);
+        self::assertStringContainsString('<a class="button" href="/v1/app">Retour à l\'accueil</a>', $body, $path);
         self::assertStringNotContainsString('{"message"', $body, $path);
 
         return $body;

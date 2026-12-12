@@ -1,31 +1,29 @@
 <?php
 /**
- * Organisations du compte connecté (toutes, pour un super administrateur), avec leurs équipes.
+ * Administration › Organisations : toutes les organisations de l'instance, et leur création.
+ * Réservé aux super administrateurs. Les organisations dont le compte est membre sont aussi dans
+ * la barre latérale.
  *
- * @var list<array{id: int, name: string, domains: list<string>, role: ?string, manage: bool, teams: list<array{id: int, name: string, prefix: string, members: int, lists: int, role: ?string}>}> $organizations
- *      role : rôle du compte dans l'organisation (null : super administrateur qui n'en est pas membre) ;
- *      manage : le compte gère l'organisation ; teams : toutes ses équipes s'il la gère, sinon les siennes
- * @var bool $super super administrateur
+ * @var list<array{id: int, name: string, domains: list<string>, members: int, teams: int, role: ?string}> $organizations
+ *      role : rôle du super administrateur dans l'organisation (null : il n'en est pas membre)
  * @var string $csrf
  * @var callable $e
  * @var callable $url
  * @var callable $icon
  */
 
-$teamRoles = ['manager' => 'Manager', 'member' => 'Membre'];
+$roles = ['admin' => 'Administrateur', 'member' => 'Membre'];
 ?>
 <div class="page-head">
     <div>
         <h1>Organisations</h1>
         <p class="page-desc">
             Une <strong>organisation</strong> reçoit ses mails sur ses propres domaines. Chacune de ses <strong>équipes</strong> y réserve un préfixe d'adresses
-            (<code>qa-*@…</code>) et le découpe en <strong>listes</strong> : abonnez-vous à une liste pour voir ses mails dans
-            <a href="<?= $e($url('/v1/app/messages')) ?>">Messages</a>, ou créez-lui un jeton pour les lire par l'API.
+            (<code>qa-*@…</code>) et le découpe en <strong>listes</strong> : leurs membres s'abonnent à une liste pour voir ses mails, ou lui créent un jeton pour les lire par l'API.
         </p>
     </div>
 </div>
 
-<?php if ($super): ?>
 <div class="card">
     <form method="post" action="<?= $e($url('/v1/app/organizations')) ?>" class="row">
         <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
@@ -41,66 +39,38 @@ $teamRoles = ['manager' => 'Manager', 'member' => 'Membre'];
     </form>
     <p class="hint" id="domain-hint">Un sous-domaine du domaine de test, ou tout autre domaine : ses mails doivent déjà arriver dans Mailpit (enregistrement MX, et <code>MP_SMTP_ALLOWED_RECIPIENTS</code>).</p>
 </div>
-<?php endif; ?>
 
-<?php if ($organizations === []): ?>
 <div class="section">
+<?php if ($organizations === []): ?>
     <div class="card empty">
         <span class="empty-icon"><?= $icon('building') ?></span>
-        <?php if ($super): ?>
-            <strong>Aucune organisation pour l'instant.</strong>
-            <p>Créez une organisation ci-dessus, puis nommez son administrateur.</p>
-        <?php else: ?>
-            <strong>Vous n'êtes dans aucune organisation.</strong>
-            <p>Demandez à l'administrateur de votre organisation de vous y ajouter, avec votre identifiant.</p>
-        <?php endif; ?>
+        <strong>Aucune organisation pour l'instant.</strong>
+        <p>Créez une organisation ci-dessus, puis nommez son administrateur dans ses paramètres.</p>
     </div>
+<?php else: ?>
+<div class="table-wrap">
+    <table>
+        <thead><tr><th>Organisation</th><th>Domaines</th><th>Membres</th><th>Équipes</th><th>Votre rôle</th><th class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+        <?php foreach ($organizations as $organization): ?>
+            <?php $path = '/v1/app/organizations/' . $organization['id']; ?>
+            <tr>
+                <td><a class="subject" href="<?= $e($url($path)) ?>"><?= $e($organization['name']) ?></a></td>
+                <td>
+                    <?php if ($organization['domains'] === []): ?>
+                        <span class="muted">aucun</span>
+                    <?php else: ?>
+                        <?php foreach ($organization['domains'] as $i => $domain): ?><?= $i > 0 ? ', ' : '' ?><code><?= $e($domain) ?></code><?php endforeach; ?>
+                    <?php endif; ?>
+                </td>
+                <td><?= $e($organization['members']) ?></td>
+                <td><?= $e($organization['teams']) ?></td>
+                <td><?= $organization['role'] === null ? '<span class="muted">—</span>' : '<span class="tag' . ($organization['role'] === 'admin' ? ' accent' : '') . '">' . $e($roles[$organization['role']] ?? $organization['role']) . '</span>' ?></td>
+                <td class="actions"><a class="button secondary small" href="<?= $e($url($path . '/settings')) ?>"><?= $icon('settings') ?>Paramètres</a></td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
 </div>
 <?php endif; ?>
-
-<?php foreach ($organizations as $organization): ?>
-<div class="section">
-    <div class="section-head">
-        <div>
-            <h2>
-                <?php if ($organization['manage']): ?>
-                    <a href="<?= $e($url('/v1/app/organizations/' . $organization['id'])) ?>"><?= $e($organization['name']) ?></a>
-                <?php else: ?>
-                    <?= $e($organization['name']) ?>
-                <?php endif; ?>
-                <?php if ($organization['role'] === 'admin'): ?><span class="tag accent">administrateur</span><?php endif; ?>
-            </h2>
-            <p>
-                <?php if ($organization['domains'] === []): ?>
-                    Aucun domaine.
-                <?php else: ?>
-                    <?php foreach ($organization['domains'] as $i => $domain): ?><?= $i > 0 ? ', ' : '' ?><code>*@<?= $e($domain) ?></code><?php endforeach; ?>
-                <?php endif; ?>
-            </p>
-        </div>
-        <?php if ($organization['manage']): ?>
-            <a class="button secondary small" href="<?= $e($url('/v1/app/organizations/' . $organization['id'])) ?>"><?= $icon('users') ?>Gérer</a>
-        <?php endif; ?>
-    </div>
-    <?php if ($organization['teams'] === []): ?>
-        <p class="inline-note"><?= $icon('info') ?><span><?= $organization['manage'] ? 'Aucune équipe : créez-en une depuis la page de l\'organisation.' : 'Vous n\'êtes dans aucune équipe de cette organisation.' ?></span></p>
-    <?php else: ?>
-    <div class="table-wrap">
-        <table>
-            <thead><tr><th>Équipe</th><th>Adresses réservées</th><th>Membres</th><th>Listes</th><th>Votre rôle</th></tr></thead>
-            <tbody>
-            <?php foreach ($organization['teams'] as $team): ?>
-                <tr>
-                    <td><a class="subject" href="<?= $e($url('/v1/app/teams/' . $team['id'])) ?>"><?= $e($team['name']) ?></a></td>
-                    <td><code><?= $e($team['prefix']) ?>*@…</code></td>
-                    <td><?= $e($team['members']) ?></td>
-                    <td><?= $e($team['lists']) ?></td>
-                    <td><?= $team['role'] === null ? '<span class="muted">—</span>' : '<span class="tag' . ($team['role'] === 'manager' ? ' accent' : '') . '">' . $e($teamRoles[$team['role']] ?? $team['role']) . '</span>' ?></td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-    <?php endif; ?>
 </div>
-<?php endforeach; ?>

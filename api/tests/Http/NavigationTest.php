@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Http;
 
+use App\Dashboard\Documentation;
 use App\Dashboard\Session;
 use App\Persistence\OrganizationRepository;
 use App\Persistence\TeamRepository;
@@ -15,8 +16,9 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
  * Navigation du Dashboard : barre latérale (Accueil, une section par organisation du compte,
- * Documentation, Administration), fil d'Ariane, mails de chaque page (organisation, équipe, liste)
- * limités à ceux que voit le compte, retour après une suppression, Accueil et Documentation.
+ * Documentation et ses chapitres, Administration), fil d'Ariane, mails de chaque page (organisation,
+ * équipe, liste) limités à ceux que voit le compte, retour après une suppression, Accueil et
+ * Documentation (sommaire, une page par chapitre).
  *
  * Un processus par test, comme OrganizationsTest (plusieurs sessions PHP).
  */
@@ -188,10 +190,13 @@ final class NavigationTest extends AppTestCase
         // Sur une organisation dont il n'est pas membre, il y est passé par Administration › Organisations.
         self::assertStringContainsString('<a href="/v1/app/organizations" class="nav-item active">', self::sidebar($this->page($acme)));
 
-        // Membre d'aucune organisation : Accueil et Documentation.
+        // Membre d'aucune organisation : Accueil, et la Documentation avec ses chapitres.
         $this->signIn('zoe');
         $nav = self::sidebar($this->page('/v1/app'));
-        self::assertSame(['/v1/app', '/v1/app/docs'], preg_match_all('#<a href="([^"]+)" class="nav-item#', $nav, $links) > 0 ? $links[1] : []);
+        self::assertSame(
+            ['/v1/app', '/v1/app/docs', ...array_map(static fn (string $slug): string => '/v1/app/docs/' . $slug, array_keys(Documentation::CHAPTERS))],
+            preg_match_all('#<a href="([^"]+)" class="nav-item#', $nav, $links) > 0 ? $links[1] : [],
+        );
     }
 
     public function testSidebarFollowsTheAccountsTeams(): void
@@ -232,6 +237,7 @@ final class NavigationTest extends AppTestCase
         self::assertSame([['Accueil', '/v1/app'], ['Mails', '/v1/app/messages'], ['Sujet m1', null]], self::crumbs($this->page('/v1/app/messages/m1')));
         self::assertSame([['Accueil', '/v1/app'], ['Mails', null]], self::crumbs($this->page('/v1/app/messages')));
         self::assertSame([['Accueil', '/v1/app'], ['Documentation', null]], self::crumbs($this->page('/v1/app/docs')));
+        self::assertSame([['Accueil', '/v1/app'], ['Documentation', '/v1/app/docs'], ['Jetons d\'API', null]], self::crumbs($this->page('/v1/app/docs/jetons')));
         self::assertSame([['Accueil', '/v1/app'], ['Mon compte', null]], self::crumbs($this->page('/v1/app/account')));
 
         // Les onglets d'un mail gardent son chemin.
@@ -458,15 +464,91 @@ final class NavigationTest extends AppTestCase
         $this->signIn('zoe');
         $body = $this->page('/v1/app/docs');
         self::assertStringContainsString('<h1>Documentation</h1>', $body);
-        self::assertStringContainsString('<a href="/v1/app/docs" class="nav-item active" aria-current="page">', $body);
-        self::assertStringContainsString('https://api.test/v1/messages', $body, 'exemples avec l\'URL de l\'API, en https://');
-        foreach (['voir', 'roles', 'jeton', 'routes', 'attendre', 'sdk', 'erreurs'] as $section) {
-            self::assertStringContainsString('<section class="section prose" id="' . $section . '"', $body, $section);
+        self::assertStringContainsString('<a href="/v1/app/docs" class="nav-item nav-docs-head active" aria-current="page">', $body);
+
+        // Sommaire : chaque chapitre, et chacune de ses sections, par un lien direct.
+        foreach (Documentation::CHAPTERS as $slug => $chapter) {
+            self::assertStringContainsString('<h3><a href="/v1/app/docs/' . $slug . '">' . htmlspecialchars($chapter['title'], ENT_QUOTES) . '</a></h3>', $body, $slug);
+            foreach (array_keys($chapter['sections']) as $section) {
+                self::assertStringContainsString('<a href="/v1/app/docs/' . $slug . '#' . $section . '">', $body, $slug . '#' . $section);
+            }
         }
+        foreach (Documentation::PARTS as $part => [$title]) {
+            self::assertStringContainsString('<h2 id="partie-' . $part . '">' . htmlspecialchars($title, ENT_QUOTES) . '</h2>', $body, $part);
+        }
+        self::assertStringContainsString('<p class="doc-path-title">', $body, 'parcours de lecture');
         self::assertStringNotContainsString("jeton d'instance", $body);
 
         $this->browser();
         self::assertSame('/v1/app/signin', $this->get('/v1/app/docs')->getHeaderLine('Location'));
+        self::assertSame('/v1/app/signin', $this->get('/v1/app/docs/jetons')->getHeaderLine('Location'));
         self::assertSame('/v1/app/signin', $this->get('/v1/app')->getHeaderLine('Location'));
+    }
+
+    public function testEachDocumentationChapterHasItsOwnPage(): void
+    {
+        $this->createUser('zoe');
+        $this->signIn('zoe');
+        $slugs = array_keys(Documentation::CHAPTERS);
+
+        foreach (Documentation::CHAPTERS as $slug => $chapter) {
+            $path = '/v1/app/docs/' . $slug;
+            $body = $this->page($path);
+            $title = htmlspecialchars($chapter['title'], ENT_QUOTES);
+            self::assertStringContainsString('<h1>' . $title . '</h1>', $body, $slug);
+            self::assertStringContainsString('<title>' . $title . ' · Documentation · Amnesic Mail</title>', $body, $slug);
+            self::assertSame([['Accueil', '/v1/app'], ['Documentation', '/v1/app/docs'], [$chapter['title'], null]], self::crumbs($body), $slug);
+
+            // Barre latérale : son chapitre est l'entrée active ; le sommaire reste un lien.
+            $nav = self::sidebar($body);
+            self::assertStringContainsString('<a href="' . $path . '" class="nav-item active" aria-current="page">', $nav, $slug);
+            self::assertStringContainsString('<a href="/v1/app/docs" class="nav-item nav-docs-head">', $nav, $slug);
+
+            // « Sur cette page » : une ancre par section, chacune présente une seule fois.
+            preg_match_all('#<section class="section prose" id="([a-z-]+)" aria-labelledby="\1-titre">\s*<h2 id="\1-titre">#', $body, $sections);
+            self::assertSame(array_keys($chapter['sections']), $sections[1], $slug . ' : sections dans l\'ordre du sommaire');
+            foreach ($chapter['sections'] as $id => $sectionTitle) {
+                self::assertStringContainsString('<li><a href="#' . $id . '">' . htmlspecialchars($sectionTitle, ENT_QUOTES) . '</a></li>', $body, $slug . '#' . $id);
+            }
+
+            // Chapitres précédent et suivant, dans l'ordre du sommaire.
+            $index = array_search($slug, $slugs, true);
+            $previous = $slugs[$index - 1] ?? null;
+            $next = $slugs[$index + 1] ?? null;
+            if ($previous === null) {
+                self::assertStringNotContainsString('rel="prev"', $body, $slug);
+            } else {
+                self::assertStringContainsString('<a class="doc-pager-link" href="/v1/app/docs/' . $previous . '" rel="prev">', $body, $slug);
+            }
+            if ($next === null) {
+                self::assertStringNotContainsString('rel="next"', $body, $slug);
+            } else {
+                self::assertStringContainsString('<a class="doc-pager-link next" href="/v1/app/docs/' . $next . '" rel="next">', $body, $slug);
+            }
+
+            // Les liens entre chapitres mènent à des chapitres et des sections qui existent.
+            preg_match_all('#href="/v1/app/docs/([a-z-]+)(?:\#([a-z-]+))?"#', $body, $links, PREG_SET_ORDER);
+            foreach ($links as $link) {
+                self::assertArrayHasKey($link[1], Documentation::CHAPTERS, $slug . ' → ' . $link[0]);
+                if (isset($link[2])) {
+                    self::assertArrayHasKey($link[2], Documentation::CHAPTERS[$link[1]]['sections'], $slug . ' → ' . $link[0]);
+                }
+            }
+        }
+
+        // Exemples avec l'URL de l'API, en https://.
+        self::assertStringContainsString("'https://api.test/v1/messages?address=qa-inscription@acme.mail.mondomaine.fr&amp;limit=1'", $this->page('/v1/app/docs/api'));
+        self::assertStringContainsString('https://api.test/v1/messages?address=$ADRESSE&amp;since=$DEPUIS&amp;wait=60&amp;limit=1', $this->page('/v1/app/docs/attendre'));
+        self::assertStringContainsString("baseUrl: 'https://api.test', // sans /v1", $this->page('/v1/app/docs/sdk'));
+        // Le renommage d'une équipe, documenté pour ses administrateurs.
+        self::assertStringContainsString('<h2 id="renommer-titre">Renommer ou supprimer une équipe</h2>', $this->page('/v1/app/docs/organisations'));
+
+        // Chapitre inconnu : page 404 du Dashboard.
+        foreach (['/v1/app/docs/inconnu', '/v1/app/docs/API', '/v1/app/docs/jetons/creer'] as $path) {
+            $response = $this->get($path);
+            self::assertSame(404, $response->getStatusCode(), $path);
+            self::assertStringContainsString('<h1>', (string) $response->getBody(), $path);
+        }
+        self::assertStringContainsString('Chapitre inconnu.', (string) $this->get('/v1/app/docs/inconnu')->getBody());
     }
 }

@@ -1,7 +1,11 @@
 <?php
 /**
- * Paramètres d'une organisation, pour ses administrateurs (et les super administrateurs) : domaines,
- * membres, équipes. Ses mails et ses équipes, pour tous ses membres : organization.php.
+ * Paramètres d'une organisation, pour ses administrateurs (et les super administrateurs), en onglets
+ * (?tab=) :
+ *   domains   ses domaines (ajout, retrait : super administrateur)
+ *   members   ses membres et leur rôle
+ *   teams     ses équipes : création, lien vers les paramètres de chacune (renommage)
+ * Ses mails et ses équipes, pour tous ses membres : organization.php.
  *
  * @var array{id: int, name: string, created_at: DateTimeImmutable} $organization
  * @var list<string> $domains
@@ -10,6 +14,7 @@
  * @var bool $super super administrateur : seul à gérer les domaines et à supprimer l'organisation
  * @var int $me ID du compte connecté
  * @var int $maxDomains
+ * @var string $tab onglet affiché
  * @var string $csrf
  * @var callable $e
  * @var callable $url
@@ -20,11 +25,18 @@
 
 use App\Mailpit\Prefix;
 
-// Formulaires : routes de l'organisation ; ils ramènent ici, sauf la création d'une équipe (sa page)
-// et la suppression de l'organisation (Administration › Organisations).
+// Formulaires : routes de l'organisation ; ils ramènent à leur onglet, sauf la création d'une équipe
+// (sa page) et la suppression de l'organisation (Administration › Organisations).
 $base = '/v1/app/organizations/' . $organization['id'];
+$settings = $base . '/settings';
 $roles = ['admin' => 'Administrateur', 'member' => 'Membre'];
 $exampleDomain = $domains[0] ?? 'domaine';
+// Onglet => [libellé, icône, nombre affiché à côté].
+$tabs = [
+    'domains' => ['Domaines', 'at', count($domains)],
+    'members' => ['Membres', 'users', count($members)],
+    'teams'   => ['Équipes', 'team', count($teams)],
+];
 ?>
 <div class="page-head">
     <div>
@@ -42,7 +54,13 @@ $exampleDomain = $domains[0] ?? 'domaine';
     <?php endif; ?>
 </div>
 
-<div class="section">
+<nav class="tabs" aria-label="Sections des paramètres">
+    <?php foreach ($tabs as $name => [$label, $tabIcon, $number]): ?>
+        <a href="<?= $e($url($settings . ($name === 'domains' ? '' : '?tab=' . $name))) ?>" <?= $tab === $name ? 'class="active" aria-current="page"' : '' ?>><?= $icon($tabIcon) ?><?= $e($label) ?> <span class="count"><?= $e($number) ?></span></a>
+    <?php endforeach; ?>
+</nav>
+
+<?php if ($tab === 'domains'): ?>
 <div class="section-head">
     <div>
         <h2>Domaines</h2>
@@ -89,52 +107,9 @@ $exampleDomain = $domains[0] ?? 'domaine';
     </table>
 </div>
 <?php endif; ?>
-</div>
-
-<div class="section">
-<div class="section-head">
-    <div>
-        <h2>Équipes</h2>
-        <p>Chaque équipe réserve un préfixe : toutes les adresses qui commencent par lui sont les siennes, sur chaque domaine de l'organisation. Deux préfixes ne se recouvrent jamais.</p>
-    </div>
-</div>
-<div class="card">
-    <form method="post" action="<?= $e($url($base . '/teams')) ?>" class="row">
-        <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
-        <div class="grow">
-            <label for="team-name">Nouvelle équipe</label>
-            <input type="text" id="team-name" name="name" maxlength="100" placeholder="Nom : QA" required>
-        </div>
-        <div class="grow">
-            <label for="team-prefix">Préfixe réservé</label>
-            <input type="text" id="team-prefix" name="prefix" maxlength="<?= $e(Prefix::MAX_LENGTH + 1) ?>" placeholder="qa-" required aria-describedby="prefix-hint" autocapitalize="none" spellcheck="false">
-        </div>
-        <button type="submit"><?= $icon('plus') ?>Créer</button>
-    </form>
-    <p class="hint" id="prefix-hint">Avec le préfixe <code>qa-</code>, l'équipe possède <code>qa-*@<?= $e($exampleDomain) ?></code>. Terminez-le par un séparateur (<code>-</code>, <code>.</code>) : sans lui, <code>qa</code> couvrirait aussi <code>qatar@…</code>. Il ne se change plus ensuite.</p>
-</div>
-<?php if ($teams === []): ?>
-    <p class="inline-note section-gap"><?= $icon('info') ?><span>Aucune équipe pour l'instant.</span></p>
-<?php else: ?>
-<div class="table-wrap section-gap">
-    <table>
-        <thead><tr><th>Équipe</th><th>Adresses réservées</th><th>Membres</th><th>Listes</th></tr></thead>
-        <tbody>
-        <?php foreach ($teams as $team): ?>
-            <tr>
-                <td><a class="subject" href="<?= $e($url('/v1/app/teams/' . $team['id'])) ?>"><?= $e($team['name']) ?></a></td>
-                <td><code><?= $e(Prefix::pattern($team['prefix'], $exampleDomain)) ?></code><?php if (count($domains) > 1): ?> <span class="muted">et <?= $e(count($domains) - 1) ?> autre(s) domaine(s)</span><?php endif; ?></td>
-                <td><?= $e($team['members']) ?></td>
-                <td><?= $e($team['lists']) ?></td>
-            </tr>
-        <?php endforeach; ?>
-        </tbody>
-    </table>
-</div>
 <?php endif; ?>
-</div>
 
-<div class="section">
+<?php if ($tab === 'members'): ?>
 <div class="section-head">
     <div>
         <h2>Membres</h2>
@@ -202,4 +177,50 @@ $exampleDomain = $domains[0] ?? 'domaine';
     </table>
 </div>
 <?php endif; ?>
+<?php endif; ?>
+
+<?php if ($tab === 'teams'): ?>
+<div class="section-head">
+    <div>
+        <h2>Équipes</h2>
+        <p>Chaque équipe réserve un préfixe : toutes les adresses qui commencent par lui sont les siennes, sur chaque domaine de l'organisation. Deux préfixes ne se recouvrent jamais. Une équipe se renomme dans ses paramètres ; son préfixe, lui, ne change plus.</p>
+    </div>
 </div>
+<div class="card">
+    <form method="post" action="<?= $e($url($base . '/teams')) ?>" class="row">
+        <input type="hidden" name="_csrf" value="<?= $e($csrf) ?>">
+        <div class="grow">
+            <label for="team-name">Nouvelle équipe</label>
+            <input type="text" id="team-name" name="name" maxlength="100" placeholder="Nom : QA" required>
+        </div>
+        <div class="grow">
+            <label for="team-prefix">Préfixe réservé</label>
+            <input type="text" id="team-prefix" name="prefix" maxlength="<?= $e(Prefix::MAX_LENGTH + 1) ?>" placeholder="qa-" required aria-describedby="prefix-hint" autocapitalize="none" spellcheck="false">
+        </div>
+        <button type="submit"><?= $icon('plus') ?>Créer</button>
+    </form>
+    <p class="hint" id="prefix-hint">Avec le préfixe <code>qa-</code>, l'équipe possède <code>qa-*@<?= $e($exampleDomain) ?></code>. Terminez-le par un séparateur (<code>-</code>, <code>.</code>) : sans lui, <code>qa</code> couvrirait aussi <code>qatar@…</code>. Il ne se change plus ensuite.</p>
+</div>
+<?php if ($teams === []): ?>
+    <p class="inline-note section-gap"><?= $icon('info') ?><span>Aucune équipe pour l'instant.</span></p>
+<?php else: ?>
+<div class="table-wrap section-gap">
+    <table>
+        <thead><tr><th>Équipe</th><th>Adresses réservées</th><th>Membres</th><th>Listes</th><th class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+        <?php foreach ($teams as $team): ?>
+            <tr>
+                <td><a class="subject" href="<?= $e($url('/v1/app/teams/' . $team['id'])) ?>"><?= $e($team['name']) ?></a></td>
+                <td><code><?= $e(Prefix::pattern($team['prefix'], $exampleDomain)) ?></code><?php if (count($domains) > 1): ?> <span class="muted">et <?= $e(count($domains) - 1) ?> autre(s) domaine(s)</span><?php endif; ?></td>
+                <td><?= $e($team['members']) ?></td>
+                <td><?= $e($team['lists']) ?></td>
+                <td class="actions">
+                    <a class="button secondary small" href="<?= $e($url('/v1/app/teams/' . $team['id'] . '?tab=settings')) ?>" aria-label="<?= $e(sprintf('Renommer l\'équipe « %s »', $team['name'])) ?>"><?= $icon('pencil') ?>Renommer</a>
+                </td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+</div>
+<?php endif; ?>
+<?php endif; ?>

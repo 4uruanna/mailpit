@@ -156,6 +156,44 @@ final readonly class TeamRepository
         );
     }
 
+    /**
+     * Renomme une équipe. Son préfixe, ses membres, ses listes et leurs jetons ne changent pas.
+     *
+     * @param string $name nom déjà nettoyé (OrganizationsController::name)
+     * @return 'renamed'|'unchanged'|'name'|'unknown' « unchanged » : l'équipe porte déjà exactement ce
+     *         nom ; « name » : nom déjà pris par une autre équipe de l'organisation (sans tenir compte
+     *         des majuscules ni des accents, comme la clé unique) ; « unknown » : équipe supprimée entre-temps
+     */
+    public function rename(int $id, string $name): string
+    {
+        $team = $this->find($id);
+        if ($team === null) {
+            return 'unknown';
+        }
+        if ($team['name'] === $name) {
+            return 'unchanged';
+        }
+        foreach ($this->forOrganization($team['organization_id']) as $other) {
+            if ($other['id'] !== $id && mb_strtolower($other['name']) === mb_strtolower($name)) {
+                return 'name';
+            }
+        }
+
+        try {
+            $statement = $this->database->pdo()->prepare('UPDATE mailpit_teams SET name = ? WHERE id = ?');
+            $statement->execute([$name, $id]);
+        } catch (PDOException $e) {
+            // 23000 : nom pris entre-temps, ou qui n'en diffère que par ses accents (clé unique
+            // uq_organization_name, interclassement utf8mb4_0900_ai_ci).
+            if ($e->getCode() === '23000') {
+                return 'name';
+            }
+            throw $e;
+        }
+
+        return $statement->rowCount() > 0 ? 'renamed' : 'unknown';
+    }
+
     /** Supprime l'équipe, ses membres, ses listes et leurs jetons (les mails restent). */
     public function delete(int $id): bool
     {

@@ -221,6 +221,7 @@ final class Kernel
                 $dashboard->group('', function (RouteCollectorProxy $user) use ($messagesPage, $organizationsPage, $teamsPage, $listsPage, $homePage): void {
                     $user->get('', [$homePage, 'index']);
                     $user->get('/docs', [$homePage, 'docs']);
+                    $user->get('/docs/{chapter:[a-z-]+}', [$homePage, 'chapter']);
                     $user->get('/messages', [$messagesPage, 'index']);
                     $user->get('/messages/{id:[A-Za-z0-9_-]+}', [$messagesPage, 'show']);
                     $user->get('/messages/{id:[A-Za-z0-9_-]+}/html', [$messagesPage, 'html']);
@@ -242,6 +243,7 @@ final class Kernel
                     $user->post('/organizations/{id:[0-9]+}/teams', [$organizationsPage, 'createTeam']);
                     $user->get('/teams/{id:[0-9]+}', [$teamsPage, 'show']);
                     $user->get('/teams/{id:[0-9]+}/messages/{messageId:[A-Za-z0-9_-]+}', [$teamsPage, 'message']);
+                    $user->post('/teams/{id:[0-9]+}/rename', [$teamsPage, 'rename']);
                     $user->post('/teams/{id:[0-9]+}/delete', [$teamsPage, 'delete']);
                     $user->post('/teams/{id:[0-9]+}/members', [$teamsPage, 'addMember']);
                     $user->post('/teams/{id:[0-9]+}/members/role', [$teamsPage, 'changeMemberRole']);

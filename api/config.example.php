@@ -107,7 +107,7 @@ return [
     // « php bin/create-admin.php » (voir le README), les membres s'inscrivent sur /v1/app/signup.
     'app' => [
         // Déconnexion automatique après ce nombre de secondes d'inactivité.
-        'session_lifetime' => 2 * 60 * 60,
+        'session_lifetime' => 12 * 60 * 60,
 
         // Fuseau horaire d'affichage des dates (elles sont stockées en UTC), page Statut comprise.
         'timezone' => 'Europe/Paris',

@@ -39,7 +39,7 @@ final class SettingsTest extends TestCase
         self::assertSame(dirname(__DIR__, 2) . '/var/messages', $settings->storageDir);
         self::assertSame([], $settings->trustedProxies);
         self::assertSame('X-Forwarded-For', $settings->proxyHeader);
-        self::assertSame(7200, $settings->sessionLifetime);
+        self::assertSame(43200, $settings->sessionLifetime, 'déconnexion après 12 h d\'inactivité par défaut');
         self::assertSame('Europe/Paris', $settings->timezone);
         self::assertTrue($settings->forceHttps, 'HTTPS obligatoire par défaut');
         self::assertSame(10 * 1024 * 1024, $settings->logMaxSize, 'log archivé à 10 Mo par défaut');

@@ -39,7 +39,7 @@ final readonly class Settings
         public array $trustedProxies,
         public string $proxyHeader,
         /** Dashboard : déconnexion après ce nombre de secondes d'inactivité. */
-        public int $sessionLifetime = 7200,
+        public int $sessionLifetime = 43200,
         /** Dashboard : fuseau horaire d'affichage des dates. */
         public string $timezone = 'Europe/Paris',
         /** HTTPS obligatoire (redirection, 403, HSTS) : false seulement en développement local. */
@@ -85,7 +85,7 @@ final readonly class Settings
         $storageDir = $webhook['storage_dir'] ?? dirname(__DIR__) . '/var/messages';
 
         $dashboard = $config['app'] ?? [];
-        $sessionLifetime = $dashboard['session_lifetime'] ?? 7200;
+        $sessionLifetime = $dashboard['session_lifetime'] ?? 43200;
         if (!is_int($sessionLifetime) || $sessionLifetime < 60) {
             throw new InvalidArgumentException('« app.session_lifetime » doit être un nombre de secondes (60 minimum)');
         }

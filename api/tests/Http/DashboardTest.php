@@ -252,6 +252,75 @@ final class DashboardTest extends AppTestCase
         self::assertStringNotContainsString('tronqué', $body);
     }
 
+    public function testMessageShowsItsHtmlVersionByDefault(): void
+    {
+        $this->postMessage(self::payload('m1'));
+        $this->postMessage(['HTML' => ''] + self::payload('m2'));
+        $this->postMessage(['Text' => ''] + self::payload('m3'));
+        $this->signIn();
+
+        // Texte et HTML : le HTML par défaut, dans son cadre isolé ; le bouton Texte mène à ?view=text.
+        $body = (string) $this->request('GET', '/v1/app/messages/m1', ip: self::OTHER_IP)->getBody();
+        self::assertStringContainsString('<iframe class="mail-html" src="/v1/app/messages/m1/html"', $body);
+        self::assertStringNotContainsString('class="mail-text"', $body);
+        self::assertStringContainsString('<a href="/v1/app/messages/m1" class="active" aria-current="true">HTML</a>', $body);
+        self::assertMatchesRegularExpression('#<a href="/v1/app/messages/m1\?view=text"\s*>Texte</a>#', $body);
+        self::assertStringContainsString('href="/v1/app/messages/m1?images=1"', $body, 'images distantes : toujours la version HTML');
+
+        $body = (string) $this->request('GET', '/v1/app/messages/m1?view=text', ip: self::OTHER_IP)->getBody();
+        self::assertStringContainsString('<pre class="mail-text">Texte de m1</pre>', $body);
+        self::assertStringNotContainsString('<iframe', $body);
+        self::assertStringContainsString('<a href="/v1/app/messages/m1?view=text" class="active" aria-current="true">Texte</a>', $body);
+
+        // Une seule version : celle-là, sans bouton pour changer, quel que soit ?view=.
+        $body = (string) $this->request('GET', '/v1/app/messages/m2', ip: self::OTHER_IP)->getBody();
+        self::assertStringContainsString('<pre class="mail-text">Texte de m2</pre>', $body);
+        self::assertStringNotContainsString('aria-label="Version du contenu"', $body);
+        $body = (string) $this->request('GET', '/v1/app/messages/m3?view=text', ip: self::OTHER_IP)->getBody();
+        self::assertStringContainsString('<iframe class="mail-html" src="/v1/app/messages/m3/html"', $body);
+        self::assertStringNotContainsString('aria-label="Version du contenu"', $body);
+    }
+
+    public function testMailListHasAnAddressSearchAndRefreshesItself(): void
+    {
+        $this->postMessage(self::payload('m1', ['alice@test.fr']));
+        $this->postMessage(self::payload('m2', ['bob@test.fr']));
+        $this->signIn();
+
+        $response = $this->request('GET', '/v1/app/messages?address[]=alice@test.fr&sort=asc', ip: self::OTHER_IP);
+        $body = (string) $response->getBody();
+        // Recherche parmi les adresses du filtre : affichée par dashboard.js, jamais envoyée (pas de « name »).
+        self::assertSame(1, preg_match('#<div class="menu-search" hidden>\s*<svg[^>]*>.*?</svg>\s*(<input type="search" data-option-search [^>]*>)#s', $body, $search));
+        self::assertStringNotContainsString('name=', $search[1]);
+        self::assertStringContainsString('<label class="option" data-option="alice@test.fr">', $body);
+        self::assertStringContainsString('<label class="option" data-option="bob@test.fr">', $body);
+        self::assertStringContainsString('<p class="muted" data-option-none hidden>Aucune adresse ne correspond.</p>', $body);
+
+        // Actualisation : la même liste (mêmes filtres) relue avec ?auto=1, que la CSP laisse lire au script.
+        self::assertStringContainsString('<div class="mailbox" data-auto-refresh="/v1/app/messages?address%5B0%5D=alice%40test.fr&amp;sort=asc&amp;auto=1">', $body);
+        self::assertStringContainsString('data-refresh-region="filters" data-refresh-when-idle>', $body);
+        self::assertStringContainsString('<div data-refresh-region="results">', $body);
+        self::assertStringContainsString("connect-src 'self'", $response->getHeaderLine('Content-Security-Policy'));
+
+        // Relue en arrière-plan : ni activité (la session expire quand même), ni message flash pris.
+        $lastActivity = time() - 600;
+        $_SESSION['last_activity'] = $lastActivity;
+        $_SESSION['flash']['message'] = ['type' => 'success', 'message' => '2 mails supprimés.'];
+        $response = $this->browserRequest('/v1/app/messages?auto=1');
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('Sujet m2', (string) $response->getBody());
+        self::assertStringNotContainsString('2 mails supprimés.', (string) $response->getBody());
+        self::assertSame($lastActivity, $_SESSION['last_activity']);
+        // Le message attend la page que verra la personne.
+        self::assertStringContainsString('2 mails supprimés.', (string) $this->browserRequest('/v1/app/messages')->getBody());
+
+        // Les derniers mails de l'Accueil s'actualisent aussi ; la page d'un mail, non.
+        $body = (string) $this->browserRequest('/v1/app')->getBody();
+        self::assertStringContainsString('<div class="section" data-auto-refresh="/v1/app?auto=1">', $body);
+        self::assertStringContainsString('<div data-refresh-region="latest">', $body);
+        self::assertStringNotContainsString('data-auto-refresh', (string) $this->browserRequest('/v1/app/messages/m1')->getBody());
+    }
+
     public function testSessionCookieIsSecureInHttps(): void
     {
         self::assertSame(200, $this->request('GET', '/v1/app/signin', ip: self::OTHER_IP)->getStatusCode());

@@ -1,7 +1,7 @@
 <?php
 /**
  * Page d'un mail, en trois onglets (?tab=) :
- *   mail         informations (de, à, cc, dates…) et contenu (texte par défaut, HTML avec ?view=html)
+ *   mail         informations (de, à, cc, dates…) et contenu (HTML par défaut, texte avec ?view=text)
  *   attachments  pièces jointes et images intégrées, avec lien de téléchargement
  *   headers      tous les en-têtes
  *
@@ -109,8 +109,8 @@ $statusLabel = ['pending' => 'pas encore reçue', 'too_large' => 'trop volumineu
     <h2>Contenu</h2>
     <?php if ($hasText && $hasHtml): ?>
         <nav class="switch" aria-label="Version du contenu">
-            <a href="<?= $e($self([])) ?>" <?= $content === 'text' ? 'class="active" aria-current="true"' : '' ?>>Texte</a>
-            <a href="<?= $e($self(['view' => 'html'])) ?>" <?= $content === 'html' ? 'class="active" aria-current="true"' : '' ?>>HTML</a>
+            <a href="<?= $e($self([])) ?>" <?= $content === 'html' ? 'class="active" aria-current="true"' : '' ?>>HTML</a>
+            <a href="<?= $e($self(['view' => 'text'])) ?>" <?= $content === 'text' ? 'class="active" aria-current="true"' : '' ?>>Texte</a>
         </nav>
     <?php endif; ?>
 </div>
@@ -120,9 +120,9 @@ $statusLabel = ['pending' => 'pas encore reçue', 'too_large' => 'trop volumineu
 <?php elseif ($content === 'html'): ?>
     <p class="actions">
         <?php if ($remoteImages): ?>
-            <a class="button secondary small" href="<?= $e($self(['view' => 'html'])) ?>"><?= $icon('image') ?>Masquer les images distantes</a>
+            <a class="button secondary small" href="<?= $e($self([])) ?>"><?= $icon('image') ?>Masquer les images distantes</a>
         <?php else: ?>
-            <a class="button secondary small" href="<?= $e($self(['view' => 'html', 'images' => '1'])) ?>"><?= $icon('image') ?>Afficher les images distantes</a>
+            <a class="button secondary small" href="<?= $e($self(['images' => '1'])) ?>"><?= $icon('image') ?>Afficher les images distantes</a>
         <?php endif; ?>
         <a class="button ghost small" href="<?= $e($url($base . '/html' . ($remoteImages ? '?images=1' : ''))) ?>" target="_blank" rel="noopener"><?= $icon('external') ?>Ouvrir dans un onglet</a>
     </p>

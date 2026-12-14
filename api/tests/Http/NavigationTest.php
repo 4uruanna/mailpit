@@ -389,6 +389,25 @@ final class NavigationTest extends AppTestCase
         self::assertSame(404, $this->get($globex . '/messages/m5')->getStatusCode());
     }
 
+    public function testEachMailListRefreshesItselfFromItsOwnPage(): void
+    {
+        $setup = $this->acme();
+        $qa = '/v1/app/teams/' . $setup['qa'];
+        $list = '/v1/app/lists/' . $setup['list'];
+
+        $this->signIn('marc');
+        foreach (['/v1/app/messages', '/v1/app/organizations/' . $setup['acme'], $qa, $list] as $path) {
+            self::assertStringContainsString('<div class="mailbox" data-auto-refresh="' . $path . '?auto=1">', $this->page($path), $path);
+            self::assertStringContainsString('data-auto-refresh="' . $path . '?sort=asc&amp;page=2&amp;auto=1"', $this->page($path . '?sort=asc&page=2'), $path);
+        }
+        // Relue avec ?auto=1 : l'onglet Mails, avec les mails de cette page seulement.
+        $body = $this->page($list . '?auto=1');
+        self::assertStringContainsString('<a class="subject" href="' . $list . '/messages/m1">', $body);
+        self::assertStringNotContainsString('/messages/m2"', $body);
+        // Les autres onglets ne s'actualisent pas.
+        self::assertStringNotContainsString('data-auto-refresh', $this->page($qa . '?tab=lists'));
+    }
+
     public function testADeletedMailLeadsBackToItsPage(): void
     {
         $setup = $this->acme();

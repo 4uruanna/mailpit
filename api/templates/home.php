@@ -1,7 +1,7 @@
 <?php
 /**
  * Accueil du Dashboard (racine « / » du fil d'Ariane) : les organisations du compte et leurs équipes,
- * ses abonnements aux listes, ses derniers mails.
+ * ses abonnements aux listes, ses derniers mails (actualisés toutes les 5 secondes, avec ?auto=1).
  *
  * @var list<array{id: int, name: string, role: string, manage: bool, teams: list<array{id: int, name: string, role: ?string}>}> $organizations
  * @var list<array{id: int, name: string, addresses: int, team_id: int, team: string, organization_id: int, organization: string}> $subscriptions
@@ -128,7 +128,9 @@ $teamRoles = ['manager' => 'manager', 'member' => 'membre'];
 </div>
 <?php endif; ?>
 
-<div class="section">
+<?php /* Actualisée toutes les 5 secondes, comme les listes de mails (dashboard.js, [data-auto-refresh]). */ ?>
+<div class="section" data-auto-refresh="<?= $e($url('/v1/app?auto=1')) ?>">
+<div data-refresh-region="latest">
 <div class="section-head">
     <div>
         <h2>Derniers mails</h2>
@@ -166,4 +168,5 @@ $teamRoles = ['manager' => 'manager', 'member' => 'membre'];
     </table>
 </div>
 <?php endif; ?>
+</div>
 </div>

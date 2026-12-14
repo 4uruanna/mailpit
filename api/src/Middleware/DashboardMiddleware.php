@@ -17,7 +17,8 @@ use Psr\Http\Server\RequestHandlerInterface;
  * Commun à toutes les pages du Dashboard (/v1/app) :
  *  - démarre la session (cookie Secure si la page est en HTTPS, même détection que
  *    ForceHttpsMiddleware : derrière un proxy de confiance, X-Forwarded-Proto). Un GET avec
- *    ?auto=1 (rechargement automatique de la page Statut) ne compte pas comme une activité ;
+ *    ?auto=1 (rechargement automatique de la page Statut, actualisation d'une liste de mails par
+ *    dashboard.js) ne compte pas comme une activité, et laisse le message flash en attente ;
  *  - refuse tout formulaire POST sans le bon jeton anti-CSRF (champ « _csrf ») ;
  *  - ajoute les en-têtes de sécurité (SecurityHeaders : pas de cache, pas d'iframe, seul le script
  *    dashboard.js), sauf ceux que la page a déjà fixés.

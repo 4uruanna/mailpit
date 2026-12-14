@@ -21,6 +21,9 @@ final class Session
 {
     public const string COOKIE = 'mailpit_admin';
 
+    /** Requête automatique (start() avec $touch à false) : elle ne prend pas les messages flash. */
+    private bool $automatic = false;
+
     public function __construct(
         private readonly string $cookiePath,
         private readonly int $lifetime,
@@ -28,11 +31,14 @@ final class Session
     }
 
     /**
-     * @param bool $touch false : requête automatique (rechargement de la page Statut), qui ne compte
-     *                    pas comme une activité : un onglet resté ouvert n'empêche pas la déconnexion.
+     * @param bool $touch false : requête automatique (rechargement de la page Statut, actualisation
+     *                    d'une liste de mails), qui ne compte pas comme une activité : un onglet resté
+     *                    ouvert n'empêche pas la déconnexion. Elle laisse aussi le message flash en
+     *                    attente à la page suivante (takeFlash()).
      */
     public function start(bool $secure, bool $touch = true): void
     {
+        $this->automatic = !$touch;
         if (session_status() === PHP_SESSION_ACTIVE) {
             return;
         }
@@ -194,8 +200,16 @@ final class Session
         $_SESSION['flash'][$key] = $value;
     }
 
+    /**
+     * Message flash à afficher, retiré de la session. Lors d'une requête automatique, null : le
+     * message reste pour la page que verra la personne (une actualisation en arrière-plan, dont la
+     * page n'est pas affichée, ne doit pas le faire disparaître).
+     */
     public function takeFlash(string $key): mixed
     {
+        if ($this->automatic) {
+            return null;
+        }
         $value = $_SESSION['flash'][$key] ?? null;
         unset($_SESSION['flash'][$key]);
 

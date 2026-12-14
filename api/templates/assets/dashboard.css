@@ -889,6 +889,16 @@ progress.quota::-moz-progress-bar { background: var(--accent); border-radius: va
 .dropdown .option:hover { background: var(--surface-2); }
 .dropdown .option .grow { flex: 1; overflow-wrap: anywhere; }
 .dropdown .option .muted { font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.dropdown .option[hidden], .dropdown .menu-search[hidden] { display: none; }
+/* Recherche parmi les options (dashboard.js) : reste en haut quand la liste défile. */
+.dropdown .menu-search {
+    position: sticky; top: -6px; z-index: 1;
+    display: flex; align-items: center;
+    margin: -6px -6px 6px; padding: 6px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.dropdown .menu-search .icon { position: absolute; left: 16px; color: var(--text-subtle); pointer-events: none; }
+.dropdown .menu-search input { height: 34px; padding-left: 34px; font-size: var(--text-sm); }
 @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
 
 /* 15. Code, secrets, copie -------------------------------------------------------------------- */

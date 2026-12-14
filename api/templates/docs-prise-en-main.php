@@ -68,13 +68,18 @@
     <h2 id="lire-titre">Lire et supprimer un mail</h2>
     <p>Cliquez sur la date ou le sujet d'un mail. Il s'ouvre en trois onglets :</p>
     <ul>
-        <li><strong>Mail</strong> : expéditeur, destinataires, dates, puis le texte. Le bouton <strong>HTML</strong> affiche la version HTML, dans un cadre isolé où aucun script ne s'exécute ; les images distantes y sont bloquées tant que vous ne cliquez pas sur <strong>Afficher les images distantes</strong> ;</li>
+        <li><strong>Mail</strong> : expéditeur, destinataires, dates, puis la version HTML, dans un cadre isolé où aucun script ne s'exécute ; les images distantes y sont bloquées tant que vous ne cliquez pas sur <strong>Afficher les images distantes</strong>. Le bouton <strong>Texte</strong> affiche la version texte ;</li>
         <li><strong>Pièces jointes</strong> : chaque pièce, à télécharger ;</li>
         <li><strong>En-têtes</strong> : tous les en-têtes du mail, dans l'ordre.</li>
     </ul>
     <p>
         Au-dessus de la liste des mails, deux filtres : les <strong>adresses</strong> destinataires (une ou plusieurs) et l'<strong>ordre</strong>.
-        Ils sont dans l'URL : la liste filtrée peut être mise en favori.
+        Ils sont dans l'URL : la liste filtrée peut être mise en favori. Beaucoup d'adresses ? Tapez une partie de celle que vous cherchez
+        dans <strong>Rechercher une adresse</strong>, en haut de la liste déroulante.
+    </p>
+    <p>
+        La liste se met à jour toute seule toutes les 5 secondes : un mail envoyé par vos tests y apparaît sans recharger la page.
+        Les mails que vous avez cochés le restent.
     </p>
     <p>
         Pour <strong>supprimer</strong>, cochez des mails puis <strong>Supprimer la sélection</strong>, ou ouvrez un mail et cliquez sur

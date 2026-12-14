@@ -21,8 +21,10 @@ use Slim\Psr7\Stream;
 
 /**
  * GET /v1/app/messages                          « Mails » : tous les mails que voit le compte, 50 par
- *                                               page, filtrables (voir MessageFilter)
- * GET /v1/app/messages/{id}                     un mail, en onglets (?tab=) : mail, attachments, headers
+ *                                               page, filtrables (voir MessageFilter), relus toutes les
+ *                                               5 secondes avec ?auto=1 (gabarit mailbox, dashboard.js)
+ * GET /v1/app/messages/{id}                     un mail, en onglets (?tab=) : mail (version HTML, ou
+ *                                               texte avec ?view=text), attachments, headers
  * GET /v1/app/messages/{id}/html                corps HTML du mail, affiché dans un cadre isolé (iframe)
  * GET /v1/app/messages/{id}/parts/{partId}      téléchargement d'une pièce jointe
  * POST /v1/app/messages/delete                  supprime les mails cochés dans une liste (champ ids[])
@@ -146,12 +148,12 @@ final readonly class MessagesController
 
         $tab = in_array($query['tab'] ?? null, self::TABS, true) ? $query['tab'] : self::TABS[0];
 
-        // Onglet Mail : version texte par défaut ; la version HTML reste accessible (?view=html).
+        // Onglet Mail : version HTML par défaut ; la version texte reste accessible (?view=text).
         $hasText = is_string($message['text']) && $message['text'] !== '';
         $hasHtml = is_string($message['html']) && $message['html'] !== '';
         $view = match (true) {
-            $hasHtml && (($query['view'] ?? '') === 'html' || !$hasText) => 'html',
-            $hasText                                                     => 'text',
+            $hasText && (($query['view'] ?? '') === 'text' || !$hasHtml) => 'text',
+            $hasHtml                                                     => 'html',
             default                                                      => 'none',
         };
         $subject = $message['subject'] !== '' ? $message['subject'] : '(sans sujet)';

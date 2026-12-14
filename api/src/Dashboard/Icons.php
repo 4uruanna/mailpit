@@ -43,6 +43,7 @@ final class Icons
         'file'          => '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
         'mail'          => '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3.5 7.5 8.5 6 8.5-6"/>',
         'filter'        => '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/>',
+        'search'        => '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/>',
         'shield'        => '<path d="M12 3 4.5 6v5.5c0 4.5 3.2 8.2 7.5 9.5 4.3-1.3 7.5-5 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
         'clock'         => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         'lock'          => '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5v-3a4 4 0 0 1 8 0v3"/>',

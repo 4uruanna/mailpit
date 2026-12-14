@@ -4,6 +4,10 @@
  * suppression, pagination. Page « Mails », et onglet Mails d'une organisation, d'une équipe et d'une
  * liste : les liens restent dans le contexte (voir App\Dashboard\Context).
  *
+ * Actualisée toutes les 5 secondes par dashboard.js ([data-auto-refresh]) : la même page est relue
+ * avec ?auto=1 (ce qui ne prolonge pas la session), et ses zones [data-refresh-region] remplacent
+ * celles-ci. Les mails cochés le restent ; les filtres ne sont mis à jour que si on n'y touche pas.
+ *
  * @var list<array<string, mixed>> $messages
  * @var int $total
  * @var int $pages
@@ -37,9 +41,11 @@ $selected = array_flip($filter->addresses);
 $detailQuery = $filter->query();
 $listPath = $context->path;
 $emptyText ??= 'Les mails envoyés aux adresses de test apparaissent ici quelques secondes après leur arrivée dans Mailpit.';
+$refreshUrl = $url($listPath . $filter->query(extra: [App\Middleware\DashboardMiddleware::AUTO_REFRESH => '1']));
 ?>
+<div class="mailbox" data-auto-refresh="<?= $e($refreshUrl) ?>">
 
-<form method="get" action="<?= $e($url($listPath)) ?>" class="filters">
+<form method="get" action="<?= $e($url($listPath)) ?>" class="filters" data-refresh-region="filters" data-refresh-when-idle>
     <details class="dropdown">
         <summary>
             <?= $icon('at') ?>
@@ -56,14 +62,23 @@ $emptyText ??= 'Les mails envoyés aux adresses de test apparaissent ici quelque
         <div class="menu">
             <?php if ($recipients === []): ?>
                 <p class="muted">Aucune adresse.</p>
+            <?php else: ?>
+                <?php /* Recherche parmi les adresses (dashboard.js, qui l'affiche) : sans « name », elle n'est pas envoyée avec le filtre. */ ?>
+                <div class="menu-search" hidden>
+                    <?= $icon('search') ?>
+                    <input type="search" data-option-search placeholder="Rechercher une adresse" aria-label="Rechercher une adresse" autocomplete="off" spellcheck="false">
+                </div>
             <?php endif; ?>
             <?php foreach ($recipients as $address => $count): ?>
-                <label class="option">
+                <label class="option" data-option="<?= $e($address) ?>">
                     <input type="checkbox" name="address[]" value="<?= $e($address) ?>" <?= isset($selected[(string) $address]) ? 'checked' : '' ?>>
                     <span class="grow"><?= $e($address) ?></span>
                     <span class="muted"><?= $e($count) ?></span>
                 </label>
             <?php endforeach; ?>
+            <?php if ($recipients !== []): ?>
+                <p class="muted" data-option-none hidden>Aucune adresse ne correspond.</p>
+            <?php endif; ?>
         </div>
     </details>
     <select name="sort" aria-label="Ordre">
@@ -76,6 +91,7 @@ $emptyText ??= 'Les mails envoyés aux adresses de test apparaissent ici quelque
     <?php endif; ?>
 </form>
 
+<div data-refresh-region="results">
 <?php if ($messages !== []): ?>
 <?php /* autocomplete="off" : au retour sur la page, le navigateur ne recoche pas les cases d'avant,
          qui pourraient désigner d'autres mails si la liste a changé (voir dashboard.js). */ ?>
@@ -174,3 +190,6 @@ $emptyText ??= 'Les mails envoyés aux adresses de test apparaissent ici quelque
     </span>
 </nav>
 <?php endif; ?>
+</div>
+
+</div>

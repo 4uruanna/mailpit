@@ -1,0 +1,143 @@
+# Étape 7.6 — Worker et client de l'API
+
+> **Jalon** : [Jalon 7 — Relais Elixir](007-relais-elixir.md) · **Dépend de** : [7.1](007-01-application-configuration-et-deploiement.md) (configuration, journal, supervision), [7.3](007-03-spool-durable.md) (états et index du spool), [7.5](007-05-arbre-mime-pieces-et-apercu.md) (JSON figé et table des pièces), [1.3](001-03-specification-du-contrat-v1.md) (contrat) · **Taille** : L
+
+## Objectif
+
+Un worker unique relaie vers l'API les mails « en attente » du spool, avec les règles du relais PHP : plus ancien d'abord, un mail à la fois, pièces réclamées une par une avec leur SHA-256, nouvel essai de 30 s à 1 h sans limite, refus définitifs mis de côté. Le client HTTP garde les garanties V1 : HTTPS, TLS vérifié, pas de redirection, délai total, jeton jamais journalisé. C'est vérifiable : les scénarios portés de `WorkerTest` et `HttpTest` passent contre la fausse API, et le relais livre aussi bien à l'API PHP qu'à l'API Phoenix ([7.10](007-10-tests-et-ci.md)).
+
+## Existant V1
+
+- [`Worker.php`](../../../relay/src/Worker.php) :
+  - **ordre** : du plus ancien au plus récent ; un mail qui attend son nouvel essai est sauté et ne bloque pas les suivants (R-WRK-03, R-WRK-08) ; jamais deux requêtes « mail » en même temps vers l'API (R-DLV-01) ;
+  - **un mail** : `POST /v1/messages`, puis une requête par PartID de `missing` (**première** réponse, dans son ordre), l'état étant remplacé par chaque réponse ; état final non `complete` → passager `l'API attend encore : <ids>` ; tag `relayed` posé seulement après `"complete": true` (R-DLV-06 à R-DLV-10) ;
+  - **nouvel essai** : `min(3600, 30 × 2^min(n−1, 10))`, soit 30, 60, 120, 240, 480, 960, 1920 puis 3600 s, sans limite ; table en mémoire, donc un redémarrage réessaie tout aussitôt et repart à « essai 1 » (R-RETRY-01 à R-RETRY-03) ; WARN avant le 10e essai, ERROR ensuite ;
+  - **exception inattendue** : passager `<Classe> : <message>`, jamais un refus (R-DLV-13).
+- [`ApiClient.php`](../../../relay/src/ApiClient.php) : `Authorization: Bearer` sur chaque requête ; `Mailpit-Label` sur le message et le ping, pas sur les pièces, absent si vide, `\r` et `\n` retirés ; pièce en `application/octet-stream` avec `X-Content-SHA256` (hexadécimal minuscule) ; ID et PartID passés par `rawurlencode`. Une réponse 2xx n'est valide que si `complete` est un booléen et `missing` une liste (valeurs converties en chaînes) ; `too_large` est facultatif ; `id` et `status` sont ignorés (R-API-04).
+- [`Http.php`](../../../relay/src/Http.php) : `User-Agent: mailpit-relay/2.0`, `Expect:` vide, connexion `min(10, délai)` s, délai **total** `RELAY_TIMEOUT` (60 s), redirections non suivies, protocoles `http,https` seulement, statut 0 quand il n'y a pas de réponse. `describe` donne `<quoi> : <erreur>` ou `<quoi> : HTTP <code> <corps>`, corps nettoyé aux deux bouts et coupé à 200 caractères (R-HTTP-02).
+- Encodage JSON : `JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE` ([`MessageTruncator::encode`](../../../relay/src/MessageTruncator.php)).
+- Classification (tableau du [README du relais](../../../relay/README.md), R-API-05, R-API-06) :
+
+  | Requête | Refus définitif | Passager (nouvel essai) |
+  |---|---|---|
+  | `POST /v1/messages` | `400`, `415`, `422` ; `413` après 3 versions tronquées ([7.7](007-07-troncature.md)) | statut 0 (`injoignable`), `401`, `403`, `404`, `405`, `429`, `3xx`, `5xx`, tout autre code ; 2xx invalide |
+  | `POST /v1/messages/{id}/part/{partId}` | `409`, `413`, `415` | `404` (le message entier repart au prochain essai), `422` (empreinte), le reste comme ci-dessus |
+
+- Non testé en V1 : progression complète du nouvel essai et passage en ERROR, `404`/`422`/`413`/`415` sur une pièce, `400`/`415` sur le message, « réponse inattendue », « l'API attend encore », exception, CR/LF du libellé, TLS réel.
+
+## Travail à réaliser
+
+1. **`AmnesicRelay.Http`**, portage de `Http.php` sur Finch :
+   - deux pools : `:api` (worker, une connexion) et `:health` ([7.9](007-09-ping-de-sante.md)), enfants ajoutés à l'arbre de [7.1](007-01-application-configuration-et-deploiement.md) ;
+   - `request/6` rend `%{status: 0 | code, body: binaire, error: nil | texte}` et ne lève jamais ;
+   - connexion : `min(10, délai)` s ; inactivité (`receive_timeout`) : le délai ; **délai total** imposé par le relais, car le `receive_timeout` de Finch ne mesure que l'inactivité (R-SEC-06). La requête tourne dans une tâche, tuée à l'échéance : statut 0, `délai total de <n> s dépassé` ;
+   - Finch ne suit pas les redirections : un 3xx est passager (R-API-09). Si Req est préféré, `redirect: false` et `retry: false` sont obligatoires ;
+   - réponse bornée à 1 Mio, ce qui est nouveau : au-delà, statut 0 et `réponse de plus de 1048576 octets` (`Finch.stream_while/5`, à vérifier sur la version retenue) ;
+   - TLS : `verify_peer`, vérification du nom d'hôte, CA du système (paquet `ca-certificates` de l'image de [7.1](007-01-application-configuration-et-deploiement.md)). Le magasin utilisé par défaut par Mint est à vérifier. Les tests injectent leur CA par la configuration de test, jamais par une variable d'environnement ;
+   - en-têtes : `user-agent: amnesic-relay/<version>` (l'API ne lit pas cet en-tête : aucune occurrence dans `api/src`) ; pas d'`expect: 100-continue` ;
+   - `describe/2` reprend les deux formats V1. Le corps est assaini (UTF-8 invalide → U+FFFD), débarrassé aux deux bouts des seuls caractères du `trim` de PHP (espace, `\t`, `\n`, `\r`, `\0`, `\x0B`), puis coupé à 200 **points de code**. `String.slice/3` ne convient pas : il compte des graphèmes.
+2. **`AmnesicRelay.Json`**, encodeur unique du relais, à aligner avec [7.5](007-05-arbre-mime-pieces-et-apercu.md). Il assainit l'UTF-8 invalide (`String.replace_invalid/2`, Elixir ≥ 1.16), puis appelle `Jason.encode!(…, escape: :javascript_safe)` : `/` et l'Unicode restent tels quels, U+2028 et U+2029 sont échappés comme le fait PHP par défaut (équivalence à vérifier par l'oracle de [7.7](007-07-troncature.md)). Il sert au JSON figé, aux versions tronquées et au ping. Sans l'assainissement, `Jason` lèverait une exception sur un binaire non UTF-8, et le mail serait réessayé sans fin.
+3. **`AmnesicRelay.ApiClient`** :
+   - `post_message/3` envoie **les octets exacts du JSON figé** (identiques à chaque essai, à chaque `resend` et à chaque `retry-failed`), avec `content-type: application/json` sans `charset`, comme les lignes 44 (message) et 116 (ping) d'`ApiClient.php`, et le libellé. Sur `413`, il délègue à [7.7](007-07-troncature.md). Le `Created` envoyé est donc celui du JSON figé ([7.5](007-05-arbre-mime-pieces-et-apercu.md)) : à la milliseconde pour un mail reçu en LMTP, chaîne d'origine de Mailpit pour un mail importé ([8.4](008-04-import-depuis-mailpit.md)), jamais recalculé depuis `meta.json` ;
+   - `post_part/5` : `content-type: application/octet-stream`, `x-content-sha256`, corps en flux depuis le spool et `content-length` explicite. Un corps `chunked` risque de ne pas être lu par l'API PHP, sur l'hébergement OVH comme sous `php -S` en CI (à vérifier), et le relais Elixir doit pouvoir parler à l'API PHP ([D2](001-01-decisions-architecture.md)). L'URL est encodée par `URI.encode(x, &URI.char_unreserved?/1)`, équivalent de `rawurlencode` ;
+   - jeton : `authorization: Bearer <RELAY_API_TOKEN>` partout, jamais dans l'URL ni dans le journal ;
+   - libellé : en-tête `mailpit-label` ([D18](001-01-decisions-architecture.md)), défini par une seule constante que [9.4](009-04-retrait-du-code-v1.md) passera à `relay-label`. CR/LF retirés, absent si `RELAY_LABEL` est vide, pas sur les pièces ;
+   - classification : `@permanent_message [400, 413, 415, 422]` et `@permanent_part [409, 413, 415]`, résultat `{:ok, état} | {:transient, texte} | {:permanent, texte}`. Les textes reprennent les libellés V1 : `API (message)`, `API (message tronqué)`, `API (pièce <pid>)`, suivis de ` injoignable`, ` refus définitif` ou ` réponse inattendue` ;
+   - réponse 2xx : objet JSON avec `complete` booléen et `missing` liste (entiers convertis en chaînes) ; `too_large` liste facultative, `[]` par défaut ; `id` et `status` ignorés ;
+   - enveloppe : `MAIL FROM`, `RCPT TO` et `XFORWARD` restent dans `meta.json` et ne sont **pas** envoyés à l'API. Le JSON ne contient que les champs du contrat ([D12](001-01-decisions-architecture.md), [7.5](007-05-arbre-mime-pieces-et-apercu.md)) : aucune colonne ni clé de `payload` n'est donc à prévoir côté API ([3.4](003-04-schema-postgresql.md)).
+4. **`AmnesicRelay.Worker`**, un seul `GenServer` nommé :
+   - **choix** : le mail « en attente » au `Created` le plus ancien, puis à l'ID le plus petit, dont le prochain essai est échu, rendu par `next_due/1` ([7.3](007-03-spool-durable.md)). S'il n'y en a aucun, une minuterie court jusqu'au plus proche, plafonnée à 30 s (filet de sécurité). Le propriétaire du spool réveille le worker après chaque mail validé en LMTP, et les commandes de [7.8](007-08-refus-archive-et-commandes.md) font de même. Un réveil reçu pendant un envoi relance un choix dès la fin de cet envoi (R-PROC-08) ;
+   - **un envoi à la fois**, dans une tâche (`Task.Supervisor.async_nolink`) que le worker attend sans se bloquer : il répond pendant ce temps à `status` et aux réveils. Un `raise`, un `exit` ou un `throw` de la tâche est un échec passager `<Module> : <message>` (R-DLV-13) ;
+   - **livraison d'un mail** :
+     1. l'ID doit respecter `^[A-Za-z0-9_-]{1,64}$`, sinon refus `ID invalide` et ERROR (V1 : ignoré sans rien écrire, R-WRK-09) ;
+     2. analyse figée absente : le worker demande l'analyse à [7.5](007-05-arbre-mime-pieces-et-apercu.md), puis le gel au propriétaire du spool. Une exception donne un refus « analyse impossible » ([7.8](007-08-refus-archive-et-commandes.md)) ;
+     3. `post_message`. À la première réponse 2xx, le spool note `api_seen` ([7.3](007-03-spool-durable.md)), qui conditionne `retry-failed --reparse` ([7.8](007-08-refus-archive-et-commandes.md)) ;
+     4. pour chaque PartID de `missing` de la première réponse : contenu décodé fourni par [7.5](007-05-arbre-mime-pieces-et-apercu.md), lu dans le brut grâce à la table figée, ou dans `parts/<PartID>` quand la table y renvoie (mail importé dont l'extraction différait de Mailpit, [8.4](008-04-import-depuis-mailpit.md)) ; SHA-256 recalculé en flux et comparé à l'empreinte figée, puis `post_part`. Un PartID absent de la table figée donne un refus `l'API réclame la pièce <pid>, inconnue de l'analyse figée`. Une empreinte différente donne un refus `brut corrompu`, comme en [7.5](007-05-arbre-mime-pieces-et-apercu.md) ;
+     5. état final non `complete` : passager `l'API attend encore : <ids>` ;
+     6. `complete` : `mark_delivered/1` range le mail dans `archive/` ([7.8](007-08-refus-archive-et-commandes.md)), puis le worker écrit INFO et un WARN par pièce `too_large`.
+   - **échec passager** : `record_attempt/3` écrit `attempts`, `last_error` et `next_attempt_at` dans `state.json` ([7.3](007-03-spool-durable.md)). Si cette écriture se perd lors d'un arrêt brutal, le compteur est simplement un peu plus bas ;
+   - **démarrage** : `next_attempt_at` est ignoré et tous les mails en attente sont échus (un redémarrage relance tout, ce qu'attend l'étape 5.2 de la [Partie 8](../../../docs/mailpit/08-tests-relay-api.md)). Le compteur d'essais, lui, est relu. C'est la réponse à la décision ouverte du [jalon](007-relais-elixir.md) sur le délai au redémarrage ;
+   - **refus définitif** : `mark_failed/2` range le mail dans `failed/`, avec la raison. Si cette écriture échoue, le worker écrit un WARN et le mail reste en attente, avec le délai normal ;
+   - **arrêt** (`SIGTERM`) : la tâche en cours est tuée et rien n'est marqué. Le mail repart au démarrage, et l'API le reconnaît comme doublon (R-PROC-07) ;
+   - **sonde** : l'heure du dernier tour est publiée pour `AmnesicRelay.Health` ([7.1](007-01-application-configuration-et-deploiement.md), « a bouclé depuis moins de 2 min »). Le filet de 30 s garantit un tour même sans mail.
+5. **Journal**, au format `[relay] NIVEAU message` de [7.1](007-01-application-configuration-et-deploiement.md). Le sujet est coupé à 60 points de code :
+
+   | Niveau | Ligne | V1 |
+   |---|---|---|
+   | INFO | `mail <id> enregistré par l'API (<sujet>), <n> pièce(s) envoyée(s), essai <n>` | identique |
+   | WARN | `mail <id> : pièce <pid> « <nom> » (<taille> octets) au-delà de la limite de l'API, seule sa description est enregistrée` | identique |
+   | WARN, puis ERROR dès le 10e | `mail <id> : échec de l'essai <n> (<erreur>), nouvel essai dans <s> s` | identique |
+   | ERROR | `mail <id> refusé par l'API (<raison>) : mis de côté dans le spool (failed/)` | fin changée (`tag « relay-failed » posé dans Mailpit`) |
+   | WARN | `mail <id> : mise de côté impossible (<erreur>), nouvel essai plus tard` | remplace `tag d'échec non posé` |
+
+6. **Fausse API** `AmnesicRelay.FakeApi`, créée ici dans `v2/relay/test/support/`, car les tests de cette étape en ont besoin les premiers. C'est un Plug servi par l'aide Bandit de [1.6](001-06-socle-elixir-et-ci.md), portage de [`api-router.php`](../../../relay/tests/Fixtures/api-router.php) avec les mêmes options et le même journal des requêtes, plus les comportements listés en [7.10](007-10-tests-et-ci.md) (point 2) : réponse lente, redirection, réponse de 2 Mio, `missing` qui ne se vide jamais, HTTPS avec CA de test, compteur de requêtes simultanées. [7.7](007-07-troncature.md), [7.8](007-08-refus-archive-et-commandes.md) et [7.9](007-09-ping-de-sante.md) la réutilisent ; [7.10](007-10-tests-et-ci.md) y ajoute le service autonome et le contrôle de fidélité.
+7. **Configuration** : `RELAY_API_URL`, `RELAY_API_TOKEN`, `RELAY_TIMEOUT` et `RELAY_LABEL`, validées par [7.1](007-01-application-configuration-et-deploiement.md) (HTTPS obligatoire, `http://` seulement vers `localhost`, `127.0.0.1` ou `::1`, R-SEC-01). Le client revérifie le schéma avant chaque requête, par défense en profondeur. Aucune variable nouvelle : `RELAY_POLL_INTERVAL` et `RELAY_BATCH_SIZE` disparaissent (filet fixe de 30 s).
+
+## Comportements à préserver
+
+| Comportement | V1 | V2 | Écart |
+|---|---|---|---|
+| Ordre, un à la fois, pas de blocage par un mail en attente | Mailpit, `retries` | index du spool, tâche unique | non |
+| Courbe 30 s → 3600 s, sans limite | mémoire | `state.json` (essais, prochain essai) | non |
+| Redémarrage : tout est réessayé aussitôt | oui, « essai 1 » | oui, compteur conservé | oui (journal seulement) : Exploitation (README) |
+| Classification des codes, « réponse inattendue », « l'API attend encore » | `ApiClient.php` | identique | non |
+| Pièce introuvable ou empreinte différente | passager (Mailpit pouvait se rattraper) | refus définitif, `brut corrompu` pour l'empreinte (rien ne changera) | oui, interne au relais |
+| Exception → passager | `Throwable` | `raise`, `exit`, `throw` | non |
+| Jeton seulement dans `Authorization` ; libellé nettoyé | oui | identique ; `Relay-Label` après [9.4](009-04-retrait-du-code-v1.md) | EC-08 |
+| `User-Agent` | `mailpit-relay/2.0` | `amnesic-relay/<version>` | oui, sans effet (l'API ne le lit pas) |
+| Textes d'erreur réseau | messages de curl (`Could not resolve host`…) | messages de Mint | oui : le Dépannage de la [Partie 7](../../../docs/mailpit/07-relay.md) est réécrit en [8.7](008-07-documentation-du-relais-et-textes.md) |
+
+## Tests
+
+Portés en ExUnit (job `v2-relay`), contre la fausse API du point 6 et avec un spool en `@tag :tmp_dir` :
+- [`WorkerTest`](../../../relay/tests/WorkerTest.php) :
+  - `testDeliversTheFullMessageThenTagsIt` : JSON figé reçu octet pour octet, pièces avec le bon SHA-256, ordre exact des requêtes, mail « livré » ;
+  - `testPermanentRefusalTagsTheMessageAsFailed` et `testPermanentPartRefusalTagsTheMessageAsFailed` (`422`, `409`) : « refusé », un seul envoi sur deux passages ;
+  - `testTransientErrorIsRetriedLaterWithoutTag` : `500`, `nouvel essai dans 30 s`, pas de renvoi avant l'échéance, livré après redémarrage ;
+  - `testUnauthorizedIsTransient`, `testTooLargePartsAreNotSent` ;
+  - `testBatchesAreProcessedOldestFirst` et `testBacklogIsProcessedOldestFirstAcrossBatches`, réunis : 5 mails livrés dans l'ordre des `Created` ;
+  - `testDeferredOldestBatchDoesNotBlockNewerMessages` : m1 et m2 en échec, m3 à m5 livrés ;
+  - `testMessageArrivingDuringAPassTriggersAnotherPass` devient « un mail validé pendant un envoi part juste après, sans attendre le filet » ;
+  - `testChecksumMismatchFromMailpitIsTransient` devient « empreinte différente de celle figée → refus `brut corrompu` » ;
+  - les cas Mailpit (non lu, mail supprimé, Mailpit injoignable, mauvais identifiants) sont obsolètes.
+- [`HttpTest`](../../../relay/tests/HttpTest.php) : POST avec en-têtes et corps, sans `Expect` ; code d'erreur rendu tel quel ; redirection non suivie ; taille maximale ; délai dépassé ; connexion refusée ; `http` et `https` seuls acceptés (`file://` refusé) ; `describe` coupé à 200 points de code. GET, PUT et Basic Auth servaient Mailpit : obsolètes.
+
+Nouveaux :
+- courbe complète, avec une horloge simulée : 30, 60, 120, 240, 480, 960, 1920, 3600, 3600 s, WARN jusqu'au 9e essai, ERROR au 10e ;
+- compteur relu après redémarrage, tous les mails échus au démarrage ;
+- chaque code des deux tableaux, plus `2xx` sans `complete`, `missing` qui n'est pas une liste, `missing` d'entiers ;
+- `404` sur une pièce, puis renvoi du message entier au prochain essai ;
+- « l'API attend encore » quand la fausse API garde une pièce en `missing` ;
+- exception levée dans la tâche, puis `exit` : passager, worker vivant ;
+- PartID réclamé inconnu : refus ;
+- mail importé (unité de `SpoolFixtures` au format de [8.4](008-04-import-depuis-mailpit.md)) : pièce lue dans `parts/<PartID>`, `Created` d'origine reçu tel quel par la fausse API ;
+- libellé avec `\r\n` : en-tête propre ; libellé vide : pas d'en-tête ; pièces sans libellé ;
+- `Content-Type` journalisé par la fausse API : `application/json` exact, sans `charset`, pour le message et le ping ;
+- jeton absent du journal sur un `401` ;
+- `content-length` présent et pas de `transfer-encoding: chunked` sur une pièce de 8 Mio ;
+- délai total : une fausse API qui envoie un octet par seconde est coupée à `RELAY_TIMEOUT` ;
+- réponse de 2 Mio : statut 0 ;
+- TLS : certificat auto-signé refusé (passager), CA de test acceptée, nom d'hôte faux refusé ;
+- JSON figé contenant de l'UTF-8 invalide : U+FFFD envoyé, aucune exception ;
+- la fausse API compte les requêtes simultanées sur `/v1/messages*` : jamais plus d'une.
+
+Contre les vraies API (API PHP par `php -S`, puis Phoenix), dans les jobs de [7.10](007-10-tests-et-ci.md).
+
+## Critères d'acceptation
+
+- [ ] Les 11 scénarios portés de `WorkerTest` (les 3 de troncature sont en [7.7](007-07-troncature.md)) et les 8 de `HttpTest` passent, avec les mêmes lignes de journal (sauf les deux lignes changées du tableau).
+- [ ] La classification est couverte code par code pour le message et pour la pièce.
+- [ ] Courbe de nouvel essai et passage en ERROR au 10e essai vérifiés avec une horloge simulée.
+- [ ] Jamais plus d'une requête « mail » à la fois vers l'API, mesuré par la fausse API.
+- [ ] Délai total, borne de réponse, refus des redirections et vérification TLS testés.
+- [ ] Le relais Elixir livre le même mail à l'API PHP et à l'API Phoenix, et le JSON stocké est identique ([D2](001-01-decisions-architecture.md)).
+- [ ] Les deux lignes de journal changées et l'écart sur le compteur d'essais sont notés pour le README de `v2/relay` ([8.7](008-07-documentation-du-relais-et-textes.md)) : ce sont des écarts d'exploitation, hors du registre de [1.3](001-03-specification-du-contrat-v1.md).
+
+## Points d'attention
+
+- **Rattrapage lent après une panne longue** : chaque mail garde son délai (jusqu'à 1 h), comme en V1. Une fois l'API rétablie, `systemctl restart amnesic-relay` relance tout aussitôt. Si l'API reste injoignable au démarrage, chaque mail coûte jusqu'à 10 s (connexion), et jusqu'à `RELAY_TIMEOUT` si l'API accepte la connexion puis se tait.
+- **Pièce de 8 Mio sur une box à faible débit montant** : le délai total de 60 s couvre aussi l'envoi du corps, comme `CURLOPT_TIMEOUT` en V1. Relever `RELAY_TIMEOUT` si le journal montre `délai total … dépassé` sur des pièces.
+- **Un seul envoi à la fois** reste la règle, même si Phoenix supporterait le parallélisme ([D7](001-01-decisions-architecture.md)). Le revoir relève de la V2.x.
+- **`409` « pièce déjà reçue avec un contenu différent »** met le mail de côté alors qu'il est en partie dans l'API (défaut V1 connu). Avec l'analyse figée, ce cas ne survient qu'après un `--reparse` ou un import ([8.4](008-04-import-depuis-mailpit.md)).
+- **Tâche tuée à l'échéance** : la connexion de Finch doit être fermée, pas rendue au pool (à vérifier).
+- 🔒 La liste des en-têtes journalisés exclut `authorization`. Un test vérifie que le jeton n'apparaît dans aucune ligne, même en `debug`.

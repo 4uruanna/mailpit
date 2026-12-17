@@ -33,7 +33,7 @@ Avant toute bascule de production, cette étape fixe trois choses :
      - Tout changement passe d'abord, recette complète comprise, sur la préproduction de la machine : `preprod.test.mondomaine.fr`, `api-preprod.mondomaine.fr`, bases `amnesic_preprod` et `amnesic_relay_preprod`, jetons propres. Avant le jalon 9, c'est la chaîne V1 de préproduction de [2.6](002-06-preproduction-sur-la-machine.md) (Mailpit sur `127.0.0.1:1026`, alimenté par injection locale, et relais PHP de préproduction) ; à partir du jalon 8, Postfix → relais Elixir de préproduction → API de préproduction ([8.6](008-06-chaine-de-preproduction.md)).
      - Le relais PHP de production n'est jamais repointé vers la préproduction. Les ressources de la préproduction sont bornées pour ne jamais affamer la production.
      - Des données de production n'entrent en préproduction que pour répéter la reprise ([6.2](006-02-reprise-des-donnees.md), [6.4](006-04-recette-de-preproduction.md)). Elles sont alors traitées comme des données de production (accès restreint) et effacées après la répétition.
-   - **R2 — Retour arrière prêt avant d'en avoir besoin.** La procédure est écrite, répétée et chronométrée en préproduction **avant** la bascule. Ses déclencheurs sont chiffrés (tableau du point 3). Une seule personne, nommée dans le journal, décide de la déclencher.
+   - **R2 — Retour arrière prêt avant d'en avoir besoin.** La procédure est écrite, répétée et chronométrée **avant** la bascule : en préproduction, ou, pour la réception, sur une VM Debian 13 jetable qui reproduit la machine ([9.2](009-02-procedure-de-retour-arriere.md)), car le port 25 de la machine ne peut pas être rendu à Mailpit pour un essai. Ses déclencheurs sont chiffrés (tableau du point 3). Une seule personne, nommée dans le journal, décide de la déclencher.
    - **R3 — Go/no-go chiffré.** La bascule ne commence que si tous les critères « go » sont mesurés et notés dans le journal. Elle n'est close que si les critères de sortie le sont aussi.
    - **R4 — Fenêtre d'observation de 7 jours, une seule à la fois.**
      - Deux fenêtres seulement : après [6.5](006-05-bascule-de-production.md) et après [9.3](009-03-bascule-de-production.md). Au-delà de 7 jours, la copie qui permet de rejouer les mails (Mailpit au jalon 6 ; Mailpit pour les mails d'avant la bascule et l'archive du relais pour les suivants au jalon 9) ne couvre plus la fenêtre.
@@ -127,7 +127,7 @@ Avant toute bascule de production, cette étape fixe trois choses :
 
 ## Tests
 
-- **Répétitions en préproduction** : chaque retour arrière est joué et chronométré avant sa bascule (R2) ; la durée est notée dans le journal.
+- **Répétitions en préproduction, ou sur VM pour [9.2](009-02-procedure-de-retour-arriere.md)** : chaque retour arrière est joué et chronométré avant sa bascule (R2) ; la durée est notée dans le journal.
 - **Exercices sur table** des bascules des jalons 6 et 9, avant [6.4](006-04-recette-de-preproduction.md) et [9.1](009-01-recette-de-bout-en-bout.md) : déroulé du journal, déclencheurs et messages.
 - **Contrôle de cohérence** à la relecture de cette étape : chaque ligne du registre de [1.3](001-03-specification-du-contrat-v1.md) a un jalon de visibilité et figure dans le tableau de communication.
 

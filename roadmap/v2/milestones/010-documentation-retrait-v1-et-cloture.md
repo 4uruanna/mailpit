@@ -41,9 +41,9 @@ Ce jalon ne change pas le contrat `/v1` ([D2](001-01-decisions-architecture.md),
 | Étape | Livrable | Dépend de |
 |---|---|---|
 | [10.1 — Tutoriel d'installation V2](010-01-tutoriel-d-installation-v2.md) | `docs/installation.md` et Parties 1 à 9, `docs/mailpit/` retiré, renvoi vers `v1-final` et `v2-jalon-6`, installation à blanc réussie sur un Debian 13 neuf | [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md), [9.6](009-06-documentation-de-la-reception.md), [6.6](006-06-documentation-de-l-api-phoenix.md) ; README de `v2/server` ([jalon 2](002-machine-a-la-maison.md)) |
-| [10.2 — README et documentation de référence](010-02-readme-et-documentation-de-reference.md) | README de `api`, `relay`, `postfix`, `contract` et `server` finaux ; futur README racine ; ancres publiques vérifiées en CI ; requêtes SQL complétées et figées ; `docs/propositions/` historique | 10.1, [6.6](006-06-documentation-de-l-api-phoenix.md), [9.6](009-06-documentation-de-la-reception.md) |
+| [10.2 — README et documentation de référence](010-02-readme-et-documentation-de-reference.md) | README de `api`, `relay`, `postfix`, `contract` et `server` finaux ; futur README racine ; ancres publiques vérifiées en CI ; requêtes SQL complétées et figées ; `docs/propositions/` historique | 10.1, [6.6](006-06-documentation-de-l-api-phoenix.md), [9.6](009-06-documentation-de-la-reception.md) ; [1.4](001-04-suite-de-contrat-executable.md), [1.6](001-06-socle-elixir-et-ci.md), [2.1](002-01-etat-des-lieux-et-socle-du-serveur.md) et [8.1](008-01-installation-et-socle-sans-envoi.md) pour les autres README |
 | [10.4 — Retrait du code V1](010-04-retrait-du-code-v1.md) | `api/` et `relay/` PHP supprimés, `v2/*` à la racine (historique gardé), CI V2 seule, `Relay-Label`, release 2.0.0 déployée, étiquettes `v1-final` et `v2.0.0` | 10.1, 10.2, [6.7](006-07-retrait-d-ovh.md), [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md) ; annonce J-7 |
-| [10.3 — SDK et utilisateurs](010-03-sdk-et-utilisateurs.md) | `amnesic-mail-sdk` 0.1.1 publié (seule `VERSION` change dans le code compilé), liens du README vérifiés en CI, message de fin de V2 | 10.2, 10.4 (publication et message) |
+| [10.3 — SDK et utilisateurs](010-03-sdk-et-utilisateurs.md) | `amnesic-mail-sdk` 0.1.1 publié (seule `VERSION` change dans le code compilé), liens du README vérifiés en CI, message de fin de V2 | 10.2, 10.4 (publication et message), [4.11](004-11-compatibilite-sdk-et-parite.md) (`sdk-e2e`) |
 | [10.5 — Bilan et suites](010-05-bilan-et-suites.md) | `roadmap/v2/bilan.md` : registre final, bilan chiffré, décisions et « à vérifier » soldés, dette, pistes V2.x ; jalons 1 à 10 marqués `fait` | 10.4, 10.3 |
 
 **Ordre** : 10.1, puis 10.2, puis 10.4, puis 10.3, puis 10.5.
@@ -51,7 +51,7 @@ Ce jalon ne change pas le contrat `/v1` ([D2](001-01-decisions-architecture.md),
 - La documentation passe avant le retrait du code : après 10.4, plus rien ne doit renvoyer à un fichier PHP.
 - Les chemins `v2/…` cités par 10.1 et 10.2 sont réécrits mécaniquement en 10.4, sous le contrôle du vérificateur de liens.
 - La préparation de 10.3 (textes, script de liens) peut avancer en même temps que 10.4. La publication et le message attendent l'étiquette `v2.0.0`, pour que les liens du README npm visent l'arborescence finale.
-- Le [jalon 11](011-revue-de-l-interface-et-du-parcours-utilisateur.md) peut commencer son audit (11.1) dès le jalon 9 ; ses changements d'écrans attendent `v2.0.0`.
+- Le [jalon 11](011-revue-de-l-interface-et-du-parcours-utilisateur.md) peut commencer son audit (11.1) dès le jalon 9 clos ; ses changements d'écrans attendent `v2.0.0`.
 
 ## Critères de sortie
 

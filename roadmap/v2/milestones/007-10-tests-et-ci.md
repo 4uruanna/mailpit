@@ -1,6 +1,6 @@
 # Étape 7.10 — Tests et CI
 
-> **Jalon** : [Jalon 7 — Relais Elixir](007-relais-elixir.md) · **Dépend de** : [7.1](007-01-application-configuration-et-deploiement.md) à [7.9](007-09-ping-de-sante.md) ; [1.6](001-06-socle-elixir-et-ci.md) (workflow `v2.yml`, étiquettes), [1.5](001-05-corpus-mime-de-reference.md) et [8.7](008-07-corpus-a-travers-postfix.md) (corpus et oracle), [1.4](001-04-suite-de-contrat-executable.md) (suite de contrat), [4.11](004-11-compatibilite-sdk-et-parite.md) (job `contract-phoenix`, pour le point 8) · **Taille** : L
+> **Jalon** : [Jalon 7 — Relais Elixir](007-relais-elixir.md) · **Dépend de** : [7.1](007-01-application-configuration-et-deploiement.md) à [7.9](007-09-ping-de-sante.md) ; [1.6](001-06-socle-elixir-et-ci.md) (workflow `v2.yml`, étiquettes), [1.5](001-05-corpus-mime-de-reference.md) et [8.7](008-07-corpus-a-travers-postfix.md) (corpus et oracle ; 8.7 pour la parité seulement), [1.4](001-04-suite-de-contrat-executable.md) (suite de contrat), [4.11](004-11-compatibilite-sdk-et-parite.md) (job `contract-phoenix`, pour le point 9) · **Taille** : L
 
 ## Objectif
 

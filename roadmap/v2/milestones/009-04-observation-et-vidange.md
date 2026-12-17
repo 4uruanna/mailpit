@@ -29,7 +29,7 @@ Pendant les 7 jours qui suivent le J0 de [9.3](009-03-bascule-de-production.md) 
    | File du relais pleine | lignes `452 4.3.1` du journal de Postfix | aucune série |
    | Refus de l'API | `sudo amnesic-relay status` (refusés), détail par `amnesic-relay show <ID>` | 0, ou chacun expliqué |
    | Refus légitimes | lignes `NOQUEUE: reject` relues | aucun domaine attendu refusé |
-   | Relais | page Statut ; `journalctl -u amnesic-api \| grep -E '\[(ip-filter\|auth)\]'` | `elixir-prod` « Connecté » ; aucune ligne |
+   | Relais | page Statut ; `journalctl -u amnesic-api --since "<fin des contrôles du J0>" \| grep -E '\[(ip-filter\|auth)\]' \| grep -v 'jetons du relais acceptés'` | `elixir-prod` « Connecté » ; aucune ligne |
    | Ancienne chaîne | `total` de Mailpit comparé au repère du J0 ; `bin/status.php` | `total` qui ne monte plus ; 0 en attente |
    | Anti-relais externe | `swaks` depuis l'extérieur vers `essai@example.org` | refusé |
    | Base et sauvegarde | `journalctl -u amnesic-db-check --since "<T0>" \| grep WARN` ; témoin `last-success` de `amnesic-backup` | aucune ligne ; sauvegarde du jour envoyée hors de la maison |

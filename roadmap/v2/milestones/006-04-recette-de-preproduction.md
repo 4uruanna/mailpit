@@ -60,7 +60,7 @@ Deux répétitions générales suivent, chronométrées : la bascule de [6.5](00
 6. **Reprise sur données réelles** (R1) :
    - accès : nginx restreint `api-preprod.mondomaine.fr` aux IP des exploitants et à l'adresse du relais de préproduction (`allow` / `deny`) ;
    - chargement : export de production en mode `normal` ([6.1](006-01-preparation-de-la-v1.md)), miroir, puis `import-v1 --reset` ([6.2](006-02-reprise-des-donnees.md)). Jusqu'à la fin du point 7, `API_MAX_MESSAGES` et `API_MAX_AGE_DAYS` sont égaux au manifeste, sinon `import-v1` s'arrête ; `API_MAX_MESSAGES` revient ensuite à 512 ;
-   - contrôles : rapports `check-v1` et `verify-v1` ; un jeton `mpt_` réel lit ses mails et télécharge une pièce par le SDK ; un compte de test temporaire se connecte ; durée du premier passage de maintenance (`amnesic-api cleanup`, [3.6](003-06-retention-et-maintenance.md)) ; place prise sur la machine (6.2, point 8) ;
+   - contrôles : rapports `check-v1` et `verify-v1` ; un jeton `mpt_` réel lit ses mails par le SDK (pièces `stored`, tailles de l'export) ; une pièce téléchargée depuis le Dashboard de préproduction (`/v1/app/messages/{id}/parts/{partId}`, [5.5](005-05-accueil-et-mails.md)) a le SHA-256 du fichier du miroir ; un compte de test temporaire se connecte ; durée du premier passage de maintenance (`amnesic-api cleanup`, [3.6](003-06-retention-et-maintenance.md)) ; place prise sur la machine (6.2, point 8) ;
    - purge : tables vidées (`part_contents` compris), puis amorçage rechargé comme au point 7 de [4.11](004-11-compatibilite-sdk-et-parite.md) (SQL de `mix contract.seed --sql`), par `psql --dbname amnesic_preprod` avec le rôle `amnesic_preprod_owner` ; export et miroir supprimés ; la purge est notée.
 7. **Répétition générale de la bascule.** Le journal de 6.5 est joué ligne à ligne (R11). L'instance V1 de répétition de [6.3](006-03-procedure-de-retour-arriere.md) tient le rôle d'OVH : chargée de l'export réel, placée derrière `api-preprod`, alimentée par le relais de préproduction avec son jeton V1.
    - Pendant toute la répétition : une boucle du SDK (`waitForMessage` toutes les 10 s, depuis un poste 💻) tourne ; un `swaks` part toutes les 30 s vers le port 1026 ; chaque échec est noté.
@@ -104,7 +104,7 @@ Cette étape est elle-même une campagne de tests, scriptés, depuis la machine 
 - [ ] Le rejeu à travers le proxy est vert sur la version candidate.
 - [ ] Les projets `rapide`, `lent` et `production` sont 100 % verts contre la préproduction, et `sdk-e2e` est vert. Le jeton `contrat` est retiré à la fin de la recette.
 - [ ] La liste de contrôle du Dashboard est verte pour les quatre rôles, JavaScript désactivé compris.
-- [ ] Reprise sur données réelles : aucun B ; `verify-v1` identique ; jeton réel et compte de test valides ; premier passage de maintenance chronométré ; place mesurée ; purge faite et notée.
+- [ ] Reprise sur données réelles : aucun B ; `verify-v1` identique ; jeton réel, pièce téléchargée depuis le Dashboard et compte de test valides ; premier passage de maintenance chronométré ; place mesurée ; purge faite et notée.
 - [ ] Répétition générale : gel mesuré ; gel annoncé fixé ; aucun mail `swaks` perdu ; échecs de la boucle SDK comptés et expliqués ; abandon avant le changement de cible du relais répété, sans mail perdu ; drop-in essayé, posé puis retiré.
 - [ ] Le retour arrière est chronométré ligne par ligne, et la suite est verte contre l'instance V1.
 - [ ] Le dossier de go est complet et validé par le décideur.

@@ -37,8 +37,8 @@ En production, Postfix tient le port 25 et livre en LMTP au relais Elixir de pro
    2. message de début de bascule aux publics A1 à A4 ;
    3. rendu de `values/production.env` avec le service `smtp inet` sur le port 25 et sans le service du port `2525`, installé dans `/etc/postfix`, puis `sudo postfix check`. Le gabarit et `expected/` changent dans la même PR, étiquetée ([8.9](008-09-ci-de-la-configuration-postfix.md)) ;
    4. `mailpit.container` : `PublishPort=25:1025` remplacé par `PublishPort=127.0.0.1:1025:1025`, `127.0.0.1:8025` gardé ; `mailpit.env` inchangé (regex et TLS gardés pour un retour arrière) ; `sudo systemctl daemon-reload` ;
-   5. `sudo systemctl restart mailpit && sudo systemctl restart postfix` : début et fin de la coupure notés ;
-   6. si ufw est actif : `sudo ufw allow 25/tcp comment 'Postfix SMTP'`. La règle routée vers `10.89.25.0/24` port 1025 reste jusqu'à [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md), pour un retour arrière ;
+   5. `sudo ufw allow 25/tcp comment 'Postfix SMTP'`, ajoutée aussi à `ufw/rules.sh` ([2.1](002-01-etat-des-lieux-et-socle-du-serveur.md)) dans la PR de la bascule. Elle est sans effet tant que Mailpit publie le port 25, car la redirection de Podman passe avant la chaîne `INPUT`. La règle routée vers `10.89.25.0/24` port 1025 reste jusqu'à [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md), pour un retour arrière ;
+   6. `sudo systemctl restart mailpit && sudo systemctl restart postfix` : début et fin de la coupure notés ;
    7. contrôles :
       - `sudo ss -ltnp | grep -E ':(25|1025|2525|8025) '` : `master` sur `0.0.0.0:25`, Mailpit sur `127.0.0.1:1025` et `127.0.0.1:8025`, rien sur `2525` ;
       - `swaks` local accepté, puis refusé (`550 5.7.1 … Relay access denied`) ([Partie 1, étape 5](../../../docs/mailpit/01-podman.md)) ;

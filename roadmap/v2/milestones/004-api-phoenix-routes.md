@@ -1,6 +1,6 @@
 # Jalon 4 — API Phoenix : routes du relais et des développeurs
 
-> **Statut** : à faire · **Dépend de** : [Jalon 3 — API Phoenix : socle et données](003-api-phoenix-socle-et-donnees.md) (étapes [3.1](003-01-projet-configuration-et-journal.md) à [3.6](003-06-retention-et-maintenance.md) ; [3.9](003-09-release-proxy-tls-et-preproduction.md) pour le rejeu de 4.11), [1.3](001-03-specification-du-contrat-v1.md), [1.4](001-04-suite-de-contrat-executable.md), [1.6](001-06-socle-elixir-et-ci.md) · **Taille** : L
+> **Statut** : à faire · **Dépend de** : [Jalon 3 — API Phoenix : socle et données](003-api-phoenix-socle-et-donnees.md) (étapes [3.1](003-01-projet-configuration-et-journal.md) à [3.6](003-06-retention-et-maintenance.md) ; [3.9](003-09-release-proxy-tls-et-preproduction.md) pour l'arrêt propre de 4.9 et le rejeu de 4.11), [1.3](001-03-specification-du-contrat-v1.md), [1.4](001-04-suite-de-contrat-executable.md), [1.6](001-06-socle-elixir-et-ci.md) · **Taille** : L
 
 [← Sommaire de la V2](../roadmap.md)
 
@@ -62,11 +62,11 @@ Trois autres jalons s'appuient sur des étapes précises :
 | [4.4 — Réception des pièces](004-04-reception-des-pieces.md) | Flux par blocs avec SHA-256, contenu écrit en base avec l'état `stored` ([3.5](003-05-pieces-jointes-en-postgresql.md)), `already-stored` sans lecture, `409`/`404`/`413`/`415`/`422`, mail supprimé pendant l'envoi | 4.1, 4.3, 3.5 |
 | [4.5 — Ping de santé](004-05-ping-de-sante.md) | `POST /v1/health` borné à 4 Kio, `{status, time}` à la ms, libellé, champs de supervision facultatifs lus sans changer aucune réponse | 4.1, 4.2 |
 | [4.6 — Jetons et portée](004-06-jetons-et-portee.md) | Plug `ApiAuth`, jetons `mpt_` en SHA-256, `Amnesic.MailScope` partagé, jeton du relais en lecture seule, `401` contre `403` | 3.2, 3.3, 3.4, 4.1 |
-| [4.7 — Limite de requêtes](004-07-limite-de-requetes.md) | Seaux en PostgreSQL, 120 requêtes par 120 s, `429` + `Retry-After` | 4.6 |
-| [4.8 — Routes développeurs](004-08-routes-developpeurs.md) | `GET /v1/messages`, `GET`/`DELETE /v1/messages/{id}`, `GET`/`DELETE /v1/addresses`, dates `.mmmZ` | 4.3, 4.4, 4.6, 4.7 |
-| [4.9 — Attente `wait` et `since`](004-09-attente-wait-et-since.md) | `wait` 1 à 60 s par PubSub, `since` strict, `waited_ms`, arrêt propre | 4.3, 4.8 |
-| [4.10 — Vue des domaines acceptés](004-10-vue-des-domaines-acceptes.md) | Vue `postfix_accepted_domains` (colonne `domain`), `SELECT` au seul rôle `postfix`, requête de Postfix servie par l'index | 3.3, 3.4 ; 2.4 pour le rôle |
-| [4.11 — Compatibilité SDK et parité](004-11-compatibilite-sdk-et-parite.md) | Job `contract-phoenix` bloquant, tests du SDK, `mix contract.seed`, rapport d'écarts, rejeu à travers le proxy avec le jeton `contrat` | 4.1 à 4.10, 3.9 |
+| [4.7 — Limite de requêtes](004-07-limite-de-requetes.md) | Seaux en PostgreSQL, 120 requêtes par 120 s, `429` + `Retry-After` | 3.1, 3.4, 4.6 |
+| [4.8 — Routes développeurs](004-08-routes-developpeurs.md) | `GET /v1/messages`, `GET`/`DELETE /v1/messages/{id}`, `GET`/`DELETE /v1/addresses`, dates `.mmmZ` | 3.3, 3.5, 4.3, 4.4, 4.6, 4.7 |
+| [4.9 — Attente `wait` et `since`](004-09-attente-wait-et-since.md) | `wait` 1 à 60 s par PubSub, `since` strict, `waited_ms`, arrêt propre | 4.3, 4.4, 4.8, 3.9 (point 12, arrêt propre), E7 de 1.2 |
+| [4.10 — Vue des domaines acceptés](004-10-vue-des-domaines-acceptes.md) | Vue `postfix_accepted_domains` (colonne `domain`), `SELECT` au seul rôle `postfix`, requête de Postfix servie par l'index | 3.3, 3.4, E8 de 1.2 ; 2.4 pour le rôle |
+| [4.11 — Compatibilité SDK et parité](004-11-compatibilite-sdk-et-parite.md) | Job `contract-phoenix` bloquant, tests du SDK, `mix contract.seed`, rapport d'écarts, rejeu à travers le proxy avec le jeton `contrat` | 4.1 à 4.10, 1.4, 3.9, 2.6 |
 
 Une fois 4.1 faite, deux branches avancent en parallèle : 4.2 → 4.3 → 4.4 d'un côté, 4.6 → 4.7 de l'autre. L'étape 4.5 ne demande que 4.1 et la lecture bornée de 4.2. L'étape 4.10 ne dépend d'aucune route : elle peut être faite à tout moment après 3.4.
 
@@ -83,7 +83,7 @@ Une fois 4.1 faite, deux branches avancent en parallèle : 4.2 → 4.3 → 4.4 d
 - [ ] Aucune route ne répond `501`, et la table de routage contient exactement les huit routes de 1.3 : un test la parcourt.
 - [ ] Le corpus de [1.5](001-05-corpus-mime-de-reference.md), injecté par `bench/inject`, passe dans la chaîne V1 de préproduction (Mailpit de préproduction, relais PHP de préproduction, API Phoenix, [2.6](002-06-preproduction-sur-la-machine.md)). Tous les mails finissent `complete`, chaque pièce `stored` a son SHA-256 et journald ne montre aucune réponse `5xx`.
 - [ ] Après la recette, les journaux de la préproduction (niveau debug compris) ne contiennent aucune valeur `mpt_…` ni aucun jeton du relais.
-- [ ] Sur la machine, le rôle `postfix` lit `postfix_accepted_domains` dans la base `amnesic` et rien d'autre ; la requête de Postfix passe par l'index ([4.10](004-10-vue-des-domaines-acceptes.md)).
+- [ ] Sur la machine, dans `amnesic_preprod`, `has_table_privilege('postfix', 'postfix_accepted_domains', 'SELECT')` est vrai, et faux pour `organization_domains` ; en CI, le rôle n'a aucun autre droit et la requête de Postfix passe par l'index ([4.10](004-10-vue-des-domaines-acceptes.md)). La lecture dans `amnesic` par `sudo -u postfix` relève de [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md).
 - [ ] Le rapport d'écarts de 4.11 ne cite que des écarts du registre de 1.3. Tout écart nouveau y est inscrit, au numéro libre suivant (EC-34 et au-delà), avant la sortie du jalon.
 
 ## Risques et parades

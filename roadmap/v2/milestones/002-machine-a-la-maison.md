@@ -6,7 +6,7 @@
 
 ## Objectif
 
-À la fin du jalon, la machine Debian 13 à la maison ([D4](001-01-decisions-architecture.md)) est prête à recevoir l'API ([jalons 3](003-api-phoenix-socle-et-donnees.md) et [6](006-bascule-de-l-api.md)), le relais Elixir ([jalon 7](007-relais-elixir.md)) et Postfix ([jalon 8](008-postfix-reception-et-livraison-au-relais.md)) : système à jour, Podman Quadlet, pare-feu, box et DNS, résolution locale, PostgreSQL avec ses quatre bases et tous ses rôles, sauvegardes hors de la maison restaurées une fois sur une machine neuve, préproduction installée, supervision active et conduite en coupure écrite. La réception V1 (Mailpit et relais PHP) y tourne, inchangée. L'API PHP reste sur OVH Perso.
+À la fin du jalon, la machine Debian 13 à la maison ([D4](001-01-decisions-architecture.md)) est prête à recevoir l'API ([jalons 3](003-api-phoenix-socle-et-donnees.md) et [6](006-bascule-de-l-api.md)), le relais Elixir ([jalon 7](007-relais-elixir.md)) et Postfix ([jalon 8](008-postfix-reception-et-livraison-au-relais.md)) : système à jour, Podman Quadlet, pare-feu, box et DNS, résolution locale, PostgreSQL avec ses quatre bases et tous ses rôles, sauvegardes hors de la maison restaurées deux fois sur une machine neuve, la seconde d'après le seul README, préproduction installée, supervision active et conduite en coupure écrite. La réception V1 (Mailpit et relais PHP) y tourne, inchangée. L'API PHP reste sur OVH Perso.
 
 ## Contexte
 
@@ -56,7 +56,7 @@ Ce jalon ne bascule rien et n'ouvre aucune fenêtre d'observation. Le seul chang
 | [2.6 — Préproduction sur la machine](002-06-preproduction-sur-la-machine.md) | noms de toutes les instances ; Mailpit de préproduction sur `127.0.0.1:1026` ; relais PHP de préproduction installé, arrêté ; ressources bornées | 2.1, 2.4 ; 2.2 ; image épinglée de [1.5](001-05-corpus-mime-de-reference.md) |
 | [2.7 — Supervision et coupures](002-07-supervision-et-coupures.md) | conduite en coupure écrite ; reprise automatique essayée ; sonde extérieure, canal d'alerte, santé des disques ; message type pour les utilisateurs ; calendrier d'exploitation | 2.1, 2.3, 2.4, 2.5 |
 
-Ordre conseillé : 2.1 ; puis 2.3 ; puis 2.2 s'il a lieu ; 2.4 en parallèle de 2.2 ; puis 2.5 et 2.6 ; enfin 2.7, qui s'appuie sur les sondes et les témoins des étapes précédentes. Le [jalon 3](003-api-phoenix-socle-et-donnees.md) peut commencer son code dès 1.6 : seules 3.8 et 3.9 attendent le jalon 2, 3.8 les étapes 2.4 à 2.6, 3.9 les étapes 2.3 à 2.6. Le [jalon 7](007-relais-elixir.md) attend 2.4.
+Ordre conseillé : 2.1 ; puis 2.3 ; puis 2.2 s'il a lieu ; 2.4 en parallèle de 2.2 ; puis 2.5 et 2.6 ; enfin 2.7, qui s'appuie sur les sondes et les témoins des étapes précédentes. Le [jalon 3](003-api-phoenix-socle-et-donnees.md) peut commencer son code dès 1.6 : seules 3.8 et 3.9 attendent le jalon 2, 3.8 les étapes 2.4 et 2.5, 3.9 les étapes 2.3 et 2.6 (et 3.8). Le [jalon 7](007-relais-elixir.md) attend 2.4.
 
 ## Critères de sortie
 

@@ -44,7 +44,7 @@ Un rapport d'audit décrit les quatre parcours clés du Dashboard tels qu'ils fo
    | P4.2 Lever le bannissement d'une adresse | super administrateur | l'adresse n'est plus bannie |
    | P4.3 Dire, depuis la page Statut, si la réception va bien et depuis quand un relais est déconnecté | super administrateur | réponse juste |
 
-   P1.3 donne à la nouvelle organisation le domaine `preprod.test.mondomaine.fr`, laissé libre par le jeu de données. P1.7 utilise le SDK 0.1.1 (Node 22), `baseUrl` à `https://api-preprod.mondomaine.fr`, et un mail envoyé par `swaks` à une adresse de la liste de P1.5, à travers la chaîne de préproduction ([8.6](008-06-chaine-de-preproduction.md)).
+   P1.3 donne à la nouvelle organisation le domaine `preprod.test.mondomaine.fr`, laissé libre par le jeu de données. P1.7 utilise la dernière version publiée du SDK (Node 22), `baseUrl` à `https://api-preprod.mondomaine.fr`, et un mail envoyé par `swaks` à une adresse de la liste de P1.5, à travers la chaîne de préproduction ([8.6](008-06-chaine-de-preproduction.md)). C'est 0.1.0 tant que [10.3](010-03-sdk-et-utilisateurs.md) n'a pas publié 0.1.1 ; les deux ont le même code (seuls `VERSION` et le README changent), donc les mesures restent comparables. La version est notée au rapport, et 11.3 note la sienne.
 4. **Mesures**, définies dans le rapport et reprises en 11.3 :
    - **réussite** : « sans aide », « avec aide » (l'observateur a dû intervenir) ou « échec » (abandon, résultat faux) ;
    - **écrans** : pages chargées par une requête `GET` de premier plan ; les relectures `?auto=1` ne comptent pas ;

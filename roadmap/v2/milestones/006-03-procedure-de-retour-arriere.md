@@ -47,7 +47,7 @@ Son coût est annoncé d'avance : reconnexion obligatoire, `received_at` des mai
    - cette procédure et le modèle de journal.
 6. **Procédure.** Chaque ligne est horodatée dans le journal R11.
    1. Décision écrite ; message « retour arrière en cours » ([1.7](001-07-strategie-de-bascule-et-communication.md)).
-   2. Arrêt du relais PHP, puis `systemctl stop amnesic-api`. nginx répond alors `503` + `Retry-After: 5` ([3.9](003-09-release-proxy-tls-et-preproduction.md)). Heure notée T.
+   2. Arrêt du relais PHP, puis `sudo systemctl stop amnesic-api`, section `[Install]` retirée du Quadlet `amnesic-api` ([3.9](003-09-release-proxy-tls-et-preproduction.md), point 3) et `sudo systemctl daemon-reload`, comme au seuil d'abandon de 6.5 ; contrôle : `systemctl show -p WantedBy --value amnesic-api` ne cite plus `multi-user.target` (`is-enabled` répond `generated` pour une unité de Quadlet, avec ou sans section, à vérifier). nginx répond alors `503` + `Retry-After: 5` ([3.9](003-09-release-proxy-tls-et-preproduction.md)). Heure notée T.
    3. `export-v1 --base <export final> > retour.sql`, dans un conteneur jetable.
    4. Essai à blanc (point 3). Une collision bloquante renvoie à la décision.
    5. Import de `retour.sql` dans phpMyAdmin, puis comptages `SELECT COUNT(*)` comparés au rapport d'`export-v1`.
@@ -60,7 +60,7 @@ Son coût est annoncé d'avance : reconnexion obligatoire, `received_at` des mai
        - `sdk/sdk-e2e.test.ts` ; `bin/status.php` à 0/0 ;
        - comptages des comptes, jetons et listes égaux entre OVH et Phoenix ;
        - connexion d'un compte de test ; un jeton créé dans Phoenix pendant la fenêtre accepté par la V1.
-   11. Message de fin : reconnexion, IP revenue à OVH. Phoenix et sa base restent arrêtés, sans suppression, jusqu'à ce que la cause soit comprise ; `amnesic-backup` continue de sauvegarder la machine ([2.5](002-05-sauvegardes-hors-de-la-maison.md)). L'étiquette `v2-jalon-6` n'est pas posée.
+   11. Message de fin : reconnexion, IP revenue à OVH. Phoenix et sa base restent arrêtés, sans section `[Install]` et sans suppression, jusqu'à ce que la cause soit comprise ; `amnesic-backup` continue de sauvegarder la machine ([2.5](002-05-sauvegardes-hors-de-la-maison.md)). L'étiquette `v2-jalon-6` n'est pas posée.
 7. **Écarté** : un Dashboard Phoenix en lecture seule pendant toute l'observation. Ce serait un second gel de 7 jours (plus de `DELETE`, plus d'administration), alors que l'export inverse couvre la configuration.
 8. **Chronométrage** en [6.4](006-04-recette-de-preproduction.md), avec l'instance V1 de répétition dans le rôle d'OVH et le relais de préproduction. L'import phpMyAdmin est chronométré sur OVH avec un fichier inoffensif de même taille, qui crée puis supprime une table `amnesic_retour_essai`.
 

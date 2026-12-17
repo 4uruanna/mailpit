@@ -106,7 +106,7 @@ Un domaine ajouté ou retiré dans le Dashboard est accepté ou refusé dès la 
 | domaine externe de la regex, non déclaré | `250` | `550` (EC-21, à déclarer avant 9.3) |
 | `essai@x.fly.autredomaine.com`, `essai@autredomaine.com` | `550` | `550` |
 
-Avant la reprise de [6.2](006-02-reprise-des-donnees.md), la vue de production est vide : les lignes « déclaré » se jouent sur le banc, puis sur la machine en [9.1](009-01-recette-de-bout-en-bout.md).
+**Prérequis des essais sur la machine** (table ci-dessus, contrôles plus bas) : base `amnesic` portant la migration de [4.10](004-10-vue-des-domaines-acceptes.md), c'est-à-dire une version candidate posée en production par `deploy-api --sans-demarrage` avant le J0 de [6.5](006-05-bascule-de-production.md) ([3.9](003-09-release-proxy-tls-et-preproduction.md), point 11), ou ce J0 passé. Sans la vue, toute adresse hors de la base statique reçoit `451`, `gmail.com` compris. Le jalon 8 pouvant avancer avant la clôture du jalon 6 (R4 de [1.7](001-07-strategie-de-bascule-et-communication.md)), ces essais attendent alors ce déploiement ; le banc couvre le reste. `amnesic_preprod` ne les remplace pas : le rôle `postfix` n'y a pas `CONNECT` ([2.4](002-04-serveur-postgresql.md)). Avant la reprise de [6.2](006-02-reprise-des-donnees.md), la vue de production est vide : les lignes « déclaré » se jouent sur le banc, puis sur la machine en [9.1](009-01-recette-de-bout-en-bout.md).
 
 **Sur le banc** (PostgreSQL de Debian 13 dans le conteneur `postfix`, comme le banc d'E8, pour garder `peer` ; rôle `postfix` créé par `init-db amnesic` de [2.4](002-04-serveur-postgresql.md), puis table `organization_domains` réduite à sa colonne `domain` et fichier SQL de la vue de [4.10](004-10-vue-des-domaines-acceptes.md), comme en [8.9](008-09-ci-de-la-configuration-postfix.md)) :
 - **À chaud** : domaine `autre.autredomaine.com` ajouté dans la table des domaines du banc, comme le ferait le Dashboard → `250` à la requête suivante, sans rechargement ; retiré → `550` (EC-21).
@@ -115,7 +115,7 @@ Avant la reprise de [6.2](006-02-reprise-des-donnees.md), la vue de production e
 - **Droits** : le rôle `postfix` lit la vue ; un `SELECT` sur une autre table est refusé ; `psql -U postfix` lancé par un autre utilisateur du système est refusé (`peer`).
 - **Script** : `regex-mailpit.sh` rend la regex attendue pour les données du banc.
 
-**Sur la machine**, en plus de la table : `sudo -u postfix psql -d amnesic -c 'SELECT count(*) FROM postfix_accepted_domains'` répond ; `REVOKE` puis `GRANT` du droit du rôle `postfix` donnent `451` puis `550` pour un domaine hors base, sans toucher l'API.
+**Sur la machine**, en plus de la table et avec le même prérequis : `sudo -u postfix psql -d amnesic -c 'SELECT count(*) FROM postfix_accepted_domains'` répond ; `REVOKE` puis `GRANT` du droit du rôle `postfix` donnent `451` puis `550` pour un domaine hors base, sans toucher l'API.
 
 La table de vérité et les essais du banc entrent dans la CI de [8.9](008-09-ci-de-la-configuration-postfix.md). Le test depuis Internet est fait en [8.6](008-06-chaine-de-preproduction.md) et [9.1](009-01-recette-de-bout-en-bout.md).
 

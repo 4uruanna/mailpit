@@ -37,7 +37,7 @@ Pendant tout le jalon, la production ne change pas : Mailpit reçoit sur le port
 - analyse MIME complète (en-têtes, adresses, Bcc [D11](001-01-decisions-architecture.md), arbre, pièces, aperçu, [D12](001-01-decisions-architecture.md)) avec parité mesurée sur le corpus ;
 - worker et client HTTP, troncature, état `failed`, archive bornée, commandes d'exploitation, ping de santé ;
 - tests portés de la V1, injection de pannes, banc de bout en bout avec Postfix en conteneur, jobs CI ;
-- sur la machine : instance `amnesic-relay-preprod` démarrée ; instance `amnesic-relay` installée, base migrée, jamais démarrée ici ; fragment de sauvegarde du relais, configuration seulement ([D26](001-01-decisions-architecture.md)).
+- sur la machine : instance `amnesic-relay-preprod` démarrée ; instance `amnesic-relay` installée et mise à jour par `deploy-relay --sans-demarrage`, base migrée, jamais démarrée ici ; fragment de sauvegarde du relais, configuration seulement ([D26](001-01-decisions-architecture.md)).
 
 **Exclu** (et où c'est traité) :
 - bases `amnesic_relay*`, rôles, `pg_hba.conf`, surveillance du disque de PostgreSQL : [2.4](002-04-serveur-postgresql.md) ; mécanisme des sauvegardes : [2.5](002-05-sauvegardes-hors-de-la-maison.md) ;
@@ -62,13 +62,13 @@ Pendant tout le jalon, la production ne change pas : Mailpit reçoit sur le port
 | [7.1 — Application, configuration et déploiement](007-01-application-configuration-et-deploiement.md) | arbre de supervision, `RELAY_*` validées, journal V1, migrations, release, image, Quadlet, sonde, instances de la machine | [1.6](001-06-socle-elixir-et-ci.md) ; [1.2](001-02-essais-de-faisabilite.md) (E2) ; [2.4](002-04-serveur-postgresql.md) ; [3.9](003-09-release-proxy-tls-et-preproduction.md) et [8.1](008-01-installation-et-socle-sans-envoi.md) pour l'installation |
 | [7.2 — Serveur LMTP](007-02-serveur-lmtp.md) | session LMTP sur socket Unix, jamais de `5xx`, `250 2.0.0 <ID> mis en file`, refus temporaires liés à la base | 7.1 ; [1.2](001-02-essais-de-faisabilite.md) (E1, E2) |
 | [7.3 — File d'attente en PostgreSQL](007-03-file-d-attente-postgresql.md) | tables et migrations, écriture en une transaction, ID D9, `Created` D10, états, verrou, plafond | 7.2 ; [1.2](001-02-essais-de-faisabilite.md) (E3) ; [2.4](002-04-serveur-postgresql.md) |
-| [7.4 — En-têtes, adresses et encodages](007-04-en-tetes-adresses-et-encodages.md) | en-têtes, adresses, Bcc, dates, jeux de caractères à parité avec le corpus | 7.1 ; [1.5](001-05-corpus-mime-de-reference.md), [8.7](008-07-corpus-a-travers-postfix.md), [1.2](001-02-essais-de-faisabilite.md) (E4) |
+| [7.4 — En-têtes, adresses et encodages](007-04-en-tetes-adresses-et-encodages.md) | en-têtes, adresses, Bcc, dates, jeux de caractères à parité avec le corpus | 7.1 ; [1.5](001-05-corpus-mime-de-reference.md), [1.2](001-02-essais-de-faisabilite.md) (E4) ; [8.7](008-07-corpus-a-travers-postfix.md) pour la parité seulement |
 | [7.5 — Arbre MIME, pièces et aperçu](007-05-arbre-mime-pieces-et-apercu.md) | `Parts`, `Text`, `HTML`, `Snippet`, JSON complet figé dans la file | 7.3, 7.4 |
 | [7.6 — Worker et client de l'API](007-06-worker-et-client-api.md) | boucle de relais lue en base, backoff, classification, client HTTP durci | 7.1, 7.3, 7.5 ; [1.3](001-03-specification-du-contrat-v1.md) |
-| [7.7 — Troncature](007-07-troncature.md) | portage exact de `MessageTruncator` | 7.6 |
-| [7.8 — Refus, archive et commandes](007-08-refus-archive-et-commandes.md) | état `failed`, archive bornée, `status`, `retry-failed`, `resend`, `show`, `purge` | 7.3, 7.6 |
-| [7.9 — Ping de santé](007-09-ping-de-sante.md) | ping à cadence fixe, `pending` avec la file de Postfix (EC-23), écart d'horloge | 7.3, 7.6 ; [4.5](004-05-ping-de-sante.md) ; [5.9](005-09-utilisateurs-et-page-statut.md) pour la vérification en préproduction |
-| [7.10 — Tests et CI](007-10-tests-et-ci.md) | tests V1 portés, base de test, parité du corpus, injection de pannes, banc avec Postfix | 7.1 à 7.9 ; [8.7](008-07-corpus-a-travers-postfix.md) ; [4.11](004-11-compatibilite-sdk-et-parite.md) pour le job `v2-relay-api` |
+| [7.7 — Troncature](007-07-troncature.md) | portage exact de `MessageTruncator` | 7.5, 7.6 |
+| [7.8 — Refus, archive et commandes](007-08-refus-archive-et-commandes.md) | état `failed`, archive bornée, `status`, `retry-failed`, `resend`, `show`, `purge` | 7.1, 7.3, 7.6 |
+| [7.9 — Ping de santé](007-09-ping-de-sante.md) | ping à cadence fixe, `pending` avec la file de Postfix (EC-23), écart d'horloge | 7.1, 7.3, 7.6 ; [4.5](004-05-ping-de-sante.md) ; [5.9](005-09-utilisateurs-et-page-statut.md) pour la vérification en préproduction |
+| [7.10 — Tests et CI](007-10-tests-et-ci.md) | tests V1 portés, base de test, parité du corpus, injection de pannes, banc avec Postfix | 7.1 à 7.9 ; [1.4](001-04-suite-de-contrat-executable.md), [1.5](001-05-corpus-mime-de-reference.md), [1.6](001-06-socle-elixir-et-ci.md) ; [8.7](008-07-corpus-a-travers-postfix.md) (corpus et oracle, pour la parité seulement) ; [4.11](004-11-compatibilite-sdk-et-parite.md) pour le job `v2-relay-api` |
 
 ## Critères de sortie
 

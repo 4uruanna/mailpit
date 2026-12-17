@@ -1,6 +1,6 @@
 # Étape 3.1 — Projet, configuration et journal
 
-> **Jalon** : [Jalon 3 — API Phoenix : socle, données et hébergement](003-api-phoenix-socle-et-donnees.md) · **Dépend de** : [001-06](001-06-socle-elixir-et-ci.md) (squelette `v2/api`, CI), [001-03](001-03-specification-du-contrat-v1.md) (registre des écarts) · **Taille** : M
+> **Jalon** : [Jalon 3 — API Phoenix : socle et données](003-api-phoenix-socle-et-donnees.md) · **Dépend de** : [001-06](001-06-socle-elixir-et-ci.md) (squelette `v2/api`, CI), [001-03](001-03-specification-du-contrat-v1.md) (registre des écarts) · **Taille** : M
 
 ## Objectif
 
@@ -53,12 +53,13 @@ L'application Phoenix de `v2/api` ne démarre qu'avec une configuration valide. 
    | `webhook.allowed_ips` | `API_RELAY_ALLOWED_IPS` | liste vide = tout refusé ; chaque entrée validée par `IpMatcher` ([3.2](003-02-https-en-tetes-et-ip-cliente.md)) |
    | `webhook.max_body_size`, `max_attachment_size` | `API_MAX_BODY_SIZE`, `API_MAX_ATTACHMENT_SIZE` | octets > 0 |
    | `webhook.max_messages`, `max_age_days` | `API_MAX_MESSAGES`, `API_MAX_AGE_DAYS` | règles V1 |
-   | `webhook.storage_dir` | `API_STORAGE_DIR` | chemin absolu, `/` final retiré |
+   | `webhook.storage_dir` | aucune | obsolète : contenu des pièces en base ([D24](001-01-decisions-architecture.md), [3.5](003-05-pieces-jointes-en-postgresql.md)) ; l'API n'écrit aucun fichier |
    | `tokens.rate_limit` | `API_TOKEN_RATE_LIMIT` | entier ≥ 0 |
    | `app.session_lifetime`, `app.timezone` | `API_SESSION_LIFETIME`, `API_TIMEZONE` | 60 minimum ; fuseau connu de la base de fuseaux retenue en [3.4](003-04-schema-postgresql.md) |
    | `proxy.trusted_proxies`, `proxy.header` | `API_TRUSTED_PROXIES`, `API_PROXY_HEADER` | voir [3.2](003-02-https-en-tetes-et-ip-cliente.md) |
    | `log_file`, `log_max_size` | aucune | obsolètes : journald fait la rotation |
    | (nouveau) | `SECRET_KEY_BASE`, `PHX_HOST`, `PORT` | exigés par Phoenix en production |
+   | (nouveau) | `API_POOL_SIZE` | entier > 0, défaut 10 : connexions du Repo à PostgreSQL ; réduit en préproduction ([3.9](003-09-release-proxy-tls-et-preproduction.md)), dans le budget de connexions de [2.4](002-04-serveur-postgresql.md) |
    | (nouveau) | `API_UNIT_NAME` | nom de l'unité systemd de l'instance, cité par la page 500 (point 7) et par `cleanup` ([3.7](003-07-commandes-de-release.md)), et, par son suffixe (ce qui suit `amnesic-api`), par la page Statut de [5.9](005-09-utilisateurs-et-page-statut.md), qui nomme les unités des relais `mailpit-relay<s>` et `amnesic-relay<s>` ; défaut `amnesic-api`, `amnesic-api-preprod` en préproduction ([3.9](003-09-release-proxy-tls-et-preproduction.md)) |
    | (nouveau) | `API_DASHBOARD_BANNER` | facultative, absente par défaut ; texte brut de 300 caractères au plus, sinon configuration invalide ; bannière de chaque page du Dashboard, définie en [5.1](005-01-gabarit-design-system-et-securite.md) |
 
@@ -100,7 +101,7 @@ L'application Phoenix de `v2/api` ne démarre qu'avec une configuration valide. 
 ## Tests
 
 - **Portés** (ExUnit, CI de `v2/api`) :
-  - `SettingsTest` → `Amnesic.ConfigTest` : défauts, toutes les valeurs, normalisation de `base_path`. Chacun des 28 cas invalides est porté avec son message, adapté au type texte des variables (`'1000'`, `'7200'`, `'120'` et `'false'` deviennent valides), ou déclaré obsolète avec sa raison : les 4 cas `db.*` deviennent « `DATABASE_URL` absente ou illisible », les 3 cas `log_max_size` disparaissent avec le réglage, et les cas « pas un texte » ou « pas une liste » n'ont plus de sens ;
+  - `SettingsTest` → `Amnesic.ConfigTest` : défauts, toutes les valeurs, normalisation de `base_path`. Chacun des 28 cas invalides est porté avec son message, adapté au type texte des variables (`'1000'`, `'7200'`, `'120'` et `'false'` deviennent valides), ou déclaré obsolète avec sa raison : les 4 cas `db.*` deviennent « `DATABASE_URL` absente ou illisible », les 3 cas `log_max_size` et les assertions sur `storage_dir` (défaut, `/` final retiré) disparaissent avec leurs réglages, et les cas « pas un texte » ou « pas une liste » n'ont plus de sens ;
   - `testExampleConfigIsValid` → le fichier d'exemple des variables publié dans le README de `v2/api` se charge sans erreur et donne les défauts ;
   - `ErrorResponsesTest` : `/v1/inconnue`, `/v1/messages/inconnu/autre`, `/v1/application`, `/v1/apps/messages` et `/` → `404` JSON sans CSP ; `PUT /v1/messages` → `405` avec `Allow` contenant `GET` ; base injoignable → `500` JSON sans `SQLSTATE` ; avec `API_BASE_PATH=/api`, `/api/v1/app/inconnue` → `404` `text/html; charset=utf-8` avec le lien `href="/api/v1/app"` ; `/v1/app/inconnue` hors préfixe → JSON.
 - **Nouveaux** :
@@ -126,5 +127,5 @@ L'application Phoenix de `v2/api` ne démarre qu'avec une configuration valide. 
 
 - `Plug.Parsers` dans l'Endpoint lirait le corps avant les contrôles HTTPS, IP et jeton ([004-01](004-01-authentification-du-relais.md)). Sa limite par défaut de 8 000 000 octets (à vérifier) et son `RequestTooLargeError` ne correspondent pas au `413` du contrat.
 - `Phoenix.Router` ne fait pas de `405` natif et ignore la barre finale. Sans les plugs 6, `/v1/messages/` serait servi comme la liste.
-- Ecto journalise les paramètres de ses requêtes au niveau debug. Les empreintes `token_hash` n'y sont pas des secrets, mais un futur `INSERT` contenant un haché de mot de passe en serait un : à couvrir par le test du journal.
+- Ecto journalise les paramètres de ses requêtes au niveau debug. Les empreintes `token_hash` n'y sont pas des secrets, mais un futur `INSERT` contenant un haché de mot de passe en serait un : à couvrir par le test du journal. Le contenu d'une pièce, écrit en `bytea` ([3.5](003-05-pieces-jointes-en-postgresql.md)), y serait aussi recopié : plusieurs Mio de mail dans journald. Le test du journal inclut donc l'écriture d'une pièce.
 - La configuration est lue une seule fois au démarrage, et non à chaque requête comme en V1. Changer une variable demande un redémarrage, à documenter en [3.9](003-09-release-proxy-tls-et-preproduction.md).

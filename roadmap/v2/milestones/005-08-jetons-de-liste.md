@@ -31,7 +31,7 @@ Les jetons créés par Phoenix et ceux repris de la V1 sont indiscernables pour 
   - il est affiché seulement si `list_id` est celui de la page. Ouvrir une autre liste le perd ; `?auto=1` ne le prend pas ([`Session.php`](../../../api/src/Dashboard/Session.php)) ;
   - carte : « Copiez ce jeton maintenant : il ne sera plus jamais affiché. », « À envoyer dans l'en-tête `Authorization: Bearer …` des appels à l'API. Il voit les mails des adresses de cette liste. », `<code class="code secret" data-copy-source>mpt_…</code>` et bouton Copier (`data-copy`) ;
   - puis « Les 5 derniers mails d'une adresse de la liste : » et `curl -s -H 'Authorization: Bearer mpt_…' 'https://api.mondomaine.fr/v1/messages?address=qa-essai@acme.test.mondomaine.fr&amp;limit=5'` ;
-  - origine = `HttpsDetector::origin` (frontal OVH compris), chemin préfixé par `base_path` ;
+  - origine = `HttpsDetector::origin` (avec la détection propre à l'hébergement OVH Perso), chemin préfixé par `base_path` ;
   - adresse d'exemple : la première entrée affichée de la liste, sinon le premier motif d'équipe `p*@d`, sinon `adresse@exemple.fr`, avec `*` remplacé par `essai`.
 - **Onglet** :
   - texte « Un jeton lit et supprime, par l'API, les mails des adresses de cette liste. Chaque membre de l'équipe peut en créer ; seuls son créateur et les managers le suppriment. Un jeton suit son créateur : il est supprimé dès que celui-ci ne voit plus l'équipe (retiré de l'équipe ou de l'organisation, compte supprimé…). » ;
@@ -88,7 +88,7 @@ Les jetons créés par Phoenix et ceux repris de la V1 sont indiscernables pour 
 | Création par tout compte qui voit l'équipe ; nom de 1 à 255 caractères après `trim` | Identique | — |
 | NUL interne gardé ; UTF-8 invalide : erreur d'insertion (à vérifier) | NUL retiré ; UTF-8 invalide refusé par flash | EC-29 |
 | Jeton affiché une fois, sur la page de sa liste ; perdu si on ouvre une autre liste ; `?auto=1` ne le prend pas | Identique ; secret gardé côté serveur ([D22](001-01-decisions-architecture.md)) | — |
-| Exemple `curl` en `https://`, détection par le frontal OVH | `origin/1` par le proxy de confiance | — (obsolète : plus de frontal OVH, [3.2](003-02-https-en-tetes-et-ip-cliente.md), [D4](001-01-decisions-architecture.md)) |
+| Exemple `curl` en `https://`, détection propre à OVH Perso | `origin/1` par le proxy de confiance (nginx de la machine) | — (cas OVH Perso obsolète : l'API quitte OVH Perso, [3.2](003-02-https-en-tetes-et-ip-cliente.md), [D4](001-01-decisions-architecture.md)) |
 | Suppression : `404` / `403` / succès, textes et journal | Identique | — |
 | Jeton créé pendant la perte d'accès de son créateur : peut survivre | Impossible (verrous `FOR SHARE`) | EC-28 (course fermée) |
 | `/v1/app/tokens*` → `404`, rien journalisé | Identique | — |
@@ -121,7 +121,7 @@ Les jetons créés par Phoenix et ceux repris de la V1 sont indiscernables pour 
 
 ## Points d'attention
 
-> 🔒 Le clair reste dans `dashboard_sessions.one_time` jusqu'à la page suivante. Il est effacé à l'affichage, à la déconnexion et à la purge des sessions ([3.6](003-06-retention-et-maintenance.md)). Il n'entre pas dans les sauvegardes : le jeu « configuration » de [3.8](003-08-serveur-postgresql-et-sauvegardes.md) exclut les données de `dashboard_sessions`, en plus des tables de [D26](001-01-decisions-architecture.md), et aucun autre jeu ne copie la base. Il peut en revanche rester quelque temps dans les fichiers de PostgreSQL du serveur (journaux WAL, lignes mortes avant `VACUUM`, à vérifier) : risque accepté, ces fichiers ne quittent pas le serveur.
+> 🔒 Le clair reste dans `dashboard_sessions.one_time` jusqu'à la page suivante. Il est effacé à l'affichage, à la déconnexion et à la purge des sessions ([3.6](003-06-retention-et-maintenance.md)). Il n'entre pas dans les sauvegardes hors de la maison ([2.5](002-05-sauvegardes-hors-de-la-maison.md)) : le fragment de l'API ([3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) exclut les données de `dashboard_sessions`, en plus des tables de [D26](001-01-decisions-architecture.md), et aucun fragment ne copie le dossier de données de PostgreSQL. Il peut en revanche rester quelque temps dans les fichiers de PostgreSQL de la machine (journaux WAL, lignes mortes avant `VACUUM`, à vérifier) : risque accepté, ces fichiers ne quittent pas la machine.
 
 - **Ordre des verrous.** `FOR SHARE` sur `users`, `organization_members` et `team_members` est compatible avec l'ordre organisation → équipe → liste de [5.6](005-06-organisations-domaines-et-membres.md) et [5.7](005-07-equipes-listes-et-abonnements.md) : la création ne verrouille ni l'organisation ni la liste.
 - **Seau de requêtes.** Un nouveau jeton part avec un seau plein ([4.7](004-07-limite-de-requetes.md)). Recréer des jetons contourne donc la limite, comme en V1.

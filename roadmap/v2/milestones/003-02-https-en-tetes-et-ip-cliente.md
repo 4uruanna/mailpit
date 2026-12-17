@@ -1,6 +1,6 @@
 # Étape 3.2 — HTTPS, en-têtes et IP cliente
 
-> **Jalon** : [Jalon 3 — API Phoenix : socle, données et hébergement](003-api-phoenix-socle-et-donnees.md) · **Dépend de** : [3.1 — Projet, configuration et journal](003-01-projet-configuration-et-journal.md) · **Taille** : M
+> **Jalon** : [Jalon 3 — API Phoenix : socle et données](003-api-phoenix-socle-et-donnees.md) · **Dépend de** : [3.1 — Projet, configuration et journal](003-01-projet-configuration-et-journal.md) · **Taille** : M
 
 ## Objectif
 
@@ -42,7 +42,7 @@ Avant tout routage et toute lecture du corps, l'API Phoenix refuse ou redirige l
 
    Préfixe : chiffres seulement. `::ffff:0:0/96` est ramené à l'IPv4 des deux côtés. `match?/2` rend `false`, sans lever, pour une IP testée illisible ou contenant `/`.
 2. **`AmnesicWeb.Plugs.ClientIp`** : lit `conn.remote_ip` (tuple, converti par `:inet.ntoa/1`) et, si c'est un proxy de confiance, l'en-tête `API_PROXY_HEADER`. Il applique la règle de droite à gauche de la V1 et pose `conn.assigns.client_ip` (chaîne telle que reçue, nettoyée) et `conn.assigns.from_trusted_proxy`. Ne pas utiliser `Plug.RewriteOn` ni le `remote_ip` de Phoenix, qui ne connaissent pas la liste de proxys.
-3. **`AmnesicWeb.Https`** : `https?/1` applique la règle du proxy de confiance (dernière valeur de `X-Forwarded-Proto`), sinon `conn.scheme == :https`. `origin/1` donne `https://hôte` sans port, pour les exemples `curl` ([005-08](005-08-jetons-de-liste.md)). La règle « `SERVER_PORT` 443 sans `HTTPS` » ne sert qu'au frontal OVH et devient obsolète.
+3. **`AmnesicWeb.Https`** : `https?/1` applique la règle du proxy de confiance (dernière valeur de `X-Forwarded-Proto`), sinon `conn.scheme == :https`. `origin/1` donne `https://hôte` sans port, pour les exemples `curl` ([005-08](005-08-jetons-de-liste.md)). La règle « `SERVER_PORT` 443 sans `HTTPS` » ne sert qu'à l'hébergement OVH Perso et devient obsolète.
 4. **`AmnesicWeb.Plugs.ForceHttps`**, branché dans l'Endpoint après `ClientIp` et avant `BasePath`, le routeur et tout parseur :
    - en clair, `GET`/`HEAD` avec `Host` → `301`. `Location` = `https://` + hôte sans port + `request_path` complet (`base_path` compris) + `?query` si présente. Pas de HSTS. Ligne `[https] … redirigé ; …` seulement si `Authorization` est présent, sans sa valeur ;
    - autre méthode, ou `Host` absent → `403` JSON avec le texte V1 et `halt`, sans lire le corps. La ligne `[https] requête en clair refusée …` est toujours écrite, avec le suffixe V1 si `Authorization` est présent. Il s'applique aussi sous `/v1/app` : la V1 répondait déjà en JSON avant le routage ;
@@ -61,7 +61,7 @@ Avant tout routage et toute lecture du corps, l'API Phoenix refuse ou redirige l
 | `403` JSON pour toute autre méthode, corps jamais lu (HTTPS-02) | Identique ; le plug arrête la requête avant tout parseur | — |
 | HSTS `max-age=31536000`, gardé s'il existe (HTTPS-03) | Identique, posé par Phoenix seulement (pas par le proxy) | — |
 | `force_https = false` (HTTPS-06) | `API_FORCE_HTTPS=false` | Exploitation (README) : nom seulement |
-| Détection par `HTTPS`/`SERVER_PORT` (frontal OVH) | `conn.scheme` ou proxy de confiance | Obsolète : plus d'OVH ([D4](001-01-decisions-architecture.md)) |
+| Détection par `HTTPS`/`SERVER_PORT` (hébergement OVH Perso) | `conn.scheme` ou proxy de confiance | Obsolète : plus d'OVH Perso ([D4](001-01-decisions-architecture.md)) |
 | Double redirection Apache (HTTPS-07) | Aucune ; le proxy ne redirige pas ([3.9](003-09-release-proxy-tls-et-preproduction.md)) | Obsolète |
 | IP cliente de droite à gauche, proxys de confiance seulement (IP-01) | Identique | — |
 | `IpMatcher` : CIDR, IPv4 mappée, familles distinctes, liste vide = refus (IP-02) | Identique, mêmes messages | — |
@@ -74,7 +74,7 @@ Avant tout routage et toute lecture du corps, l'API Phoenix refuse ou redirige l
 - **Portés** (ExUnit avec `Plug.Test`, CI) :
   - les 8 tests de `ForceHttpsMiddlewareTest`, avec leurs jeux de données, dont « jeton envoyé en clair journalisé sans sa valeur » et « HSTS existant gardé » ;
   - les 6 tests de `ForceHttpsTest`. Le test « relais en clair : rien n'est enregistré » est écrit ici avec une route du relais en `501`, puis renforcé en [004-03](004-03-enregistrement-idempotent.md) ;
-  - `HttpsDetectorTest` : les cas fondés sur `HTTPS`/`SERVER_PORT` deviennent des cas sur `conn.scheme`, le cas « port 443 (frontal OVH) » est supprimé avec sa raison, les cas de proxy sont gardés tels quels ;
+  - `HttpsDetectorTest` : les cas fondés sur `HTTPS`/`SERVER_PORT` deviennent des cas sur `conn.scheme`, le cas V1 du port 443 sans `HTTPS` (propre à OVH Perso) est supprimé avec sa raison, les cas de proxy sont gardés tels quels ;
   - `ClientIpResolverTest` (11 cas, en-tête `X-Real-IP`, `from_trusted_proxy`) ;
   - `IpMatcherTest` (24 + 9 cas, messages compris).
 - **Nouveaux** :
@@ -88,7 +88,7 @@ Avant tout routage et toute lecture du corps, l'API Phoenix refuse ou redirige l
 ## Critères d'acceptation
 
 - [ ] Tous les cas portés passent en CI, avec les textes de réponse et de journal identiques à la V1.
-- [ ] `curl -i http://<préproduction>/v1/messages` donne `301` et `Location: https://…/v1/messages`. `curl -i -X POST http://…/v1/messages` donne `403` avec le texte V1 ([3.9](003-09-release-proxy-tls-et-preproduction.md)).
+- [ ] Sur la machine, à travers nginx (`curl --resolve api-preprod.mondomaine.fr:80:127.0.0.1`), `curl -i http://api-preprod.mondomaine.fr/v1/messages` donne `301` et `Location: https://api-preprod.mondomaine.fr/v1/messages`, et `curl -i -X POST …` donne `403` avec le texte V1 ([3.9](003-09-release-proxy-tls-et-preproduction.md)).
 - [ ] Une requête du relais depuis une IP non autorisée laisse la ligne `[ip-filter] requête refusée depuis « IP » : POST /v1/messages` dans journald.
 - [ ] Aucune réponse de l'API, sauf sous `/v1/app`, ne manque des trois en-têtes de sécurité (test sur toutes les routes déclarées).
 
@@ -96,6 +96,7 @@ Avant tout routage et toute lecture du corps, l'API Phoenix refuse ou redirige l
 
 - `Plug.SSL` redirige les `POST` en `307` (à vérifier, essai [001-02](001-02-essais-de-faisabilite.md)) et lit `X-Forwarded-Proto` sans liste de proxys : il ne doit pas être utilisé, ni par `force_ssl` dans la configuration de l'Endpoint.
 - Si le proxy inverse réécrit ou ajoute `X-Forwarded-For`, seule sa dernière valeur est sûre. Il faut que `API_TRUSTED_PROXIES` corresponde exactement à l'adresse vue par Bandit (réseau Podman, [3.9](003-09-release-proxy-tls-et-preproduction.md)).
-- Bandit peut répondre lui-même `400` à une requête HTTP/1.1 sans `Host`, avant tout plug (à vérifier). Le cas « `Host` absent → `403` » ne se teste alors qu'avec `Plug.Test` ou en HTTP/1.0 : l'écart, s'il existe, devient une nouvelle entrée du registre de [1.3](001-03-specification-du-contrat-v1.md), au numéro libre suivant (EC-31 et au-delà).
+- Bandit peut répondre lui-même `400` à une requête HTTP/1.1 sans `Host`, avant tout plug (à vérifier). Le cas « `Host` absent → `403` » ne se teste alors qu'avec `Plug.Test` ou en HTTP/1.0 : l'écart, s'il existe, devient une nouvelle entrée du registre de [1.3](001-03-specification-du-contrat-v1.md), au numéro libre suivant (EC-34 et au-delà).
 - `conn.remote_ip` d'un client IPv6 peut arriver en forme mappée : la sortie de `:inet.ntoa/1` sur `::ffff:a.b.c.d` est à vérifier, car elle alimente `source_ip` et la clé `ip_key` de l'anti-force brute ([005-04](005-04-connexion-inscription-et-mots-de-passe.md)).
-- Le relais PHP de préproduction atteindra l'API par un chemin réseau propre (NAT ou `AddHost=`). L'IP réellement observée, relevée dans la ligne `[ip-filter]`, est celle à mettre dans `API_RELAY_ALLOWED_IPS` ([3.9](003-09-release-proxy-tls-et-preproduction.md)).
+- Les relais tournent sur la même machine que l'API et la joignent par résolution locale (`AddHost=`, [2.3](002-03-box-dns-et-resolution-locale.md)), sans passer par la box. L'IP réellement observée, celle du conteneur du relais sur son réseau Podman (à vérifier), relevée dans la ligne `[ip-filter]`, est celle à mettre dans `API_RELAY_ALLOWED_IPS` ([3.9](003-09-release-proxy-tls-et-preproduction.md)).
+- La box ne redirige pas le port 80 ([D4](001-01-decisions-architecture.md)) : le `301` et le `403` en clair restent servis par ce plug, mais ne sont joignables que depuis la machine et le banc. Une URL `http://` venue d'Internet n'aboutit donc plus : c'est l'écart EC-31 du registre de [1.3](001-03-specification-du-contrat-v1.md), visible au jalon 6 et traité en [3.9](003-09-release-proxy-tls-et-preproduction.md).

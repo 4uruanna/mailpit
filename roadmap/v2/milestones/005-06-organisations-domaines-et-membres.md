@@ -4,7 +4,7 @@
 
 ## Objectif
 
-Sous `/v1/app/organizations…`, le Dashboard Phoenix fait tout ce que fait la V1 pour les organisations. Les super administrateurs les créent, les listent, les suppriment et leur donnent des domaines. Les administrateurs d'organisation gèrent les membres et leurs rôles. URL, codes, redirections `303`, textes des flashs et lignes de journal restent ceux de la V1. Deux changements volontaires : les courses sur les domaines sont fermées par un verrou sur la ligne de l'organisation, et les textes d'aide ne citent plus Mailpit. Pour le vérifier : les tests portés de `OrganizationsTest` et `OrganizationRepositoryTest` sont verts, ainsi que les tests concurrents ajoutés ici.
+Sous `/v1/app/organizations…`, le Dashboard Phoenix fait tout ce que fait la V1 pour les organisations. Les super administrateurs les créent, les listent, les suppriment et leur donnent des domaines. Les administrateurs d'organisation gèrent les membres et leurs rôles. URL, codes, redirections `303`, textes des flashs et lignes de journal restent ceux de la V1. Deux changements volontaires : les courses sur les domaines sont fermées par un verrou sur la ligne de l'organisation, et les textes d'aide ne citent plus Mailpit. Les aides sur les domaines disent vrai des deux côtés de la bascule de la réception : avant le jalon 9, Mailpit n'accepte un domaine que si sa regex, tenue à la main, le couvre ; à partir du jalon 9, Postfix lit les domaines saisis ici dans PostgreSQL dès leur ajout ([D20](001-01-decisions-architecture.md)). Pour le vérifier : les tests portés de `OrganizationsTest` et `OrganizationRepositoryTest` sont verts, ainsi que les tests concurrents ajoutés ici.
 
 ## Existant V1
 
@@ -39,7 +39,8 @@ Sous `/v1/app/organizations…`, le Dashboard Phoenix fait tout ce que fait la V
   - retrait : « Vous ne pouvez pas vous retirer vous-même de l'organisation. » (sauf super administrateur). Dans une transaction : désabonnement des listes de l'organisation, retrait de ses équipes, retrait de l'organisation, purge des jetons. Message : « « x » retiré de l'organisation, de ses équipes et de leurs listes. Les jetons qu'il avait créés pour les listes qu'il ne voit plus sont supprimés. ».
 - **Suppression** (ORG-DELETE, DAT-ORG-05) : une seule requête ; les cascades emportent domaines, membres, équipes, listes, adresses, abonnés et jetons. `303` vers `/v1/app/organizations`, « Organisation « x » supprimée, avec ses équipes, leurs listes et leurs jetons (les mails restent). ».
 - **Journal** : `[organizations] organisation « x » créée, domaine d par « u »`, `… : domaine d ajouté`, `… : « y » devient admin`, etc.
-- **Textes qui citent Mailpit** : aide de création ([`organizations.php`](../../../api/templates/organizations.php) l.40, avec `MP_SMTP_ALLOWED_RECIPIENTS`) ; aide des domaines ([`organization-settings.php`](../../../api/templates/organization-settings.php) l.80) ; boîte vide ([`organization.php`](../../../api/templates/organization.php) l.62). Les deux aides sont corrigées en V1 au jalon 2 ([002-12](002-12-bascule-documentation-et-observation.md)).
+- **Acceptation SMTP** (DOM-02, DOM-03 de l'inventaire 06, [Brancher un domaine](../../../api/README.md#brancher-un-domaine)) : attribuer un domaine à une organisation ne fait que **répartir** les mails déjà reçus. Pour que ses mails arrivent, il faut un enregistrement MX vers le serveur ([Partie 2](../../../docs/mailpit/02-ovh-dns-zone.md#plusieurs-domaines--organisations)) et que la regex `MP_SMTP_ALLOWED_RECIPIENTS` de Mailpit l'accepte, modifiée à la main puis `systemctl restart mailpit` ([Partie 1](../../../docs/mailpit/01-podman.md#plusieurs-domaines)). La regex du tutoriel accepte tous les sous-domaines du domaine de test ; celle retenue en production, un seul niveau (à vérifier sur la machine). Un domaine retiré du Dashboard reste accepté par Mailpit (EC-21).
+- **Textes qui citent Mailpit** : aide de création ([`organizations.php`](../../../api/templates/organizations.php) l.40, avec `MP_SMTP_ALLOWED_RECIPIENTS`) ; aide des domaines ([`organization-settings.php`](../../../api/templates/organization-settings.php) l.80) ; boîte vide ([`organization.php`](../../../api/templates/organization.php) l.62). La V1 les garde jusqu'à son retrait : sa réception ne change pas avant le jalon 9.
 - **Tests** :
   - [`OrganizationsTest`](../../../api/tests/Http/OrganizationsTest.php) : `testSuperAdministratorCreatesOrganizationsAndGivesThemDomains`, `testOnlyASuperAdministratorCreatesDeletesAndGivesDomains`, partie « membres » de `testOrganizationAdministratorManagesMembersAndTeams`, `testOrganizationSettingsAreSplitIntoTabs`, partie « organisations » de `testOrganizationPagesAreClosedToOtherAccounts` ;
   - [`OrganizationRepositoryTest`](../../../api/tests/Integration/OrganizationRepositoryTest.php) (8 tests).
@@ -80,15 +81,17 @@ Sous `/v1/app/organizations…`, le Dashboard Phoenix fait tout ce que fait la V
    - vrais formulaires `POST` avec jeton CSRF, aucun script ni style en ligne ([D13](001-01-decisions-architecture.md)).
 
    L'onglet `mails` et `…/messages/{messageId}` utilisent la boîte et la page de mail de [5.5](005-05-accueil-et-mails.md), avec le contexte construit ici : `within`, fil d'Ariane, membre ou non. L'onglet `teams` des paramètres liste les équipes ; son formulaire de création vient avec [5.7](005-07-equipes-listes-et-abonnements.md).
-6. **Textes neutres**, vrais avec et sans Mailpit, relus en [008-07](008-07-documentation-du-relais-et-textes.md) :
+6. **Textes neutres**, relus et figés en [9.6](009-06-documentation-de-la-reception.md). Les aides sur les domaines et les confirmations de retrait ont deux versions, car l'acceptation SMTP change au jalon 9 :
 
-   | Où | V1 | V2 |
-   |---|---|---|
-   | Aide de création | « … ses mails doivent déjà arriver dans Mailpit (enregistrement MX, et `MP_SMTP_ALLOWED_RECIPIENTS`). » | « Un sous-domaine du domaine de test, ou tout autre domaine : ses mails doivent déjà arriver sur le serveur de réception (enregistrement MX vers le serveur, domaine accepté par le serveur). » |
-   | Aide des domaines | « Ses mails doivent déjà arriver dans Mailpit : … `MP_SMTP_ALLOWED_RECIPIENTS`. 20 domaines au plus. » | « Ses mails doivent déjà arriver sur le serveur de réception : enregistrement MX vers le serveur, et domaine accepté par le serveur (à demander à son administrateur). 20 domaines au plus. » |
-   | Boîte vide | « … après leur arrivée dans Mailpit. » | « … après leur arrivée sur le serveur de réception. » |
+   | Où | V1 | V2 jusqu'au jalon 9 (Mailpit reçoit) | V2 à partir du jalon 9 (posée par 9.6) |
+   |---|---|---|---|
+   | Aide de création | « … ses mails doivent déjà arriver dans Mailpit (enregistrement MX, et `MP_SMTP_ALLOWED_RECIPIENTS`). » | « Un sous-domaine du domaine de test, ou tout autre domaine : ses mails doivent déjà arriver sur le serveur de réception (enregistrement MX vers le serveur, domaine accepté par le serveur). » | « Un sous-domaine du domaine de test, ou tout autre domaine : le serveur de réception accepte ses mails dès la création ; il lui faut seulement un enregistrement MX vers le serveur. » |
+   | Aide des domaines | « Ses mails doivent déjà arriver dans Mailpit : … `MP_SMTP_ALLOWED_RECIPIENTS`. 20 domaines au plus. » | « Ses mails doivent déjà arriver sur le serveur de réception : enregistrement MX vers le serveur, et domaine accepté par le serveur (à demander à son administrateur). 20 domaines au plus. » | « Le serveur de réception accepte les mails d'un domaine dès son ajout ici : il lui faut seulement un enregistrement MX vers le serveur. Dès son retrait, ils sont refusés (erreur 550 à l'expéditeur), sauf pour un sous-domaine direct du domaine de test. 20 domaines au plus. » |
+   | Confirmation de retrait d'un domaine | « Retirer le domaine d ? Ses adresses quittent les listes des équipes. Les mails restent. » | identique | « … Les mails restent. Ses nouveaux mails seront refusés (550), sauf pour un sous-domaine direct du domaine de test. » |
+   | Confirmation de suppression d'une organisation | « Supprimer l'organisation « x » ? Ses équipes, leurs listes et leurs jetons sont supprimés. Les mails restent. » | identique | « … Les mails restent. Les nouveaux mails vers ses domaines seront refusés (550), sauf pour un sous-domaine direct du domaine de test. » |
+   | Boîte vide | « … après leur arrivée dans Mailpit. » | « … après leur arrivée sur le serveur de réception. » | identique |
 
-   [002-12](002-12-bascule-documentation-et-observation.md) a déjà rendu ces deux aides neutres dans la V1, au jalon 2 : on reprend ses textes mot pour mot, et ce tableau n'est qu'une proposition s'ils manquent.
+   La première version reste vraie entre la bascule ([9.3](009-03-bascule-de-production.md)) et 9.6 : le domaine est alors accepté sans rien demander, la démarche devient seulement inutile ; les confirmations ne préviennent pas encore du refus, sans rien dire de faux. Les deux versions sont dans le code dès cette étape. Un seul réglage de l'application choisit celle qui est rendue : `config :amnesic, :reception_postfix` dans `config/config.exs` (booléen, nom à fixer), lu au rendu, `false` jusqu'à 9.6, qui le passe à `true`. [5.10](005-10-documentation-integree.md) s'en sert aussi.
 7. **Journal** : mêmes lignes `[organizations] … par « u »` par `Logger.info`, préfixe du catalogue de [3.1](003-01-projet-configuration-et-journal.md).
 
 ## Comportements à préserver
@@ -105,7 +108,9 @@ Sous `/v1/app/organizations…`, le Dashboard Phoenix fait tout ce que fait la V
 | Pas de changement de rôle ni de retrait de soi (sauf super administrateur) | Identique | — |
 | Retrait ou rétrogradation : purge des jetons dans la même transaction | Identique (`Ecto.Multi`) | — |
 | Suppression : les mails restent | Identique | — |
-| Aides citant Mailpit et `MP_SMTP_ALLOWED_RECIPIENTS` | Textes neutres (« serveur de réception ») | EC-26 ([D18](001-01-decisions-architecture.md)) |
+| Aides citant Mailpit et `MP_SMTP_ALLOWED_RECIPIENTS` | Textes neutres (« serveur de réception »), en deux versions (point 6) | EC-26 ([D18](001-01-decisions-architecture.md)) |
+| Confirmations de retrait d'un domaine et de suppression d'une organisation | Identiques jusqu'au jalon 9 ; ensuite, elles préviennent du refus en `550` (point 6) | EC-26, suite d'EC-21 |
+| Domaine ajouté ou retiré : aucun effet sur l'acceptation SMTP (DOM-03) | Identique jusqu'au jalon 9 ; ensuite, accepté ou refusé par Postfix dès la requête suivante, lu dans la vue de [4.10](004-10-vue-des-domaines-acceptes.md) | EC-21, EC-22 (vérifiés en [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md) et [9.1](009-01-recette-de-bout-en-bout.md)) |
 | Journal `[organizations]` | Identique, dans journald | — |
 
 ## Tests
@@ -118,13 +123,14 @@ Les tests tournent en CI dans le job `v2-api` ([001-06](001-06-socle-elixir-et-c
 - **Nouveaux**, `RealDbCase`, étiquette `:db_reel` :
   - organisation à 1 domaine, 25 ajouts simultanés (`Task.async_stream`) → exactement 20 domaines, les autres `:limit` ;
   - deux organisations ajoutent le même domaine en même temps → `:added` et `:taken`, jamais de `500` ;
-  - deux retraits simultanés des deux derniers domaines → il en reste un.
+  - deux retraits simultanés des deux derniers domaines → il en reste un ;
+  - domaine ajouté, retiré, organisation supprimée par les actions de l'étape : la vue `postfix_accepted_domains` de [4.10](004-10-vue-des-domaines-acceptes.md) le rend, puis ne le rend plus, dès le commit (test ajouté dès que 4.10 est livrée).
 - **Nouveaux**, unitaires et HTTP :
   - `clean_name/2` : espace insécable, `U+200B`, tabulation, 100 et 101 points de code avec accents combinés ; `trim/1` : les six caractères retirés en tête et en fin, l'espace insécable gardé, la casse gardée ;
   - `Acme` existe, `ACMÉ` est refusé avec le nom saisi dans le message ;
   - retrait d'un domaine quand une liste contient un motif à plusieurs `@` (cas non couvert en V1) ;
   - `/v1/app/organizations/12345678901` → `404` « Organisation inconnue. », `/v1/app/organizations/abc` → `404` « Page introuvable » ;
-  - aucune page de l'étape ne contient « Mailpit » ;
+  - aucune page de l'étape ne contient « Mailpit » ; chaque aide et chaque confirmation de retrait du point 6 est rendue dans ses deux versions, réglage `:reception_postfix` à `false` puis à `true` (`Application.put_env/3`) ;
   - le contrôle de [5.1](005-01-gabarit-design-system-et-securite.md) (aucun script ni style en ligne) passe sur chaque page.
 - **Journal** : `ExUnit.CaptureLog` vérifie `[organizations] organisation « Acme » créée, domaine acme.mail.test.fr par « root »`.
 
@@ -133,13 +139,14 @@ Les tests tournent en CI dans le job `v2-api` ([001-06](001-06-socle-elixir-et-c
 - [ ] Toutes les routes du tableau répondent comme en V1 (codes, cibles `303`, textes) dans les tests portés, verts en CI.
 - [ ] Les trois tests concurrents passent dix fois de suite en CI (`--repeat-until-failure 10`, option de `mix test` à vérifier sur la version d'Elixir retenue).
 - [ ] Retirer un membre ou le rétrograder supprime, dans la même transaction, les jetons qu'il a créés pour des listes qu'il ne voit plus ; l'API répond `401` à l'appel suivant.
-- [ ] Les textes d'aide ne citent ni Mailpit ni `MP_SMTP_ALLOWED_RECIPIENTS` ; la liste des textes à relire est transmise à [008-07](008-07-documentation-du-relais-et-textes.md).
-- [ ] Les écarts EC-25, EC-26 et EC-28 sont à jour au registre de [001-03](001-03-specification-du-contrat-v1.md).
+- [ ] Les textes d'aide ne citent ni Mailpit ni `MP_SMTP_ALLOWED_RECIPIENTS` ; leurs deux versions et la liste des textes à relire sont transmises à [9.6](009-06-documentation-de-la-reception.md).
+- [ ] Les écarts EC-25, EC-26 et EC-28 sont à jour au registre de [1.3](001-03-specification-du-contrat-v1.md) ; EC-26 y cite les deux versions des aides et des confirmations de retrait.
 
 ## Points d'attention
 
-- **Domaine déclaré, mail refusé.** Jusqu'à [008-06](008-06-domaines-synchronises.md), Postfix ne connaît pas les domaines saisis dans le Dashboard ([D20](001-01-decisions-architecture.md)). Un sous-domaine direct du domaine de test est déjà accepté. Un domaine externe, lui, doit être ajouté à la main dans la table de Postfix ([002-02](002-02-domaines-acceptes.md)), sinon ses mails sont refusés au `RCPT TO`. L'aide le dit sans nommer d'outil ; la procédure est dans le README de l'API ([006-06](006-06-documentation-de-l-api-phoenix.md)).
-- **Suppression et synchronisation.** Une fois [008-06](008-06-domaines-synchronises.md) en place, supprimer une organisation retire aussi ses domaines de Postfix. Les retraits bornés de 008-06 protègent d'une fausse manœuvre ; le `data-confirm` de suppression le rappelle.
+- **Domaine déclaré, mail refusé, jusqu'au jalon 9.** La production reçoit par Mailpit : un domaine externe saisi ici n'est accepté qu'une fois ajouté à la main à la regex de Mailpit, et un sous-domaine du domaine de test seulement si la regex de production le couvre (un niveau, DOM-02). L'aide le dit sans nommer d'outil ; la procédure est celle de la section « Brancher un domaine » du README V1, que le README de l'API reprend ([6.6](006-06-documentation-de-l-api-phoenix.md)).
+- **À partir du jalon 9.** Postfix lit les domaines saisis ici dans la vue `postfix_accepted_domains` ([4.10](004-10-vue-des-domaines-acceptes.md), lue en [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md)) : accepté dès la requête SMTP qui suit son ajout, refusé dès celle qui suit son retrait ou la suppression de l'organisation (EC-21), sous-domaine à deux niveaux accepté s'il est déclaré (EC-22). Le domaine de test et un niveau de sous-domaine restent acceptés par la base statique de Postfix, même sans organisation (mails « non attribués », [D20](001-01-decisions-architecture.md)). Le Dashboard n'a rien d'autre à faire : il écrit en base, Postfix lit.
+- **Retrait prévenu à partir du jalon 9.** Retirer un domaine ou supprimer son organisation fait refuser ses mails en `550` dès la requête suivante, et l'expéditeur ne réessaie pas ([4.10](004-10-vue-des-domaines-acceptes.md), [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md)). La seconde version de l'aide des domaines et des deux confirmations le dit (point 6), rendue seulement avec `:reception_postfix` à `true` ; jusque-là, les textes V1 restent mot pour mot. Les confirmations passent par `dashboard.js` (JS-CONFIRM) : sans JavaScript, seule l'aide des domaines prévient. Toute autre amélioration de ces écrans va dans la liste de [5.1](005-01-gabarit-design-system-et-securite.md) pour le jalon 11.
 - **Exceptions dans une transaction.** Dans PostgreSQL, une violation d'unicité annule la transaction en cours. On utilise donc `ON CONFLICT DO NOTHING` ou un contrôle sous verrou, et jamais un `rescue` suivi d'autres requêtes dans la même transaction.
 - **`ci_ai`** : l'égalité (`=`) y est permise, mais pas `LIKE` ni les expressions régulières ([3.4](003-04-schema-postgresql.md)).
 - **Tris par nom** : l'ordre ICU de `ORDER BY name` peut différer de `utf8mb4_0900_ai_ci` sur des noms accentués (à vérifier). Les tests de tri de la barre latérale (NavigationTest) le diront.

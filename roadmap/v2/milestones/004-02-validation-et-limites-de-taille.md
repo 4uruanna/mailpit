@@ -105,7 +105,7 @@ Le texte et le HTML sont coupés à 16 777 215 octets (`MEDIUMTEXT`), sans coupe
    - `Amnesic.Text.scrub_utf8/1` ([3.3](003-03-objets-valeur-et-parseurs.md)) remplace l'UTF-8 invalide par U+FFFD sans rien changer d'autre, en garde-fou. Pas `normalize/1`, qui met en minuscules et ne sert qu'aux adresses ;
    - les mêmes fonctions s'appliquent aux en-têtes HTTP de libellé lus en [4.3](004-03-enregistrement-idempotent.md).
 7. **Coupes** : `Amnesic.Text.cut/2` en points de code pour le tableau ci-dessus et pour les champs de pièce (255). `Amnesic.Text.cut_bytes/2` à 16 777 215 octets pour `Text` et `HTML`, sans couper un caractère. Un `Username` vide devient `nil`. Les coupes sont faites ici, avant la fusion de 4.3, qui compare des valeurs déjà coupées.
-8. **`payload` ([D12](001-01-decisions-architecture.md))** : l'arbre nettoyé, sans `Text`, `HTML` ni `Headers`, rangé tel quel en `jsonb`. L'enveloppe SMTP n'arrive jamais à l'API : elle reste dans `meta.json` du spool du relais Elixir ([7.6](007-06-worker-et-client-api.md)).
+8. **`payload` ([D12](001-01-decisions-architecture.md))** : l'arbre nettoyé, sans `Text`, `HTML` ni `Headers`, rangé tel quel en `jsonb`. L'enveloppe SMTP n'arrive jamais à l'API : elle reste dans la file du relais Elixir, en PostgreSQL ([7.3](007-03-file-d-attente-postgresql.md)), et le worker ne l'envoie pas ([7.6](007-06-worker-et-client-api.md)).
 9. **Cas obsolète (EC-03)** : le `413` « corps vide alors que Content-Length annonce N octets » n'a plus de raison d'être (pas de `post_max_size`). Il n'est pas porté, et le test V1 `testEmptyBodyWithContentLengthIsTooLarge` est marqué « V1 seulement ». Un corps vide annoncé à 0 donne `400 JSON invalide`, comme en V1.
 
 ## Comportements à préserver
@@ -159,6 +159,6 @@ Nouveaux :
   - `{}` est accepté comme liste vide dans `To`, `Cc`, `Bcc`, `ReplyTo`, `Tags`, `Parts` et les valeurs de `Headers` ;
   - à l'inverse, une pièce `{}` donne `champ « Parts[i] » : objet attendu`, comme un corps `{}`.
 
-  Les cas fixés par `MessageTest` sont suivis tels quels. Un autre cas limite révélé par la suite de contrat est soit reproduit, soit inscrit au registre au numéro libre suivant (EC-31 et au-delà), jamais laissé implicite.
+  Les cas fixés par `MessageTest` sont suivis tels quels. Un autre cas limite révélé par la suite de contrat est soit reproduit, soit inscrit au registre au numéro libre suivant (EC-34 et au-delà), jamais laissé implicite.
 - La coupe vient après le nettoyage. Dans l'ordre inverse, les U+0000 retirés après la coupe rendraient une valeur plus courte que la limite, alors qu'elle aurait pu garder plus de texte.
 - Le `[messages]` du point 1 est une ligne nouvelle : elle est ajoutée au catalogue de `Amnesic.Log` ([3.1](003-01-projet-configuration-et-journal.md)).

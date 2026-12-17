@@ -83,7 +83,7 @@ Les pages publiques et « Mon compte » se comportent comme en V1 : mêmes codes
 7. **Inscription** : `SignUpController`, mêmes contrôles et même ordre.
    - `register/3` : `INSERT … ON CONFLICT DO NOTHING` sur l'unicité `ci_ai` de `users.username`. Aucune ligne insérée → `409`.
    - `recent_signups/2` et `count_pending/0` sur l'horloge de l'application.
-   - Le texte d'accroche V1 « Réservez vos adresses de test et lisez leurs mails. » est périmé : on ne réserve plus d'adresses, on lit les mails des listes de ses équipes (inventaire 03, SIGNUP). Il devient « Lisez les mails de test des listes de vos équipes. », proposé ici et relu en [8.7](008-07-documentation-du-relais-et-textes.md). Aucun test V1 ne l'affirme.
+   - Le texte d'accroche V1 « Réservez vos adresses de test et lisez leurs mails. » est périmé : on ne réserve plus d'adresses, on lit les mails des listes de ses équipes (inventaire 03, SIGNUP). Il devient « Lisez les mails de test des listes de vos équipes. », proposé ici, relu et figé en [9.6](009-06-documentation-de-la-reception.md). Aucun test V1 ne l'affirme.
 8. **Mon compte** : `AccountController`, routes du pipeline `:require_user_provisional`.
    - Compte disparu → `close_session/1` et `303` vers signin.
    - Succès, en une transaction : nouveau haché, `must_change_password = false`, `close_other_sessions/2`, `refresh_credentials/2` de la session courante.
@@ -142,4 +142,4 @@ Les pages publiques et « Mon compte » se comportent comme en V1 : mêmes codes
 - `Amnesic.Text.length/1` doit compter un octet invalide comme `mb_strlen`, sinon l'ordre des messages change pour une entrée invalide (à vérifier contre les cas de `PasswordPolicyTest`).
 - Les blocages repris de la V1 sous une variante accentuée d'un identifiant ne s'appliquent plus. L'effet est borné à 72 h.
 - Les limites de l'inscription (5 par heure, 100 en attente) se lisent avant l'écriture, sans verrou : deux requêtes simultanées peuvent les dépasser d'une unité, comme en V1.
-- Le coût bcrypt de 12 prend environ 250 ms par vérification (à mesurer sur le serveur de [D4](001-01-decisions-architecture.md)). Bandit sert chaque requête dans son processus, mais les NIF de `bcrypt_elixir` tournent sur les ordonnanceurs « dirty CPU », un par cœur (à vérifier) : au-delà, les vérifications attendent leur tour. Un afflux de connexions ralentit donc toutes les connexions sans bloquer le reste du Dashboard ; la limite de 30 par adresse le borne en partie.
+- Le coût bcrypt de 12 prend environ 250 ms par vérification (à mesurer sur la machine de [D4](001-01-decisions-architecture.md)). Bandit sert chaque requête dans son processus, mais les NIF de `bcrypt_elixir` tournent sur les ordonnanceurs « dirty CPU », un par cœur (à vérifier) : au-delà, les vérifications attendent leur tour. Un afflux de connexions ralentit donc toutes les connexions sans bloquer le reste du Dashboard ; la limite de 30 par adresse le borne en partie.

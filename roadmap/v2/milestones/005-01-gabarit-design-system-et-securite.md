@@ -6,6 +6,8 @@
 
 Toute réponse sous `base_path + /v1/app` (pages, assets, erreurs) porte les en-têtes de sécurité de la V1. Les assets V1 sont servis à la même URL, avec les mêmes règles de cache et sans session. Un gabarit HEEx reproduit le HTML de la V1 : en-tête de page, barre latérale, fil d'Ariane, flash, icônes, avatar. Les pages d'erreur `4xx`/`5xx` sont rendues dans ce gabarit. Un test parcourt toutes les pages du Dashboard et échoue sur un script ou un style en ligne ([D13](001-01-decisions-architecture.md)).
 
+Le design system est repris **sans refonte** : mêmes fichiers, mêmes classes, même HTML. La revue de l'interface et du parcours est le [Jalon 11](011-revue-de-l-interface-et-du-parcours-utilisateur.md). Cette étape ouvre la liste où chaque étape du jalon 5 note ce qu'elle repère, pour [11.1](011-01-audit-des-parcours.md).
+
 Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sections de navigation et le flash par ses assigns : [5.2](005-02-sessions-csrf-et-flash.md) et [5.3](005-03-droits-et-perimetre.md) les remplissent.
 
 ## Existant V1
@@ -24,18 +26,11 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
   - sur la page Statut seulement, `<meta http-equiv="refresh" content="60; url=…/v1/app/status?auto=1">` ;
   - corps : lien « Aller au contenu », barre latérale (Accueil, une section par organisation, Documentation et ses chapitres, Administration : Organisations, Utilisateurs avec compteur, Statut), carte « Mon compte », bascule de thème `data-theme-toggle`, formulaire `POST` « Déconnexion », bouton de menu mobile, fil d'Ariane `nav.breadcrumb`, flash `<div class="flash …" role="status">` sauf sur signin/signup ;
   - version invité sans menu (`body.is-guest`) : connexion, inscription, erreurs hors session.
-- **Aides** ([`View.php`](../../../api/src/Dashboard/View.php), [`Icons.php`](../../../api/src/Dashboard/Icons.php)) :
-  - `$url()` ajoute `base_path` ;
-  - dates `d/m/Y H:i:s` dans `app.timezone`, `—` si absente ;
-  - tailles « 512 o », « 12,4 Ko », « 3,1 Mo » ;
-  - icônes SVG décoratives, nom inconnu refusé (DS-ICONS) ;
-  - avatar = initiale, teinte `tone-0` à `tone-5` = `crc32(minuscules(clé)) % 6`, classes `me` et `lg` (DS-AVATAR).
+- **Aides** ([`View.php`](../../../api/src/Dashboard/View.php), [`Icons.php`](../../../api/src/Dashboard/Icons.php)) : `$url()` ajoute `base_path` ; dates `d/m/Y H:i:s` dans `app.timezone`, `—` si absente ; tailles « 512 o », « 12,4 Ko », « 3,1 Mo » ; icônes SVG décoratives, nom inconnu refusé (DS-ICONS) ; avatar = initiale, teinte `tone-0` à `tone-5` = `crc32(minuscules(clé)) % 6`, classes `me` et `lg` (DS-AVATAR).
 - **Pages d'erreur** ([`ErrorPage.php`](../../../api/src/Dashboard/ErrorPage.php), [`error.php`](../../../api/templates/error.php), ERROR-PAGE, R-405) :
   - titres : 400 « Requête invalide », 403 « Accès refusé », 404 « Page introuvable », 405 « Méthode non autorisée », ≥ 500 « Erreur interne », autres « Requête refusée » ;
   - messages par défaut : 404 « Cette page n'existe pas : vérifiez l'adresse. », 405 « Cette page n'accepte pas la méthode X (seulement GET, POST). », 500 « … écrite dans le log de l'API (var/log/api.log). », autres « Cette requête ne peut pas être traitée. » ;
-  - le message propre d'une `4xx` est affiché, jamais celui d'une `5xx` ni d'une `405` ;
-  - détail « Détail de l'erreur (debug) » seulement si `debug` ;
-  - le flash n'est jamais consommé ;
+  - le message propre d'une `4xx` est affiché, jamais celui d'une `5xx` ni d'une `405` ; détail « Détail de l'erreur (debug) » seulement si `debug` ; le flash n'est jamais consommé ;
   - si le rendu échoue, une page minimale (« Retour à l'accueil ») est envoyée avec la ligne `[dashboard] page d'erreur %d impossible à afficher, page minimale envoyée : …` ;
   - `405` + `Allow` pour une méthode non routée, `OPTIONS` compris.
 - **Tests** : dans [`DashboardTest`](../../../api/tests/Http/DashboardTest.php), `testStaticAssetsAreVersionedAndOpenNoSession`, `testUnknownDashboardUrlWithoutSession`, `testWrongMethodShowsAnHtmlErrorPage` ; [`ErrorPageTest`](../../../api/tests/Unit/Dashboard/ErrorPageTest.php) (4) ; [`IconsTest`](../../../api/tests/Unit/Dashboard/IconsTest.php) (4).
@@ -48,7 +43,7 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
    - version = 10 premiers caractères hexadécimaux de SHA-256 du contenu servi. `xxh3` n'existe pas dans OTP : seule la valeur de `?v=` change ;
    - dans la CSS, `url(x.woff2)` devient `url("x.woff2?v=<version>")`, URL relative au dossier des assets : le résultat ne dépend pas de `API_BASE_PATH` ;
    - `fetch/1` vérifie d'abord le nom avec `\A[a-z0-9-]+\.(?:css|js|woff2)\z`.
-3. **Route et contrôleur.** `get "/v1/app/assets/:name", AmnesicWeb.Dashboard.AssetController, :show`, dans un pipeline `:dashboard_assets` sans session ni parseur. Le contrôleur applique les deux `Cache-Control` V1, les types exacts, aucun `ETag` ni `Set-Cookie`. Un nom inconnu lève l'erreur `404` du Dashboard. `Plug.Static` n'est pas utilisé : il ne compare pas `?v=` à la version courante. Ce choix tient la contrainte de [3.1](003-01-projet-configuration-et-journal.md) et [3.5](003-05-stockage-des-pieces-jointes.md) : aucun fichier n'est servi hors de cette table.
+3. **Route et contrôleur.** `get "/v1/app/assets/:name", AmnesicWeb.Dashboard.AssetController, :show`, dans un pipeline `:dashboard_assets` sans session ni parseur. Le contrôleur applique les deux `Cache-Control` V1, les types exacts, aucun `ETag` ni `Set-Cookie`. Un nom inconnu lève l'erreur `404` du Dashboard. `Plug.Static` n'est pas utilisé : il ne compare pas `?v=` à la version courante. Ce choix tient la règle de [3.1](003-01-projet-configuration-et-journal.md) et [3.5](003-05-pieces-jointes-en-postgresql.md) : aucun `Plug.Static`, aucun fichier servi hors de cette table.
 4. **En-têtes.** Plug `AmnesicWeb.Plugs.DashboardSecurityHeaders` dans l'Endpoint, à côté de `ApiSecurityHeaders` ([3.2](003-02-https-en-tetes-et-ip-cliente.md)) :
    - il vise le chemin décodé sous `base_path + /v1/app`, avec la même fonction que le choix HTML/JSON de [3.1](003-01-projet-configuration-et-journal.md) ;
    - `register_before_send` pose chacun des cinq en-têtes **seulement s'il est absent**, donc aussi sur les `404`, `405` et `500` ;
@@ -58,15 +53,15 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
    - Reprendre balise par balise le HTML de `layout.php`, classes et attributs `data-*` compris, puisque `dashboard.css` et `dashboard.js` sont inchangés.
    - Garder le `<script src>` dans `<head>`, sans `defer`.
    - Assigns attendus : `page_title`, `current_user`, `nav_sections`, `pending_users`, `crumbs`, `flash`, `meta_refresh`. Ils valent `nil` ou `[]` tant que [5.2](005-02-sessions-csrf-et-flash.md) et [5.3](005-03-droits-et-perimetre.md) ne sont pas faites.
-   - Retirer du générateur le script de thème en ligne, les classes Tailwind et daisyUI, `<.link method="post">` et toute commande `Phoenix.LiveView.JS` ([001-06](001-06-socle-elixir-et-ci.md)).
+   - Retirer du générateur le script de thème en ligne, les classes Tailwind et daisyUI, `<.link method="post">` et toute commande `Phoenix.LiveView.JS` ([1.6](001-06-socle-elixir-et-ci.md)).
 6. **Composants** (`AmnesicWeb.DashboardComponents`) :
    - `<.icon name="trash" />` : une clause par icône, SVG repris de `Icons.php` ; un nom inconnu lève une erreur ;
    - `favicon_uri/0` ;
    - `<.avatar user={…} class="me" />` : teinte `rem(:erlang.crc32(String.downcase(clé)), 6)` ;
    - `<.post_form action={…} confirm={…}>` : vrai `<form method="post">` avec le champ CSRF de [5.2](005-02-sessions-csrf-et-flash.md) et `data-confirm` (JS-CONFIRM) ;
    - `AmnesicWeb.Format` : `date/1` sur `Amnesic.Time.local/2` ([3.4](003-04-schema-postgresql.md)), `bytes/1` avec les seuils et la virgule V1 ;
-   - `AmnesicWeb.Dashboard.path/1`, équivalent de `$url()`, sur le mécanisme `script_name` de [3.1](003-01-projet-configuration-et-journal.md).
-7. **Bannière.** Variable facultative `API_DASHBOARD_BANNER` (texte brut, 300 caractères au plus, ajoutée au tableau de [3.1](003-01-projet-configuration-et-journal.md)). Si elle est posée, chaque page, invité compris, affiche `<div class="flash warn" role="status">` en tête du contenu, texte échappé. Elle sert aux annonces des jalons 6 et 8 ([001-07](001-07-strategie-de-bascule-et-communication.md)). Poser, changer ou retirer le texte demande un redémarrage : [6.4](006-04-recette-de-preproduction.md) l'affiche puis la retire, [6.5](006-05-bascule-de-production.md) la retire à la clôture. Plus de 300 caractères : configuration invalide, la release ne démarre pas (EC-18).
+   - `AmnesicWeb.Dashboard.url/1`, équivalent de `$url()`, sur le mécanisme `script_name` de [3.1](003-01-projet-configuration-et-journal.md).
+7. **Bannière.** Variable facultative `API_DASHBOARD_BANNER` (texte brut, 300 caractères au plus, déjà au tableau de [3.1](003-01-projet-configuration-et-journal.md)). Si elle est posée, chaque page, invité compris, affiche `<div class="flash warn" role="status">` en tête du contenu, texte échappé. Elle sert aux annonces des bascules, jalons 6 et 9, et des changements d'interface du jalon 11 ([1.7](001-07-strategie-de-bascule-et-communication.md)). Poser, changer ou retirer le texte demande un redémarrage : [6.4](006-04-recette-de-preproduction.md) l'affiche puis la retire, [6.5](006-05-bascule-de-production.md) la pose pour la bascule de l'API et la retire à la clôture ; au jalon 9, elle annonce la bascule de la réception ([9.3](009-03-bascule-de-production.md)). Plus de 300 caractères : configuration invalide, la release ne démarre pas (EC-18).
 8. **Pages d'erreur.** `AmnesicWeb.ErrorHTML` (minimal depuis [3.1](003-01-projet-configuration-et-journal.md)) passe au gabarit `guest` :
    - titres et messages V1 ; message propre affiché pour une `4xx` autre que `405` ;
    - texte 500 : « Une erreur est survenue sur le serveur. Elle a été écrite dans le journal de l'API (journalctl -u <unité>). ». L'unité est la valeur de `API_UNIT_NAME` ([3.1](003-01-projet-configuration-et-journal.md)) : `amnesic-api`, ou `amnesic-api-preprod` en préproduction ([3.9](003-09-release-proxy-tls-et-preproduction.md)), jamais un nom écrit en dur ;
@@ -85,10 +80,11 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
     - il vérifie les cinq en-têtes exacts sur chaque réponse, sauf `/html` et `/parts`, vérifiés en [5.5](005-05-accueil-et-mails.md).
 
     Bibliothèque d'analyse HTML : `LazyHTML`, fournie avec les tests de Phoenix 1.8, ou `Floki` (à vérifier). Les étapes 5.2 à 5.10 complètent la table et le jeu de données au fil des pages.
+11. **Liste des points d'interface.** Fichier `v2/api/docs/points-d-interface.md` (nom proposé), créé ici et complété par chaque étape du jalon 5. Une ligne par constat : page, ce qui gêne (parcours long, texte obscur, contraste, focus, libellé de formulaire, état vide peu clair), où on l'a vu (test, recette, relecture). Rien n'y est corrigé pendant le portage. Elle est remise à [11.1](011-01-audit-des-parcours.md) comme point de départ de l'audit.
 
 ## Comportements à préserver
 
-| Contrat V1 | V2 | Écart au registre de [001-03](001-03-specification-du-contrat-v1.md) |
+| Contrat V1 | V2 | Écart au registre de [1.3](001-03-specification-du-contrat-v1.md) |
 |---|---|---|
 | Cinq en-têtes exacts, sauf s'ils sont déjà posés par la page (SEC-HEADERS) | Identique | — |
 | Aucun script ni style en ligne (SEC-NO-INLINE) | Identique, garanti par le test de parcours | — |
@@ -114,7 +110,7 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
   - `ErrorPageTest` : chemins pris en charge (avec `base_path`), table titre/message, gabarit sans session, page minimale ;
   - `IconsTest` : SVG décoratif, icône inconnue refusée, favicon `data:`, avatar échappé à teinte stable.
 - **Nouveaux** :
-  - fichiers de `priv/dashboard` identiques à ceux de `api/templates/assets`, tant que la V1 existe ([009-04](009-04-retrait-du-code-v1.md)) ;
+  - fichiers de `priv/dashboard` identiques à ceux de `api/templates/assets`, tant que la V1 existe ([10.4](010-04-retrait-du-code-v1.md)) ;
   - la CSS servie contient les URL versionnées des deux polices ; `HEAD` sur un asset ;
   - en-têtes exacts sur un `404`, un `405`, un `500` et un asset ;
   - teintes d'avatar comparées à une table de 10 identifiants, accentués compris, calculée une fois avec PHP ;
@@ -127,17 +123,19 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
 ## Critères d'acceptation
 
 - [ ] Les tests portés et nouveaux passent en CI.
-- [ ] En préproduction, `curl -I "https://…/v1/app/assets/dashboard.css?v=<version>"` donne `public, max-age=31536000, immutable`, `text/css; charset=utf-8`, les cinq en-têtes et aucun `Set-Cookie`.
+- [ ] En préproduction, `curl -I "https://api-preprod.mondomaine.fr/v1/app/assets/dashboard.css?v=<version>"` donne `public, max-age=31536000, immutable`, `text/css; charset=utf-8`, les cinq en-têtes et aucun `Set-Cookie`.
 - [ ] Le test de parcours passe et couvre toutes les routes `GET` déclarées.
 - [ ] Les pages `404`, `405` et `500` de la préproduction ont le gabarit V1 et aucun détail avec `API_DEBUG=false`.
-- [ ] Recette manuelle dans Firefox et Chromium, thèmes clair et sombre, largeurs 1240, 960, 760 et 560 px : aucune violation CSP dans la console.
-- [ ] EC-26 (bannière) et EC-29 (empreinte des assets, `5xx` en gabarit invité) sont à jour au registre de [001-03](001-03-specification-du-contrat-v1.md).
+- [ ] Recette manuelle dans Firefox et Chromium, thèmes clair et sombre, largeurs 1240, 960, 760 et 560 px : aucune violation CSP dans la console, rendu identique à celui de la V1.
+- [ ] La liste des points d'interface existe dans le dépôt, avec ce que la recette manuelle a relevé.
+- [ ] EC-26 (bannière) et EC-29 (empreinte des assets, `5xx` en gabarit invité) sont à jour au registre de [1.3](001-03-specification-du-contrat-v1.md).
 
 ## Points d'attention
 
-- HEEx et `Phoenix.Component` viennent de la dépendance `phoenix_live_view`, gardée sans socket ni LiveView ([001-06](001-06-socle-elixir-et-ci.md), [D13](001-01-decisions-architecture.md)). Un contrôle qui vise LiveView doit donc viser le socket (`Phoenix.LiveView.Socket` dans l'Endpoint), pas la dépendance.
+- **Parité d'abord.** Un défaut d'interface vu pendant le portage (contraste, texte, parcours) va dans la liste du point 11, pas dans le code : corriger en passant casserait la comparaison avec la V1 et mélangerait deux revues. Seules exceptions : un défaut de sécurité, ou un texte qui citerait un outil V1 retiré (traité par D18 dans l'étape concernée).
+- HEEx et `Phoenix.Component` viennent de la dépendance `phoenix_live_view`, gardée sans socket ni LiveView ([1.6](001-06-socle-elixir-et-ci.md), [D13](001-01-decisions-architecture.md)). Un contrôle qui vise LiveView doit donc viser le socket (`Phoenix.LiveView.Socket` dans l'Endpoint), pas la dépendance.
 - Le rendu de `render_errors` reçoit le `conn` tel qu'il était avant l'exception, sans garantie sur les assigns et la session (à vérifier). C'est la raison du gabarit invité pour les `5xx`.
 - Les attributs `style` produits par une valeur dynamique n'apparaissent que si la page est visitée dans cet état : le jeu de données du test de parcours doit couvrir les états vides, le flash, la bannière et le mail tronqué.
 - `String.downcase/1` et `mb_strtolower` peuvent différer sur quelques caractères (à vérifier par la table de teintes). Un écart ne change qu'une couleur.
 - Bandit peut ajouter un en-tête `server` ou `date` (à vérifier) : seuls les en-têtes V1 sont exigés, et la règle « pas d'en-tête qui annonce le serveur » de [3.2](003-02-https-en-tetes-et-ip-cliente.md) vaut aussi ici.
-- Sans `script_name` fiable ([3.1](003-01-projet-configuration-et-journal.md)), les liens du gabarit doivent passer par `AmnesicWeb.Dashboard.path/1`. Le test `API_BASE_PATH=/api` de 3.1 est rejoué sur une page connectée.
+- Sans `script_name` fiable ([3.1](003-01-projet-configuration-et-journal.md)), les liens du gabarit doivent passer par `AmnesicWeb.Dashboard.url/1`. Le test `API_BASE_PATH=/api` de 3.1 est rejoué sur une page connectée.

@@ -4,7 +4,7 @@
 
 ## Objectif
 
-Le dépôt contient, dans `v2/contract/corpus/`, un jeu versionné de mails d'entrée (`.eml` + enveloppe SMTP). Pour chacun, il garde la sortie exacte de la chaîne V1 : le JSON que le relais PHP envoie à `POST /v1/messages`, la taille et le SHA-256 de chaque pièce envoyée, et le verdict de l'API. La capture se fait avec une version de Mailpit épinglée ([D27](001-01-decisions-architecture.md)). Ce corpus sert d'oracle au parseur MIME du relais Elixir ([7.4](007-04-en-tetes-adresses-et-encodages.md), [7.5](007-05-arbre-mime-pieces-et-apercu.md)) et de base au rapport de parité du jalon 8. Le résultat est vérifiable : une nouvelle capture sur le banc redonne, après normalisation, exactement les fichiers versionnés.
+Le dépôt contient, dans `v2/contract/corpus/`, un jeu versionné de mails d'entrée (`.eml` + enveloppe SMTP). Pour chacun, il garde la sortie exacte de la chaîne V1 : le JSON que le relais PHP envoie à `POST /v1/messages`, la taille et le SHA-256 de chaque pièce envoyée, et le verdict de l'API. La capture se fait avec la version de Mailpit épinglée en production ([D27](001-01-decisions-architecture.md)). Ce corpus sert d'oracle au parseur MIME du relais Elixir ([7.4](007-04-en-tetes-adresses-et-encodages.md), [7.5](007-05-arbre-mime-pieces-et-apercu.md)) et de base aux rapports de parité à travers Postfix ([8.7](008-07-corpus-a-travers-postfix.md)) et sur la chaîne réelle ([9.1](009-01-recette-de-bout-en-bout.md)). Le résultat est vérifiable : une nouvelle capture sur le banc redonne, après normalisation, exactement les fichiers versionnés.
 
 ## Existant V1
 
@@ -33,7 +33,7 @@ Le dépôt contient, dans `v2/contract/corpus/`, un jeu versionné de mails d'en
    - Appliquer : `systemctl daemon-reload`, puis `systemctl restart mailpit`. La coupure dure quelques secondes et les expéditeurs réessaient.
    - Contrôler : `podman auto-update --dry-run` ne liste plus `mailpit`.
    - Noter la version et l'empreinte dans `v2/contract/corpus/manifest.json`.
-   - Corriger la doc V1 dans le même commit ([Partie 1, étape 4](../../../docs/mailpit/01-podman.md), [Partie 5](../../../docs/mailpit/05-maintenance.md)) : « version épinglée pendant la transition V2, pas de mise à jour automatique ». L'épinglage tient jusqu'à [8.5](008-05-retrait-de-mailpit-et-du-relais-php.md).
+   - Corriger la doc V1 dans le même commit ([Partie 1, étape 4](../../../docs/mailpit/01-podman.md), [Partie 5](../../../docs/mailpit/05-maintenance.md)) : « version épinglée pendant la transition V2, pas de mise à jour automatique ». L'épinglage tient jusqu'au retrait de Mailpit ([9.5](009-05-retrait-de-mailpit-et-du-relais-php.md)). Si la réception V1 change de machine ([2.2](002-02-reception-v1-sur-la-machine.md)), elle garde la même empreinte : le manifeste ne change pas.
 2. **Banc de capture** dans `v2/contract/corpus/bench/`, lancé par une seule commande (`bench/capture`) :
    - **Mailpit** : la même empreinte d'image en conteneur, avec une copie de `/etc/mailpit/mailpit.env` sans secrets (même `TZ`, même regex de destinataires), SMTP sur `127.0.0.1:1025` et API sur `127.0.0.1:8025`.
    - **Relais PHP réel** : le code de `relay/` au commit noté dans le manifeste, en PHP 8.5, lancé par [`run-worker.php`](../../../relay/tests/Fixtures/run-worker.php) (N passages sans webhook). `RELAY_API_URL=http://127.0.0.1:<port>`, car `http://` n'est accepté que vers la boucle locale.
@@ -49,9 +49,9 @@ Le dépôt contient, dans `v2/contract/corpus/`, un jeu versionné de mails d'en
    - `Created` → `"<CREATED>"` ;
    - la valeur du `Received` ajouté par Mailpit → `"<RECEIVED-MAILPIT>"`, en gardant sa position et le nombre d'occurrences.
 
-   Toute autre différence est une vraie différence. Le manifeste note `raw_size` (octets du `.eml`) à côté du `Size` de Mailpit : l'écart mesure l'en-tête ajouté. Le même normaliseur servira aux comparaisons de [2.7](002-07-corpus-a-travers-postfix.md), [7.10](007-10-tests-et-ci.md) et [8.3](008-03-recette-de-bout-en-bout.md).
+   Toute autre différence est une vraie différence. Le manifeste note `raw_size` (octets du `.eml`) à côté du `Size` de Mailpit : l'écart mesure l'en-tête ajouté. Le même normaliseur sert aux comparaisons de [7.10](007-10-tests-et-ci.md), [8.7](008-07-corpus-a-travers-postfix.md) et [9.1](009-01-recette-de-bout-en-bout.md) ; 8.7 y ajoute ce qui varie dans le `Received` de Postfix.
 
-   Le comparateur a une option pour l'oracle du relais Elixir (7.4, 7.10, 8.3) : elle retire `<RECEIVED-MAILPIT>` des en-têtes attendus de `expected/postfix/` et prend pour `Size` attendu la taille de `delivered.eml`. Le relais ne voit jamais ce `Received`, car son brut s'arrête à `delivered.eml` (écart EC-20).
+   Le comparateur a une option pour l'oracle du relais Elixir (7.4, 7.10, 8.7, 9.1) : elle retire `<RECEIVED-MAILPIT>` des en-têtes attendus et prend pour `Size` attendu la taille du brut que reçoit le relais : `message.eml` quand le relais reçoit le cas directement en LMTP (7.4 et 7.10, tant que 8.7 n'a pas produit `expected/postfix/`), `delivered.eml` de `expected/postfix/` quand Postfix l'a livré (7.4, 7.10 et 8.7 ensuite, 9.1) ; quand le brut vient de Postfix (`delivered.eml`), elle attend en plus un en-tête `Received` de Postfix (EC-12). Le relais ne voit jamais le `Received` de Mailpit, car la chaîne V2 n'a plus Mailpit (écart EC-20).
 4. **Format d'un cas** : `cases/NNN-slug/` contient :
    - `message.eml` (CRLF conservés) ;
    - `envelope.json` (`mail_from`, `rcpt_to[]`) ;
@@ -83,7 +83,7 @@ Le dépôt contient, dans `v2/contract/corpus/`, un jeu versionné de mails d'en
    - `JSON_KEYS(payload)` : les champs du résumé Mailpit réellement reçus ;
    - répartition de `CHAR_LENGTH(snippet)` et de son dernier caractère ;
    - nombres de `tags` non vides, de `smtp_username` non nuls, de `message_date` nuls, et le maximum de `attachments` ;
-   - valeurs de `webhook.max_body_size`, `webhook.max_attachment_size` et `webhook.max_messages` du `config.php` de production, notées dans le manifeste, sans aucun secret. La recette V1 (Partie 8, 4.3 : pièce de 6 Mo `too_large`) montre que `max_attachment_size` y est plus bas que le défaut. Le banc, la recette de [2.10](002-10-recette-sur-port-d-essai.md) et la parité des jalons 7 et 8 utilisent ces valeurs, jamais le défaut de [`config.example.php`](../../../api/config.example.php).
+   - valeurs de `webhook.max_body_size`, `webhook.max_attachment_size` et `webhook.max_messages` du `config.php` de production, notées dans le manifeste, sans aucun secret. La recette V1 (Partie 8, 4.3 : pièce de 6 Mo `too_large`) montre que `max_attachment_size` y est plus bas que le défaut. Le banc, l'API de préproduction ([3.9](003-09-release-proxy-tls-et-preproduction.md)), les parités de [7.10](007-10-tests-et-ci.md) et de [8.7](008-07-corpus-a-travers-postfix.md) et la recette de [9.1](009-01-recette-de-bout-en-bout.md) utilisent ces valeurs, jamais le défaut de [`config.example.php`](../../../api/config.example.php).
 
    Contrôle croisé : 5 cas du lot 1 sont envoyés par `bench/inject` en production à une adresse dédiée, puis lus par `GET /v1/messages/{id}` avec un jeton de liste dédié. Les champs doivent être identiques à ceux du banc, hors champs normalisés. Les résultats vont dans `v2/contract/corpus/README.md`, section « Relevé de production ».
 8. **Constats** (`v2/contract/corpus/README.md`). Pour la version épinglée, chaque règle observée cite les cas qui la montrent :
@@ -94,18 +94,18 @@ Le dépôt contient, dans `v2/contract/corpus/`, un jeu versionné de mails d'en
    - `MessageID` absent ; `ReturnPath` ; `Date` nulle ; `Tags` issus de `X-Tags` ; règle du `Bcc`.
 
    La lecture du code source de Mailpit au tag épinglé sert à expliquer un constat, pas à le remplacer. Les constats confirment ou amendent D12 dans [1.1](001-01-decisions-architecture.md). Les écarts que la V2 assumera vont au registre de [1.3](001-03-specification-du-contrat-v1.md).
-9. **Suites.** [2.7](002-07-corpus-a-travers-postfix.md) ajoute `expected/postfix/` (octets livrés par Postfix et JSON correspondant), qui devient l'entrée de l'oracle du jalon 7. Toute montée de version de Mailpit avant [8.5](008-05-retrait-de-mailpit-et-du-relais-php.md) impose une nouvelle capture complète, la revue des différences et la mise à jour du registre. La capture à travers Postfix s'arrête au palier 3 de [8.2](008-02-bascule-progressive-par-domaine.md), où `expected/postfix/` est figé ; les conteneurs Mailpit du banc restent pour la capture directe jusqu'à [9.4](009-04-retrait-du-code-v1.md).
+9. **Suites.** [8.7](008-07-corpus-a-travers-postfix.md) ajoute `expected/postfix/` : les octets que Postfix livre en LMTP (`delivered.eml` et l'enveloppe livrée) et le JSON V1 attendu pour ces octets, capturé par ce banc (méthode fixée en 8.7). C'est l'oracle du relais Elixir à travers Postfix, rejoué sur la chaîne réelle en [9.1](009-01-recette-de-bout-en-bout.md). Toute montée de version de Mailpit avant [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md) impose une nouvelle capture complète, la revue des différences et la mise à jour du registre. Après 9.5, la version ne bouge plus et `expected/` est figé ; les conteneurs Mailpit du banc restent pour rejouer la capture jusqu'au retrait du code V1 ([10.4](010-04-retrait-du-code-v1.md)).
 
 ## Comportements à préserver
 
 | Élément | V1 (Mailpit + relais PHP) | Attendu en V2 (relais Elixir) | Traitement par le corpus |
 |---|---|---|---|
-| Version de Mailpit | `latest`, mise à jour chaque jour | épinglée de 1.5 à 8.5 (changement volontaire d'exploitation, [D27](001-01-decisions-architecture.md)) | manifeste |
+| Version de Mailpit | `latest`, mise à jour chaque jour | épinglée de 1.5 à 9.5 (changement volontaire d'exploitation, [D27](001-01-decisions-architecture.md)) | manifeste |
 | `Text`, `HTML`, `Subject`, adresses, `Bcc`, `Parts` (PartID, Kind, FileName, ContentType, ContentID, Size, SHA-256) | calculés par Mailpit | identiques | comparés tels quels |
 | `Snippet`, noms d'en-têtes | calculés par Mailpit | algorithme reproduit, noms canonisés comme Mailpit ([D12](001-01-decisions-architecture.md)) | comparés tels quels |
 | `Headers` vide, UTF-8 invalide | `{}`, U+FFFD | identiques | comparés tels quels |
 | `ID`, `Created` | base62 aléatoire, réception Mailpit | [D9](001-01-decisions-architecture.md), [D10](001-01-decisions-architecture.md) : écart voulu | normalisés |
-| `Received` ajouté, `Size` | `Received` de Mailpit, compté dans `Size` | `Received` de Postfix en plus dès le jalon 2 ([2.7](002-07-corpus-a-travers-postfix.md), EC-12) ; celui de Mailpit absent au jalon 8 (EC-20), registre de [1.3](001-03-specification-du-contrat-v1.md) | normalisé, écart mesuré ; option du comparateur (point 3) |
+| `Received` ajouté, `Size` | `Received` de Mailpit, compté dans `Size` | au jalon 9, `Received` de Postfix en plus (EC-12) et celui de Mailpit absent (EC-20), registre de [1.3](001-03-specification-du-contrat-v1.md) ; mesurés en [8.7](008-07-corpus-a-travers-postfix.md) | normalisé, écart mesuré ; option du comparateur (point 3) |
 | Plus de 1000 pièces | `422`, mail `relay-failed` | les 1000 premières pièces déclarées au lieu du refus ([7.5](007-05-arbre-mime-pieces-et-apercu.md)) : écart EC-14 au registre | verdict noté |
 | Tolérance aux mails malformés | Mailpit accepte et produit un JSON | jamais de refus d'un mail malformé | cas « défauts » |
 
@@ -116,7 +116,7 @@ Le dépôt contient, dans `v2/contract/corpus/`, un jeu versionné de mails d'en
   - nouvelle capture complète sur le banc (Mailpit à l'empreinte épinglée, PHP 8.5) quand `v2/contract/corpus/**` ou `relay/**` change : aucune différence après normalisation. Le job se lance à chaque push, sans filtre de chemins (règle de [1.6](001-06-socle-elixir-et-ci.md)) ; c'est une étape du job qui compare les chemins modifiés (`git diff` avec la base) et saute la capture s'ils n'ont pas changé. Une capture complète est aussi jouée chaque nuit ;
   - deux captures successives identiques, ce qui prouve que la liste des valeurs normalisées est complète.
 - **Tests V1 réutilisés** : le job `relay` existant (`WorkerTest`, `MessageTruncatorTest`) reste vert. Le banc exécute ce même code.
-- **Manuel** : relevé de production et contrôle croisé des 5 cas (étape 7), consignés dans le README du corpus.
+- **Manuel** : relevé de production et contrôle croisé des 5 cas (point 7), consignés dans le README du corpus.
 
 ## Critères d'acceptation
 
@@ -129,11 +129,11 @@ Le dépôt contient, dans `v2/contract/corpus/`, un jeu versionné de mails d'en
 
 ## Points d'attention
 
-> ⚠️ Ce corpus est capturé sur le **chemin direct** : Mailpit reçoit le mail sans Postfix devant. À travers Postfix, s'ajoutent un `Received`, la suppression de `Content-Length` et `Resent-Bcc` (`message_drop_headers`, EC-15) ; les réécritures pour les clients locaux sont désactivées ([D11](001-01-decisions-architecture.md)). L'oracle du jalon 7 est donc celui de [2.7](002-07-corpus-a-travers-postfix.md), pas celui-ci seul.
+> ⚠️ Ce corpus est capturé sur le chemin V1 : Mailpit reçoit le mail directement, comme en production jusqu'au jalon 9. Quand Postfix livre au relais Elixir, s'ajoutent un `Received` et la suppression de `Content-Length` et `Resent-Bcc` (`message_drop_headers`, EC-15) ; les réécritures pour les clients locaux sont désactivées ([D11](001-01-decisions-architecture.md)). L'oracle à travers Postfix est donc `expected/postfix/` de [8.7](008-07-corpus-a-travers-postfix.md), pas `expected/v1/` seul.
 
 > 🔒 Aucun mail réel n'entre tel quel dans le dépôt. Le relevé de production ne copie aucun contenu de mail : seulement des noms de clés et des comptages.
 
-- Épingler retarde les correctifs de sécurité de Mailpit, exposé sur le port 25 jusqu'au jalon 2. Il faut suivre les avis de sécurité de Mailpit. Une montée de version suit la procédure de l'étape 9, jamais une mise à jour automatique.
+- Épingler retarde les correctifs de sécurité de Mailpit, exposé sur le port 25 jusqu'à la bascule de la réception ([9.3](009-03-bascule-de-production.md)). Il faut suivre les avis de sécurité de Mailpit. Une montée de version suit la procédure du point 9, jamais une mise à jour automatique.
 - Le comportement de Mailpit peut dépendre de ses options. Le banc reprend donc exactement `mailpit.env` de production, secrets mis à part.
 - `JSON_INVALID_UTF8_SUBSTITUTE` est appliqué par le relais PHP, après Mailpit. Le relais Elixir doit reproduire les octets finaux, pas l'étape intermédiaire.
 - Les gros cas (8 Mio, 50 Mo, 1001 pièces) rallongent le job : ils portent l'étiquette « lent » et restent dans la capture de référence.

@@ -6,9 +6,9 @@
 
 Deux pages réservées au super administrateur :
 - **Utilisateurs** valide ou refuse les inscriptions, change les rôles, réinitialise les mots de passe et supprime les comptes, comme en V1. Elle gagne un bouton « Lever le bannissement », qui évite la commande `unban` pour une adresse bannie à tort.
-- **Statut** devient une page **par relais** : pendant les jalons 7 et 8, le relais PHP et le relais Elixir pinguent en même temps. Chacun a son état, sa latence, sa disponibilité, ses coupures et ses compteurs. Un relais muet depuis plus de 90 s est « Déconnecté » sans masquer l'autre. Les champs facultatifs de [4.5](004-05-ping-de-sante.md) sont affichés.
+- **Statut** devient une page **par relais**. Deux relais pingent la même API à deux moments : en préproduction, le relais PHP de préproduction ([2.6](002-06-preproduction-sur-la-machine.md), démarré en [3.9](003-09-release-proxy-tls-et-preproduction.md)) et le relais Elixir de préproduction ([7.1](007-01-application-configuration-et-deploiement.md)) dès le jalon 7 ; en production, le relais PHP et le relais Elixir pendant la recette de [9.1](009-01-recette-de-bout-en-bout.md) et la vidange de [9.4](009-04-observation-et-vidange.md) (EC-27). Chacun a son état, sa latence, sa disponibilité, ses coupures et ses compteurs. Un relais muet depuis plus de 90 s est « Déconnecté » sans masquer l'autre. Les champs facultatifs de [4.5](004-05-ping-de-sante.md) sont affichés.
 
-La clôture du [jalon 7](007-relais-elixir.md), dont un critère lit `elixir-preprod` sur cette page ([7.9](007-09-ping-de-sante.md)), et le [jalon 8](008-postfix-vers-le-relais-elixir.md) dépendent de cette étape.
+La clôture du [jalon 7](007-relais-elixir.md), dont un critère lit `elixir-preprod` sur cette page ([7.9](007-09-ping-de-sante.md)), et le [jalon 9](009-bascule-de-la-reception.md) dépendent de cette étape.
 
 ## Existant V1
 
@@ -81,18 +81,18 @@ La clôture du [jalon 7](007-relais-elixir.md), dont un critère lit `elixir-pre
    - `Amnesic.Health.since/1` de [4.5](004-05-ping-de-sante.md), depuis le début de la fenêtre ;
    - `last_before_by_relay/1` : `SELECT DISTINCT ON (coalesce(label, source_ip)) … WHERE received_at < $from ORDER BY coalesce(label, source_ip), received_at DESC` (les expressions de `DISTINCT ON` doivent ouvrir l'`ORDER BY`) ;
    - clé de relais = `label` s'il est présent, sinon `source_ip`. `label` vient de `Mailpit-Label` ou de `Relay-Label` ([D18](001-01-decisions-architecture.md), [4.5](004-05-ping-de-sante.md)) ;
-   - les colonnes facultatives `postfix_pending`, `oldest_pending_s`, `spool_free_bytes` sont lues telles que [4.5](004-05-ping-de-sante.md) les stocke.
+   - les colonnes facultatives `postfix_pending`, `oldest_pending_s` et `queue_free_bytes` (nom proposé, le même qu'en [4.5](004-05-ping-de-sante.md) et [7.9](007-09-ping-de-sante.md)) sont lues telles que 4.5 les stocke. Seul le relais Elixir les envoie.
 6. **`Amnesic.Health.Report`** : module pur, port de `HealthReport`. Mêmes constantes (86 400, 300, 288, 90), mêmes arrondis, `now` passé en argument (`Amnesic.Clock`). On construit un rapport par clé de relais. Sans aucun ping en 48 h, un seul rapport `unknown`, comme en V1.
 7. **`Amnesic.Health.Chart`** : port pur de `LatencyChart`. Il sort de l'iodata sûre (libellés échappés) avec des ids **uniques par relais** (`latency-title-1`, `latency-desc-1`…), référencés par `aria-labelledby` et `aria-describedby`. Mêmes classes CSS : `dashboard.css` ne change pas.
 8. **Contrôleur et gabarit `status`** :
    - `meta_refresh` de [5.1](005-01-gabarit-design-system-et-securite.md) avec `?auto=1` ;
    - texte d'en-tête « Chaque relais envoie un ping à l'API toutes les 30 secondes… » ;
    - une `section` par relais, déconnectés d'abord, puis par clé (ordre octet). Titre `<h2>` « Relais « label » », ou « Relais sans libellé (203.0.113.10) ». Dans chaque section : état, statistiques, graphe et coupures de la V1 ;
-   - lignes nouvelles, seulement si la valeur n'est pas `null` :
+   - lignes nouvelles, seulement si la valeur n'est pas `null` (jamais pour le relais PHP) :
      - « File Postfix » (`postfix_pending`) ;
-     - « Plus ancien en attente » (`oldest_pending_s` en `duration`, `badge down` au-delà de 900 s, seuil de [2.8](002-08-supervision-de-la-file.md)) ;
-     - « Espace libre du spool » (`AmnesicWeb.Format.bytes/1`) ;
-   - textes neutres (relus en [008-07](008-07-documentation-du-relais-et-textes.md)) :
+     - « Plus ancien en attente » (`oldest_pending_s` en `duration`, `badge down` au-delà de 900 s, seuil de [8.8](008-08-supervision-de-la-file.md)) ;
+     - « Place libre de la file » (`queue_free_bytes`, par `AmnesicWeb.Format.bytes/1`) : place restante sous le plafond de la file du relais en PostgreSQL ([7.3](007-03-file-d-attente-postgresql.md)) ;
+   - textes neutres (relus et figés en [9.6](009-06-documentation-de-la-reception.md)) :
 
      | V1 | V2 |
      |---|---|
@@ -101,7 +101,7 @@ La clôture du [jalon 7](007-relais-elixir.md), dont un critère lit `elixir-pre
      | « (liste : `bin/status.php` du relais) » | « (liste : `bin/status.php` pour le relais PHP, `amnesic-relay status` pour le relais Elixir, [7.8](007-08-refus-archive-et-commandes.md)) » |
      | « Le relais envoie… » | « Chaque relais envoie… » |
 
-     Les noms d'unités sont tirés de la configuration, jamais écrits en dur : `<s>` est le suffixe d'instance de `API_UNIT_NAME` ([3.1](003-01-projet-configuration-et-journal.md)), ce qui suit `amnesic-api`. Il est vide en production et vaut `-preprod` en préproduction, d'où `mailpit-relay-preprod` ([2.6](002-06-chaine-de-preproduction.md)) et `amnesic-relay-preprod` ([7.1](007-01-application-configuration-et-deploiement.md)). Si `API_UNIT_NAME` ne commence pas par `amnesic-api`, le suffixe est vide. En préproduction, la commande d'état est précédée de `AMNESIC_RELAY_INSTANCE=preprod` ([7.1](007-01-application-configuration-et-deploiement.md)).
+     Les noms d'unités sont tirés de la configuration, jamais écrits en dur : `<s>` est le suffixe d'instance de `API_UNIT_NAME` ([3.1](003-01-projet-configuration-et-journal.md)), ce qui suit `amnesic-api`. Il est vide en production et vaut `-preprod` en préproduction, d'où `mailpit-relay-preprod` ([2.6](002-06-preproduction-sur-la-machine.md)) et `amnesic-relay-preprod` ([7.1](007-01-application-configuration-et-deploiement.md)). Si `API_UNIT_NAME` ne commence pas par `amnesic-api`, le suffixe est vide. En préproduction, la commande d'état est précédée de `AMNESIC_RELAY_INSTANCE=preprod` ([7.1](007-01-application-configuration-et-deploiement.md)). Une fois le relais PHP retiré ([9.5](009-05-retrait-de-mailpit-et-du-relais-php.md)), 9.6 enlève de ces textes ce qui le nomme.
 
 ## Comportements à préserver
 
@@ -128,7 +128,7 @@ La clôture du [jalon 7](007-relais-elixir.md), dont un critère lit `elixir-pre
 - **Nouveaux** :
   - deux relais, `relais-php` à jour et `relais-elixir` muet depuis 2 min → deux sections, « Connecté » et « Déconnecté depuis 2 min », la déconnectée en premier ;
   - ping sans libellé → section « Relais sans libellé (IP) » ; ids SVG distincts dans la page ;
-  - champs facultatifs `null` → lignes absentes ; `oldest_pending_s = 1260` → « 21 min », badge ; aucun « Mailpit » dans la page ;
+  - champs facultatifs `null` (relais PHP) → lignes absentes ; `oldest_pending_s = 1260` → « 21 min », badge ; `queue_free_bytes` formaté par `bytes/1` ; aucun « Mailpit » dans la page ;
   - `API_UNIT_NAME=amnesic-api-preprod` → `journalctl -u amnesic-relay-preprod` et `mailpit-relay-preprod` ; défaut → `amnesic-relay` et `mailpit-relay` ;
   - réinitialisation → plus aucune ligne `dashboard_sessions` pour ce compte. Le mot de passe provisoire n'est ni dans le cookie ni dans le journal. Il n'est pas consommé par une page de liste ;
   - bannissement inséré par une aide de test (`test/support/`, [3.4](003-04-schema-postgresql.md)) → section, bouton, flash, ligne supprimée ; blocage temporaire du même `ip_key` gardé ; `ip_key` inconnu → flash d'erreur ; membre → `403` ;
@@ -137,16 +137,16 @@ La clôture du [jalon 7](007-relais-elixir.md), dont un critère lit `elixir-pre
 ## Critères d'acceptation
 
 - [ ] Tests portés et nouveaux verts ; textes V1 identiques, sauf ceux du tableau des textes neutres.
-- [ ] En préproduction ([3.9](003-09-release-proxy-tls-et-preproduction.md)), deux relais de test pinguent : arrêter l'un le fait passer « Déconnecté » en moins de 2 min, l'autre reste « Connecté ».
+- [ ] En préproduction ([3.9](003-09-release-proxy-tls-et-preproduction.md)), deux émetteurs de pings sous deux libellés : le relais PHP de préproduction, et le relais Elixir de préproduction ou, s'il n'est pas encore déployé, un script de ping muni d'un jeton du relais de préproduction ([D23](001-01-decisions-architecture.md)). Arrêter l'un le fait passer « Déconnecté » en moins de 2 min, l'autre reste « Connecté ».
 - [ ] Une adresse bannie est levée depuis la page Utilisateurs, et peut de nouveau se connecter.
-- [ ] Écarts EC-26 et EC-27 à jour au registre de [001-03](001-03-specification-du-contrat-v1.md).
+- [ ] Écarts EC-26 et EC-27 à jour au registre de [1.3](001-03-specification-du-contrat-v1.md).
 
 ## Points d'attention
 
 - **Clé de relais.** Renommer `RELAY_LABEL` coupe la série : l'ancien libellé reste « Déconnecté » jusqu'à la purge des pings de plus de 48 h ([3.6](003-06-retention-et-maintenance.md)). Deux relais sans libellé derrière la même IP se confondent. Regrouper par jeton du relais ([D23](001-01-decisions-architecture.md)) est écarté : `health_pings` ne stocke pas le libellé du jeton ([4.5](004-05-ping-de-sante.md)). La clé reste `coalesce(label, source_ip)`.
-- **Relais attendu jamais vu.** Un relais configuré qui n'a jamais pingué n'apparaît pas. Le registre `relay_tokens` de [3.4](003-04-schema-postgresql.md) permettrait de l'afficher « Aucun ping reçu » : amélioration possible, hors contrat.
-- **Latences non comparables.** Le relais PHP mesure avec curl, le relais Elixir avec Finch ([7.9](007-09-ping-de-sante.md)). Leurs médianes ne se comparent pas d'un relais à l'autre.
-- **Sens de « Mails en attente ».** Pour le relais Elixir, il compte le spool à relayer plus la file Postfix ([7.9](007-09-ping-de-sante.md)). Pour le relais PHP, il compte les mails de Mailpit, sans ceux retenus dans la file de Postfix (EC-23, clos au jalon 8). La documentation d'exploitation le précise ([008-07](008-07-documentation-du-relais-et-textes.md)).
-- **Format des octets.** `bytes/1` s'arrête au Mo en V1 : « 51 200,0 Mo » pour 50 Go. L'ajout d'un palier Go est à aligner avec [5.1](005-01-gabarit-design-system-et-securite.md) sans changer les seuils V1.
+- **Relais attendu jamais vu.** Un relais configuré qui n'a jamais pingué n'apparaît pas. Le registre `relay_tokens` de [3.4](003-04-schema-postgresql.md) permettrait de l'afficher « Aucun ping reçu » : amélioration possible, hors contrat, notée dans la liste de [5.1](005-01-gabarit-design-system-et-securite.md) pour le jalon 11.
+- **Latences non comparables.** Le relais PHP mesure avec curl, le relais Elixir avec Finch et une connexion réutilisée ([7.9](007-09-ping-de-sante.md)). Leurs médianes ne se comparent pas d'un relais à l'autre.
+- **Sens de « Mails en attente ».** Pour le relais Elixir, il compte sa file en PostgreSQL plus la file de Postfix ([7.9](007-09-ping-de-sante.md), EC-23). Pour le relais PHP, il compte les mails de Mailpit à relayer : aucune file de Postfix n'existe devant Mailpit. Pendant la vidange de [9.4](009-04-observation-et-vidange.md), les deux sections se lisent donc séparément. La documentation de la réception le précise ([9.6](009-06-documentation-de-la-reception.md)).
+- **Format des octets.** `bytes/1` s'arrête au Mo en V1 : « 51 200,0 Mo » pour 50 Go. Une unité Go éventuelle est à aligner avec [5.1](005-01-gabarit-design-system-et-securite.md) sans changer les seuils V1.
 - **Tri des identifiants.** L'ordre ICU de `ci_ai` peut différer de `utf8mb4_0900_ai_ci` (à vérifier) : les tests comparent des identifiants ASCII.
 - **Dernier administrateur.** On ne peut ni se supprimer ni se rétrograder, donc un administrateur reste toujours. Deux administrateurs peuvent toutefois se rétrograder l'un l'autre en même temps. Comme en V1, `amnesic-api create-admin` répare.

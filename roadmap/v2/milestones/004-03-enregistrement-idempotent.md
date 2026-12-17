@@ -96,8 +96,8 @@ Deux envois simultanés du même ID ne doivent jamais donner `500`. La réponse 
    - Un mail sans pièce réveille donc un `wait` dès ce `POST`, sans attendre [4.4](004-04-reception-des-pieces.md).
 8. **Action `AmnesicWeb.Relay.MessageController.create/2`** : enchaîne [4.2](004-02-validation-et-limites-de-taille.md), `save/2`, la diffusion, puis la purge, et renvoie `201` ou `200` avec le corps V1.
 9. **Purge** : après `created`, si `API_MAX_MESSAGES > 0`, la purge est faite hors transaction :
-   - appel de `Amnesic.Messages.prune(max, 200)` ([3.6](003-06-retention-et-maintenance.md)), puis `Amnesic.FileStore.delete_message/1` pour chaque ID rendu ;
-   - toute exception est interceptée et journalisée avec les lignes `[prune]` de la V1, ajoutées à `Amnesic.Log` ;
+   - appel de `Amnesic.Messages.prune(max, 200)` ([3.6](003-06-retention-et-maintenance.md)). Les pièces, leur contenu (`part_contents`) et les destinataires partent par les cascades de [3.4](003-04-schema-postgresql.md) : il n'y a plus rien à effacer hors de la base ([3.5](003-05-pieces-jointes-en-postgresql.md)) ;
+   - toute exception est interceptée et journalisée avec la ligne V1 `[prune] purge des anciens mails impossible : …`, ajoutée à `Amnesic.Log`. La ligne V1 sur les fichiers pas tous effacés n'a plus d'objet et n'est pas portée ;
    - la réponse n'en dépend jamais.
 
 ## Comportements à préserver
@@ -110,12 +110,12 @@ Deux envois simultanés du même ID ne doivent jamais donner `500`. La réponse 
 | Destinataires To, Cc et Bcc, en minuscules, à chaque envoi (MSG-15) | Identique | — |
 | Pièces annoncées et pièce `stored` protégée (MSG-16) | Identique | — |
 | Complétude et `completed_at` (MSG-17) | Identique, horodatage par `Amnesic.Clock` | — |
-| Purge `max_messages` après `created`, jamais bloquante (MSG-19) | Identique | — |
+| Purge `max_messages` après `created`, jamais bloquante (MSG-19) | Identique ; pièces et contenus supprimés en cascade, dans la même transaction | — |
 | `Mailpit-Label` seul | `Relay-Label` ou `Mailpit-Label` | Oui (EC-08, [D18](001-01-decisions-architecture.md)) |
 | `ABC` et `abc` désignent le même mail | Deux mails distincts | Oui (EC-06, [D6](001-01-decisions-architecture.md)) |
 | `received_at` à l'heure de MySQL | Heure de l'application, UTC | Oui (EC-11) |
 | U+0000 stocké | Retiré avant écriture | Oui (EC-07) |
-| `payload` et `source_ip` gardés | Identique ; l'enveloppe SMTP n'est jamais envoyée à l'API ([7.6](007-06-worker-et-client-api.md)) | — ([D12](001-01-decisions-architecture.md)) |
+| `payload` et `source_ip` gardés | Identique ; l'enveloppe SMTP reste dans la file du relais ([7.3](007-03-file-d-attente-postgresql.md)) et n'est jamais envoyée à l'API | — ([D12](001-01-decisions-architecture.md)) |
 | Aucun signal aux `wait` (boucle SQL) | Diffusion PubSub après commit | Interne ([D14](001-01-decisions-architecture.md)) |
 
 ## Tests
@@ -133,7 +133,7 @@ Portés de [`MessageRepositoryTest`](../../../api/tests/Integration/MessageRepos
 - `testCompletionIsResetWhenANewPartIsAnnounced` ;
 - les cas de destinataires de `testRecipientsAndCountByAddress`.
 
-Portés de [`RelayRoutesTest`](../../../api/tests/Http/RelayRoutesTest.php) : `testCreatedThenDuplicate` et `testRetentionDeletesOldMessagesAndFiles` (`max_messages = 2` : le troisième mail supprime le premier et ses fichiers).
+Portés de [`RelayRoutesTest`](../../../api/tests/Http/RelayRoutesTest.php) : `testCreatedThenDuplicate` et `testRetentionDeletesOldMessagesAndFiles` (`max_messages = 2` : le troisième mail supprime le premier, ses pièces et leur contenu ; aucune ligne de `part_contents` ne reste sans pièce).
 
 Nouveaux :
 - **`Merge`** : table complète des 4 états de départ (aucun, résumé, tronqué, complet) croisés avec les 3 entrées (résumé, tronqué, complet). Propriété d'idempotence : fusionner deux fois la même entrée donne `:unchanged`.

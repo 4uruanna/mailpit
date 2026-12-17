@@ -106,7 +106,7 @@ URL, codes, redirections `303`, textes et journaux restent ceux de la V1. Les co
    - boutons S'abonner et Se désabonner en vrais `POST`.
 
    L'onglet `mails` et `…/messages/{messageId}` reprennent la boîte et la page de [5.5](005-05-accueil-et-mails.md). Le contexte est `within` = `p*@d` pour une équipe, les entrées de la liste pour une liste. Chaque page s'actualise depuis sa propre URL avec `?auto=1`. L'onglet `tokens` est rempli par [5.8](005-08-jetons-de-liste.md).
-6. **Textes neutres** (relus en [008-07](008-07-documentation-du-relais-et-textes.md)) :
+6. **Textes neutres** (relus et figés en [9.6](009-06-documentation-de-la-reception.md)) :
    - V1 : « … quelques secondes après leur arrivée dans Mailpit. » ;
    - V2 : « … quelques secondes après leur arrivée sur le serveur de réception. » (équipe et liste).
 7. **Journal** : lignes `[organizations] …` identiques à la V1.

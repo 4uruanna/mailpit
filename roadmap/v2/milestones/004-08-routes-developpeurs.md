@@ -1,6 +1,6 @@
 # Étape 4.8 — Routes développeurs
 
-> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [4.6 — Jetons et portée](004-06-jetons-et-portee.md), [4.7 — Limite de requêtes](004-07-limite-de-requetes.md), [4.3](004-03-enregistrement-idempotent.md), [4.4](004-04-reception-des-pieces.md), [3.3 — Objets valeur et parseurs](003-03-objets-valeur-et-parseurs.md), [3.5 — Stockage des pièces jointes](003-05-stockage-des-pieces-jointes.md) · **Taille** : L
+> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [4.6 — Jetons et portée](004-06-jetons-et-portee.md), [4.7 — Limite de requêtes](004-07-limite-de-requetes.md), [4.3](004-03-enregistrement-idempotent.md), [4.4](004-04-reception-des-pieces.md), [3.3 — Objets valeur et parseurs](003-03-objets-valeur-et-parseurs.md), [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md) · **Taille** : L
 
 ## Objectif
 
@@ -66,17 +66,17 @@ Les paramètres sont validés dans l'ordre de la V1, avec les textes exacts de `
 3. **`since` et `wait` en attendant 4.9** : une fois validés, ils donnent `501 {"error":"Non implémenté"}` (bouchon de [3.1](003-01-projet-configuration-et-journal.md)), jamais un résultat faux. Le test « aucune route en `501` » du jalon ne passe qu'après 4.9.
 4. **`Amnesic.Messages`**, contexte de [3.4](003-04-schema-postgresql.md). Les fonctions ci-dessous servent aussi au Dashboard, qui y ajoute l'option `within:` en [5.3](005-03-droits-et-perimetre.md) :
    - `list(mail_scope, opts)`, avec `:limit`, `:offset`, `:since` et `:complete_only`. Elle rend `%{total: n, messages: [résumé]}` et fait trois requêtes : comptage, page (`ORDER BY created_at DESC, id DESC LIMIT … OFFSET …`, sans `text_body`, `html_body`, `headers` ni `payload`), puis pièces (`WHERE message_id = ANY($1) ORDER BY id`). Une portée vide ne fait aucune requête ;
-   - `find(public_id, opts)`, avec `:scope` et `:with_path` (le Dashboard seulement). Elle rend le mail complet, ou `nil` ;
+   - `find(public_id, opts)`, avec `:scope`. Elle rend le mail complet et ses pièces, ou `nil`. Chaque pièce garde son `id` interne, que le Dashboard passe à `Amnesic.PartStore.read/1` pour le téléchargement ([3.5](003-05-pieces-jointes-en-postgresql.md), [5.5](005-05-accueil-et-mails.md)) ; le contenu n'est jamais lu ici ;
    - condition de portée, commune à toutes les fonctions : `m.id IN (SELECT message_id FROM message_recipients WHERE address = ANY($adresses) OR address LIKE $motif_1 ESCAPE '!' OR …)`. Les motifs passent par `AddressPattern.to_like/1`, et la colonne est en `COLLATE "C"` : la comparaison est exacte ([D6](001-01-decisions-architecture.md)). `MailScope.all/0` n'ajoute aucune condition ;
-   - `delete(public_id, opts)` (`:scope`). En une transaction : `SELECT id FROM messages WHERE public_id = $1 AND <portée> FOR UPDATE`, puis `DELETE` (pièces et destinataires partent en cascade). Après le commit, `Amnesic.FileStore.delete_message/1` ([3.5](003-05-stockage-des-pieces-jointes.md)) ; un `false` donne la ligne `[delete]` V1. Le verrou empêche une pièce en cours ([4.4](004-04-reception-des-pieces.md)) de recréer un dossier ;
-   - `delete_matching(mail_scope)` pour `DELETE /v1/addresses` et `delete_many` de [5.5](005-05-accueil-et-mails.md). La transaction fait `SELECT id, public_id … FOR UPDATE`, puis `DELETE … WHERE id = ANY($1)` par paquets de 500 ; les fichiers sont effacés après le commit. Elle rend le nombre de mails supprimés ;
+   - `delete(public_id, opts)` (`:scope`). En une transaction : `SELECT id FROM messages WHERE public_id = $1 AND <portée> FOR UPDATE`, puis `DELETE`. Pièces, contenus (`part_contents`) et destinataires partent en cascade dans la même transaction ([3.4](003-04-schema-postgresql.md)) : rien n'est à effacer après le commit, et la ligne V1 `[delete]` sur les fichiers n'a plus d'objet. Le verrou sérialise la suppression avec l'écriture d'une pièce en cours ([4.4](004-04-reception-des-pieces.md)), qui finit alors en `404` sans rien écrire ;
+   - `delete_matching(mail_scope)` pour `DELETE /v1/addresses` et `delete_many` de [5.5](005-05-accueil-et-mails.md). La transaction fait `SELECT id, public_id … FOR UPDATE`, puis `DELETE … WHERE id = ANY($1)` par paquets de 500, avec les mêmes cascades. Elle rend le nombre de mails supprimés ;
    - `count_by_address_and_pattern(entrées, opts)` : `count(*)` groupé par adresse, et un `count(DISTINCT message_id)` par motif. Elle rend `[%{address, messages, pattern}]`, trié octet par octet (`Enum.sort/1` sur des binaires) et réutilisé par [5.7](005-07-equipes-listes-et-abonnements.md).
 5. **`AmnesicWeb.Developer.MessageJSON`**, présentation champ par champ dans l'ordre V1 (l'ordre des clés reste hors contrat, EC-02) :
    - `id` reçoit `public_id`, `label` reçoit `relay_label`, et `username` reçoit `smtp_username`, rendus tels que stockés (`NULL` → `null`) ;
    - `from` vaut `null` si le nom et l'adresse sont vides ;
    - `to`, `cc`, `bcc`, `reply_to`, `tags` et `parts` valent `[]` s'ils sont vides, et aussi si la colonne est `NULL` ou illisible (DAT-VIS-10) ;
    - `date`, `created_at` et `received_at` passent par `Amnesic.Time.api/1`, seul formateur (`.mmmZ`, troncature) ; `date` peut valoir `null` ;
-   - chaque pièce donne `part_id`, `kind`, `file_name`, `content_type`, `content_id`, `size` et `status`, jamais `storage_path` ;
+   - chaque pièce donne `part_id`, `kind`, `file_name`, `content_type`, `content_id`, `size` et `status`, jamais son `id` interne ni son `sha256` ;
    - pour `show`, s'y ajoutent `text` et `html` (`null` possibles) et `headers` (`%{}` → `{}`, `NULL` → `{}`).
 6. **`show` et `delete`** :
    - l'ID est contrôlé par `Amnesic.Mail.MessageId` ([3.3](003-03-objets-valeur-et-parseurs.md)) ;
@@ -101,23 +101,23 @@ Les paramètres sont validés dans l'ordre de la V1, avec les textes exacts de `
 | Bcc compris, mail compté une fois (LIST-12, SHOW-04) | Identique | — |
 | Même `404` pour un ID invalide, inconnu ou hors portée (SHOW-03, DEL-02) | Identique | — |
 | `headers` toujours un objet (SHOW-02) | Identique | Ordre des en-têtes : `jsonb` (EC-02) |
-| Mail supprimé pour toutes les adresses, fichiers effacés après (DEL-01, DEL-03) | Identique | — |
+| Mail supprimé pour toutes les adresses, fichiers effacés après (DEL-01, DEL-03) | Identique ; pièces et contenus supprimés dans la même transaction | — |
 | Tri octet par octet de `GET /v1/addresses` (ADDR-01) | Identique | — |
 | Adresses comparées sans accents (collation) | Comparaison exacte | EC-05 |
-| Format d'ID Mailpit | Même contrôle `{1,64}` | EC-09 au jalon 8 |
-| « Le mail reste dans Mailpit » (DEL-04) | Vrai jusqu'au [jalon 8](008-postfix-vers-le-relais-elixir.md) | Textes revus en [8.7](008-07-documentation-du-relais-et-textes.md) |
+| Format d'ID Mailpit | Même contrôle `{1,64}` | EC-09 au jalon 9 |
+| « Le mail reste dans Mailpit » (DEL-04) | Seule la copie de l'API est supprimée ; le brut reste au plus 7 jours dans Mailpit jusqu'à la bascule de la réception ([9.3](009-03-bascule-de-production.md)), puis dans l'archive du relais ([7.8](007-08-refus-archive-et-commandes.md)) ; texte neutre (point Documentation, confirmé en [9.6](009-06-documentation-de-la-reception.md)) | EC-26 |
 
 ## Tests
 
 - **Portés** (CI de `v2/api`, `ConnCase`) :
   - `DeveloperRoutesTest`, hors les tests déjà portés en [4.6](004-06-jetons-et-portee.md) et [4.7](004-07-limite-de-requetes.md) : `testShowMessage`, `testShowMessageWithoutHeaders`, `testShowMessageOutsideTheTokenAddresses`, `testListPagination`, `testListOneAddress`, `testListInvalidParameters` (table complète, textes exacts), `testAddresses`, `testPatternListsEveryAddressItCovers`, `testPatternShowsAndDeletesTheMessagesItCovers`, `testLegacyPatternWithSeveralWildcardsStillWorks`, `testPatternInAddresses`, `testDeleteAddressMessagesWithAPattern`, `testDeleteMessage` et `testDeleteAddressMessages` ;
-  - `MessageRepositoryTest` (`DataCase`) : `testListWithAddressFilter`, le volet comptes de `testRecipientsAndCountByAddress`, `testDeleteWithScope`, `testDeleteByAddress`, `testDeleteByPattern`, `testListExistsFindAndDeleteWithPatterns` (hors son volet `exists`, porté en [4.9](004-09-attente-wait-et-since.md)), `testPatternsAreExact`, `testCountByPattern`, `testFindIncludesStoragePath` et `testFindWithScope`. Les autres tests de ce fichier sont portés en [3.6](003-06-retention-et-maintenance.md), [4.3](004-03-enregistrement-idempotent.md), [4.4](004-04-reception-des-pieces.md), [4.9](004-09-attente-wait-et-since.md) et [5.3](005-03-droits-et-perimetre.md) (`within`).
+  - `MessageRepositoryTest` (`DataCase`) : `testListWithAddressFilter`, le volet comptes de `testRecipientsAndCountByAddress`, `testDeleteWithScope`, `testDeleteByAddress`, `testDeleteByPattern`, `testListExistsFindAndDeleteWithPatterns` (hors son volet `exists`, porté en [4.9](004-09-attente-wait-et-since.md)), `testPatternsAreExact`, `testCountByPattern`, `testFindIncludesStoragePath` (devenu : `find/2` rend l'`id` interne de chaque pièce, jamais son contenu ; il n'y a plus de chemin, [3.5](003-05-pieces-jointes-en-postgresql.md)) et `testFindWithScope`. Les autres tests de ce fichier sont portés en [3.6](003-06-retention-et-maintenance.md), [4.3](004-03-enregistrement-idempotent.md), [4.4](004-04-reception-des-pieces.md), [4.9](004-09-attente-wait-et-since.md) et [5.3](005-03-droits-et-perimetre.md) (`within`).
 - **Nouveaux** :
   - propriété : pour toute portée générée, `list/2` rend exactement les mails dont un destinataire passe `MailScope.allows?/2`. Cela relie le module en mémoire à la requête SQL ;
   - paramètres : `limit[]=5`, `address[]=x`, clé répétée, `limit=0000000005` (10 chiffres → `400`) ;
-  - suppression concurrente (`RealDbCase`) : `DELETE /v1/messages/{id}` pendant l'envoi d'une pièce donne `404` sur la pièce, et aucun dossier ne reste ;
-  - `DELETE /v1/addresses` sur 1 200 mails : 3 paquets, `deleted: 1200`, fichiers effacés ;
-  - `FileStore.delete_message/1` qui échoue : réponse `200` et ligne `[delete]` ;
+  - suppression concurrente (`RealDbCase`) : `DELETE /v1/messages/{id}` pendant l'envoi d'une pièce donne `404` sur la pièce, et aucune ligne de `part_contents` ne reste ;
+  - `DELETE /v1/addresses` sur 1 200 mails : 3 paquets, `deleted: 1200`, pièces et contenus supprimés ;
+  - cascade : après `DELETE /v1/messages/{id}` d'un mail à trois pièces, `messages`, `parts`, `part_contents` et `message_recipients` n'ont plus aucune ligne à son nom ;
   - `GET /v1/messages/` → `404` (plug `TrailingSlash` de [3.1](003-01-projet-configuration-et-journal.md), à garder devant ces routes), et `Accept: text/html` → JSON sans `406` (garde contre un `plug :accepts`, à vérifier) ;
   - sortie : chaque date de réponse respecte `^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$`.
 - **Contrat** : les fichiers `developer/*.test.ts` de [1.4](001-04-suite-de-contrat-executable.md), hors `wait` et limite, lancés contre Phoenix en local, puis en CI en [4.11](004-11-compatibilite-sdk-et-parite.md).
@@ -126,7 +126,7 @@ Les paramètres sont validés dans l'ordre de la V1, avec les textes exacts de `
 
 - [ ] Les 14 tests HTTP portés et les 10 tests de `MessageRepositoryTest` du § Tests sont verts.
 - [ ] Les cas `developer/*` de la suite de contrat, hors `wait`, `since` et la limite, sont verts contre Phoenix.
-- [ ] Aucun champ `storage_path` dans une réponse de l'API (test sur toutes les routes).
+- [ ] Aucune réponse de l'API ne contient de champ hors contrat : ni `id` interne, ni `sha256`, ni contenu de pièce (test sur toutes les routes).
 - [ ] `Amnesic.Time.api/1` est le seul formateur de date des contrôleurs de l'API (contrôle `grep` de `DateTime.to_iso8601` dans `lib/amnesic_web`).
 - [ ] Le test de propriété portée ↔ SQL passe 1 000 essais en CI.
 
@@ -136,4 +136,4 @@ Les paramètres sont validés dans l'ordre de la V1, avec les textes exacts de `
 - **Ne pas** charger `text_body` et `html_body` dans `list/2` : ils peuvent peser 16 Mio chacun. Les sélections sont explicites, sans `select: m`.
 - **Jeton du relais** : `GET /v1/messages` sans `address` liste tous les mails. C'est la seule lecture globale ; elle est limitée aux IP du relais ([4.6](004-06-jetons-et-portee.md)).
 - **`count_by_address_and_pattern/2`** fait une requête par motif, comme la V1. Une liste de 50 motifs coûte 50 requêtes ; c'est acceptable aux volumes actuels, à mesurer en [4.11](004-11-compatibilite-sdk-et-parite.md).
-- **Documentation** : la phrase « le mail reste dans Mailpit » reste vraie jusqu'au [jalon 8](008-postfix-vers-le-relais-elixir.md). La documentation de [6.6](006-06-documentation-de-l-api-phoenix.md) la reprend sans la changer.
+- **Documentation** : la phrase V1 « le mail reste dans Mailpit » (DEL-04) n'est pas reprise. Le Dashboard ([5.5](005-05-accueil-et-mails.md), [5.10](005-10-documentation-integree.md)) et le README de [6.6](006-06-documentation-de-l-api-phoenix.md) emploient le texte neutre « Une copie brute reste au plus 7 jours sur le serveur de réception » (EC-26), vrai avec Mailpit (`MP_MAX_AGE=7d`) comme avec l'archive du relais ([7.8](007-08-refus-archive-et-commandes.md)). [9.6](009-06-documentation-de-la-reception.md) le confirme.

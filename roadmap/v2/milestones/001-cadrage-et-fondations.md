@@ -6,85 +6,93 @@
 
 ## Objectif
 
-À la fin du jalon, la V2 peut démarrer sans pari : les décisions D1 à D30 sont validées ou amendées, par des essais pour les plus risquées et par l'utilisateur pour les autres, le contrat HTTP `/v1` est écrit et vérifié par une suite qui passe à 100 % contre l'API PHP, un corpus de mails fixe ce que produit la chaîne V1, le socle Elixir compile en CI à côté des jobs V1, et les règles de bascule sont chiffrées. Aucun code V1 n'est modifié ni redéployé en production : le seul changement y est l'épinglage de l'image de Mailpit ([D27](001-01-decisions-architecture.md)), fait en [1.5](001-05-corpus-mime-de-reference.md) avec sa documentation.
+À la fin du jalon, la V2 peut démarrer sans pari : les décisions D1 à D30 sont écrites, avec l'accord de l'utilisateur consigné pour l'ordre des bascules, l'hébergement à la maison et le stockage de tout en PostgreSQL, et confirmées par huit essais pour les plus risquées ; le contrat HTTP `/v1` est écrit et vérifié par une suite qui passe à 100 % contre l'API PHP ; un corpus de mails fixe ce que produit la chaîne V1 ; le socle Elixir compile et se teste contre PostgreSQL en CI, à côté des jobs V1 ; les règles de bascule sont chiffrées. Aucun code V1 n'est modifié ni redéployé en production : le seul changement y est l'épinglage de l'image de Mailpit ([D27](001-01-decisions-architecture.md)), fait en [1.5](001-05-corpus-mime-de-reference.md) avec sa documentation.
 
 ## Contexte
 
-La V2 remplace trois briques : Mailpit par Postfix, l'API PHP/Slim/MySQL et son Dashboard par Phoenix, le relais PHP par un relais Elixir. Le contrat `/v1` gelé ([D2](001-01-decisions-architecture.md), [D3](001-01-decisions-architecture.md)) permet de les remplacer une par une, sans « grand soir » :
+La V2 remplace trois briques : Mailpit par Postfix, l'API PHP/Slim/MySQL et son Dashboard par Phoenix, le relais PHP par un relais Elixir. Trois choix de l'utilisateur la cadrent :
+
+- **l'API d'abord, puis la réception** ([D1](001-01-decisions-architecture.md)) : Postfix ne se place jamais devant Mailpit ; Postfix et le relais Elixir remplacent ensemble Mailpit et le relais PHP, en une seule bascule ;
+- **tout en PostgreSQL** ([D5](001-01-decisions-architecture.md)) : données de l'API, mails et pièces jointes ([D24](001-01-decisions-architecture.md)), file du relais ([D7](001-01-decisions-architecture.md)), domaines lus par Postfix ([D20](001-01-decisions-architecture.md)) ;
+- **une machine à la maison** ([D4](001-01-decisions-architecture.md)) : une seule machine Debian 13, derrière la box, porte toute la V2 et sa préproduction ; OVH Perso n'héberge plus rien à la fin, la zone DNS reste chez OVH.
+
+Le contrat `/v1` gelé ([D2](001-01-decisions-architecture.md), [D3](001-01-decisions-architecture.md)) permet ces deux bascules sans « grand soir » :
 
 ```
-Aujourd'hui   Internet ─25─► Mailpit ─webhook─► relais PHP ─HTTPS /v1─► API PHP (OVH Perso, MySQL)
-Jalon 2       Internet ─25─► Postfix ─smtp─► Mailpit (127.0.0.1:1025) ─► relais PHP ─► API PHP
-Jalon 6       Internet ─25─► Postfix ─► Mailpit ─► relais PHP ─HTTPS /v1─► API Phoenix (PostgreSQL)
-Jalon 8       Internet ─25─► Postfix ─LMTP─► relais Elixir (spool) ─HTTPS /v1─► API Phoenix   (Mailpit retiré)
+Aujourd'hui  Internet ─25─► Mailpit ─webhook─► relais PHP ─HTTPS /v1─► API PHP (OVH Perso, MySQL)
+Jalon 6      Internet ─25─► Mailpit ─webhook─► relais PHP ─HTTPS /v1─► API Phoenix (maison, PostgreSQL)
+Jalon 9      Internet ─25─► Postfix ─LMTP─► relais Elixir (file PostgreSQL) ─HTTPS /v1─► API Phoenix   (Mailpit retiré)
 ```
 
-Ce jalon fixe ce dont les suivants dépendent. Le [jalon 2](002-postfix-en-frontal-de-mailpit.md) attend 1.1, 1.2 et 1.7 (1.5 pour 2.7) ; le [jalon 3](003-api-phoenix-socle-et-donnees.md) attend 1.1, 1.2, 1.3 et 1.6 ; le [jalon 4](004-api-phoenix-routes.md) attend 1.3 et 1.4 ; le [jalon 7](007-relais-elixir.md) attend 1.2 à 1.6. Pendant ce temps, toute la V1 reste en service, sans autre changement que cet épinglage : Mailpit ([Partie 1](../../../docs/mailpit/01-podman.md)), relais PHP ([relay/README.md](../../../relay/README.md)), API sur OVH ([api/README.md](../../../api/README.md)), SDK 0.1.0 ([sdk/README.md](../../../sdk/README.md)).
+Ce jalon fixe ce dont les suivants dépendent. Le [jalon 2](002-machine-a-la-maison.md) (la machine) attend 1.1 et 1.7 ; le [jalon 3](003-api-phoenix-socle-et-donnees.md) attend 1.1, 1.2, 1.3 et 1.6 ; le [jalon 4](004-api-phoenix-routes.md) attend 1.3, 1.4 et 1.6 ; le [jalon 7](007-relais-elixir.md) attend 1.2 à 1.6 ; le [jalon 8](008-postfix-reception-et-livraison-au-relais.md) attend 1.2 et 1.5. Pendant ce temps, toute la V1 reste en service, sans autre changement que l'épinglage de Mailpit : Mailpit ([Partie 1](../../../docs/mailpit/01-podman.md)), relais PHP ([relay/README.md](../../../relay/README.md)), API sur OVH ([api/README.md](../../../api/README.md)), SDK 0.1.0 ([sdk/README.md](../../../sdk/README.md)).
 
 ## Périmètre
 
 **Inclus** :
 
-- les décisions, les versions cibles, les variantes d'ordre et la grille d'hébergement ;
-- les essais jetables sur Debian 13 ;
+- les décisions, les versions cibles, les options d'ordre et l'hébergement retenu ;
+- les essais jetables sur Debian 13, dont l'écriture d'un mail en PostgreSQL (E3) et la lecture des domaines par Postfix (E8) ;
 - la spécification du contrat, le registre des écarts, la suite boîte noire et son job CI contre l'API PHP ;
 - le corpus MIME capturé avec Mailpit épinglé ;
-- l'arborescence `v2/`, les squelettes `mix`, le workflow CI V2 et les images ;
+- l'arborescence `v2/` (dont `v2/server`), les squelettes `mix`, le workflow CI V2 avec ses services PostgreSQL, et les images ;
 - les règles de bascule, la matrice de compatibilité et le plan de communication.
 
 **Exclu** (et où c'est traité) :
 
-- toute installation en production : Postfix au [jalon 2](002-postfix-en-frontal-de-mailpit.md), serveur et PostgreSQL en [003-08](003-08-serveur-postgresql-et-sauvegardes.md) ;
+- toute installation sur la machine : socle, PostgreSQL, sauvegardes et préproduction au [jalon 2](002-machine-a-la-maison.md), Postfix au [jalon 8](008-postfix-reception-et-livraison-au-relais.md) ;
 - le code applicatif de l'API ([jalons 3](003-api-phoenix-socle-et-donnees.md) à [5](005-dashboard-phoenix.md)) et du relais ([jalon 7](007-relais-elixir.md)) ;
-- la capture du corpus à travers Postfix ([002-07](002-07-corpus-a-travers-postfix.md)) ;
-- l'adaptateur d'amorçage Phoenix de la suite ([004-11](004-11-compatibilite-sdk-et-parite.md)).
+- la capture du corpus à travers Postfix ([8.7](008-07-corpus-a-travers-postfix.md)) ;
+- l'adaptateur d'amorçage Phoenix de la suite ([4.11](004-11-compatibilite-sdk-et-parite.md)).
 
 ## Étapes
 
 | Étape | Livrable | Dépend de |
 |---|---|---|
-| [1.1 — Décisions d'architecture](001-01-decisions-architecture.md) | D1 à D30 en ADR courtes avec statut ; versions cibles ; variantes A et B ; grille d'hébergement ; accord écrit sur D1 et D4 | aucune |
-| [1.2 — Essais de faisabilité](001-02-essais-de-faisabilite.md) | essais E1 à E7 joués sur Debian 13, mesures consignées, D6, D7, D8, D12, D14, D17, D21 validées ou amendées | 1.1 ; 1.5 (lot de 20 cas) pour E4 |
-| [1.3 — Spécification du contrat V1](001-03-specification-du-contrat-v1.md) | `v2/contract/` : routes du relais et développeurs, `errors.json`, extension `GET /v1/relay/domains`, registre des écarts EC-01 à EC-30 (EC-15 à EC-30 réservés) | 1.1 |
+| [1.1 — Décisions d'architecture](001-01-decisions-architecture.md) | D1 à D30 en ADR courtes avec statut ; versions cibles (dont `postfix-pgsql`) ; options d'ordre ; hébergement retenu ; accord de l'utilisateur consigné sur D1, D4 et le stockage en base | aucune |
+| [1.2 — Essais de faisabilité](001-02-essais-de-faisabilite.md) | essais E1 à E8 joués sur Debian 13, mesures consignées ; D6, D8, D12, D14, D17, D21 validées ou amendées, modalités de D5, D7, D20, D24 confirmées ou amendées | 1.1 ; 1.5 (lot de 20 cas) pour E4 |
+| [1.3 — Spécification du contrat V1](001-03-specification-du-contrat-v1.md) | `v2/contract/` : routes du relais et développeurs, `errors.json`, registre des écarts EC-01 à EC-33 | 1.1 |
 | [1.4 — Suite de contrat exécutable](001-04-suite-de-contrat-executable.md) | `v2/contract/suite/` (TypeScript, Vitest), adaptateur PHP, tests du SDK branchés, job `contract-v1` vert | 1.3 ; 1.6 pour le job CI |
 | [1.5 — Corpus MIME de référence](001-05-corpus-mime-de-reference.md) | `v2/contract/corpus/` : au moins 60 cas et leur sortie V1, Mailpit épinglé ([D27](001-01-decisions-architecture.md)) | 1.1 |
-| [1.6 — Socle Elixir et CI](001-06-socle-elixir-et-ci.md) | `v2/.tool-versions`, squelettes `v2/api` et `v2/relay`, workflow `Tests V2`, images Debian 13 | 1.1 |
-| [1.7 — Stratégie de bascule et communication](001-07-strategie-de-bascule-et-communication.md) | règles communes, go/no-go chiffrés, matrice V1/V2 par jalon, plan de communication | 1.1 ; 1.3 (registre) pour le contrôle final de cohérence |
+| [1.6 — Socle Elixir et CI](001-06-socle-elixir-et-ci.md) | `v2/.tool-versions`, arborescence avec `v2/server`, squelettes `v2/api` et `v2/relay`, workflow `Tests V2` avec services PostgreSQL, images Debian 13 | 1.1 |
+| [1.7 — Stratégie de bascule et communication](001-07-strategie-de-bascule-et-communication.md) | règles R1 à R11, go/no-go chiffrés des jalons 6 et 9, matrice V1/V2 par jalon, plan de communication | 1.1 ; 1.3 (registre) pour le contrôle final de cohérence |
 
 Ordre conseillé : 1.1 ; puis 1.2 (sauf E4), 1.3, 1.5, 1.6 et 1.7 en parallèle ; enfin E4, dès le lot de 20 cas de 1.5, et 1.4, dès que 1.3 et 1.6 sont faits.
 
 ## Critères de sortie
 
-- [ ] D1 à D30 écrites dans 1.1, chacune « validée » ou « amendée » (par l'essai qui la concerne, par l'accord de l'utilisateur, ou à la relecture commune pour les autres) ; accord écrit de l'utilisateur sur D1 (variante A ou B) et D4.
-- [ ] E1 à E7 joués, tableau des résultats rempli ; aucun code d'essai dans `main`.
+- [ ] D1 à D30 écrites dans 1.1, chacune avec son statut ; accord de l'utilisateur consigné : D1 et D4 « validée », principe de D5, D7, D20 et D24 validé ; les autres « validée » ou « amendée » par leur essai ou à la relecture commune.
+- [ ] E1 à E8 joués, tableau des résultats rempli ; modalités de D5, D7, D20 et D24 confirmées ou amendées ; aucun code d'essai dans `main`.
 - [ ] Les huit routes `/v1` spécifiées ; 100 % des textes de `errors.json` retrouvés dans `api/src`.
-- [ ] Registre des écarts : EC-01 à EC-30 présents, chacun avec sa décision et le jalon où il devient visible.
+- [ ] Registre des écarts : EC-01 à EC-33 présents, chacun avec sa décision et le jalon où il devient visible.
 - [ ] Job `contract-v1` vert : 100 % des cas rapides « V1 et V2 » et « V1 seulement » contre l'API PHP ; `sdk-e2e` vert.
 - [ ] Corpus d'au moins 60 cas ; une nouvelle capture redonne les fichiers versionnés après normalisation.
-- [ ] Workflow `Tests V2` vert sur la branche principale ; jobs V1 `api`, `relay`, `sdk` inchangés et verts.
-- [ ] Critères go/no-go des jalons 2, 6 et 8 écrits en 1.7 avec leurs valeurs (7 jours d'observation, aucun `status=bounced` hors courrier local `relay=none` expliqué, suite à 100 %, comptages de reprise identiques, `failed/` vide ou expliqué, coexistence du jalon 8 bornée à 14 jours).
+- [ ] Workflow `Tests V2` vert sur la branche principale, `v2-api` et `v2-relay` contre PostgreSQL ; jobs V1 `api`, `relay`, `sdk` inchangés et verts.
+- [ ] Critères go/no-go des jalons 6 et 9 écrits en 1.7 avec leurs valeurs (7 jours d'observation, aucun `status=bounced` hors courrier local `relay=none` expliqué, suite à 100 %, comptages de reprise identiques, aucun mail en état `failed` dans la file du relais sans explication).
 - [ ] Production V1 : aucun code V1 déployé pendant le jalon ; seuls changements, l'image de Mailpit épinglée ([D27](001-01-decisions-architecture.md)) avec la documentation des Parties 1 et 5, et le compte d'essai de E5, supprimé aussitôt.
 
 ## Risques et parades
 
 | Risque | Parade |
 |---|---|
-| Un essai invalide une décision tardivement (LMTP de `gen_smtp`, collation ICU, `$2y$`) | Essais avant tout code applicatif (1.2) ; repli écrit pour chaque essai |
+| Un essai invalide une décision tardivement (LMTP de `gen_smtp`, collation ICU, `$2y$`, mail de 50 Mo en `bytea`, `proxy:pgsql:` dans Postfix) | Essais avant tout code applicatif (1.2) ; repli écrit pour chaque essai (morceaux de 1 Mio pour E3, `pgsql:` sans `proxy:` pour E8) |
+| La machine à la maison ne convient pas : IP publique non fixe, port 25 entrant bloqué par le fournisseur d'accès (à vérifier) | Question notée dès 1.1, tranchée en [2.3](002-03-box-dns-et-resolution-locale.md) avant tout déploiement ; sinon D4 revue avec l'utilisateur |
 | Spécification fausse parce que recopiée du README | Textes tirés du code ; script de contrôle de `errors.json` ; relecture croisée |
 | Suite verte contre PHP mais dépendante de détails PHP (ordre des clés, `php -S`) | JSON décodé comparé ; cas « V1 seulement » marqués ; cas `apache` exclus de `php -S` |
 | Mise à jour automatique de Mailpit pendant la capture du corpus | Image épinglée dès 1.5 ([D27](001-01-decisions-architecture.md)) |
 | Données personnelles dans le corpus ou dans les essais | Mails synthétiques ou anonymisés par un script relu ; compte d'essai temporaire pour E5 |
 | Jalon de cadrage qui s'étire sans livrable | Chaque étape livre un fichier ou un job vérifiable ; 1.3, 1.5, 1.6 et 1.7 en parallèle |
-| Socle V2 qui casse la CI V1 | Workflow V2 séparé ; jobs V1 inchangés et requis jusqu'à [009-04](009-04-retrait-du-code-v1.md) |
+| Socle V2 qui casse la CI V1 | Workflow V2 séparé ; jobs V1 inchangés et requis jusqu'à [10.4](010-04-retrait-du-code-v1.md) |
 
 ## Décisions
 
-Toutes les décisions sont définies dans [1.1](001-01-decisions-architecture.md) et seulement là ; les autres étapes les citent sans les redéfinir. Elles sont « proposées » jusqu'à l'accord de l'utilisateur (D1, D4) ou jusqu'à l'essai de [1.2](001-02-essais-de-faisabilite.md) qui les concerne (D6, D7, D8, D12, D14, D17, D21). Les autres passent à « validée » ou « amendée » à la relecture commune de 1.1 avec l'utilisateur.
+Toutes les décisions sont définies dans [1.1](001-01-decisions-architecture.md) et seulement là ; les autres étapes les citent sans les redéfinir. L'accord de l'utilisateur est acquis : D1 (l'API d'abord, puis la réception) et D4 (une machine à la maison) sont validées ; le principe de D5, D7, D20 et D24 (mails, pièces jointes, file du relais et domaines en PostgreSQL) est validé, leurs modalités attendent E1, E3 et E8. D6, D8, D12, D14, D17 et D21 attendent leur essai de [1.2](001-02-essais-de-faisabilite.md). Les autres passent à « validée » ou « amendée » à la relecture commune de 1.1 avec l'utilisateur.
+
+Écartées en 1.1 : Postfix en frontal de Mailpit, la réception d'abord vers l'API PHP, tout en une bascule ; l'hébergement sur OVH Perso ou sur un VPS ; la file sur disque et les pièces jointes en fichiers.
 
 Décisions encore ouvertes à la fin du jalon, avec l'étape qui les tranche :
 
-- port 80 pour l'API : [003-09](003-09-release-proxy-tls-et-preproduction.md) ;
-- code de rejet hors domaine (550 ou 554) : [002-02](002-02-domaines-acceptes.md) ;
-- `message_drop_headers` : [002-03](002-03-transport-vers-mailpit-et-file.md) ;
-- liste exacte des domaines rendus par `GET /v1/relay/domains` : [004-10](004-10-route-des-domaines-acceptes.md) ;
-- acceptation d'un sous-domaine à deux niveaux déclaré par une organisation (amendement de D20, EC-22) : [008-06](008-06-domaines-synchronises.md).
+- IP publique fixe, port 25 entrant, redirections de la box et résolution locale : [2.3](002-03-box-dns-et-resolution-locale.md) ;
+- lieu actuel de Mailpit et du relais PHP : [2.1](002-01-etat-des-lieux-et-socle-du-serveur.md), déménagement éventuel en [2.2](002-02-reception-v1-sur-la-machine.md) ;
+- budget disque et mémoire de PostgreSQL : [2.4](002-04-serveur-postgresql.md).
+
+Déjà réglés par l'étape qui les porte : la vue `postfix_accepted_domains` rend tous les domaines déclarés, sans filtre, en une seule colonne `domain` ([4.10](004-10-vue-des-domaines-acceptes.md)) ; le code de rejet hors domaine est `550`, comme la V1 ([8.2](008-02-domaines-acceptes-lus-dans-postgresql.md)) ; `message_drop_headers` retire `content-length` et `resent-bcc` ([8.3](008-03-transport-lmtp-et-file.md), [D11](001-01-decisions-architecture.md)).

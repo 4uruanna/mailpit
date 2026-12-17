@@ -44,7 +44,7 @@ Cette étape fournit aussi au Dashboard le module de périmètre partagé `Amnes
 2. **Plug `ApiAuth`** :
    1. `AmnesicWeb.Bearer.from_conn/1` ([4.1](004-01-authentification-du-relais.md)).
    2. Avec `relay: :read`, si `Amnesic.Relay.match/1` reconnaît un jeton du relais (temps constant, [D23](001-01-decisions-architecture.md)) :
-      - `Amnesic.IpMatcher` est appliqué à `conn.assigns.client_ip` contre `API_RELAY_ALLOWED_IPS` ;
+      - `Amnesic.IpMatcher` est appliqué à `conn.assigns.client_ip` contre `API_RELAY_ALLOWED_IPS`, la liste des sous-réseaux Podman des relais de la machine ([4.1](004-01-authentification-du-relais.md)) : depuis Internet, le jeton du relais ne lit rien ;
       - en cas de refus : ligne `[api-auth]` V1 et `403 {"error":"Forbidden"}` ;
       - sinon : `assign(:api_scope, %Amnesic.ApiScope{kind: :relay, relay_label: libellé, mail_scope: MailScope.all()})`, sans limite de requêtes.
    3. Sinon, `Amnesic.Tokens.authenticate/1`. Sur `nil` : ligne `[api-auth] jeton absent|invalide : M /chemin`, puis `401` + `www-authenticate: Bearer`. Avec `relay: :deny`, le jeton du relais arrive ici, n'a pas le préfixe `mpt_`, et reçoit `401` sans requête SQL (AUTH-09).
@@ -129,5 +129,6 @@ Nouveaux :
 
 - **`401` ou `403`** : `403` est réservé au jeton du relais hors de ses IP. Un jeton de liste supprimé, ou celui d'un créateur qui a perdu l'accès, donne `401` et non `403` : le SDK et les clients en dépendent ([D3](001-01-decisions-architecture.md)).
 - Le critère du [jalon 6](006-bascule-de-l-api.md) compte les `401` inattendus sur un jeton `mpt_`. Il faut une métrique ou une ligne de journal qui distingue « jeton inconnu » de « jeton absent », sans écrire le jeton. Les lignes `[api-auth] jeton absent` et `jeton invalide` y suffisent.
+- Les routes des développeurs arrivent d'Internet par la box (port 443, [2.3](002-03-box-dns-et-resolution-locale.md)). Une coupure de courant, de box ou d'accès donne aux clients du SDK des erreurs de connexion, jamais un `401` ni un `403` ([D4](001-01-decisions-architecture.md), [2.7](002-07-supervision-et-coupures.md)).
 - `last_used_at` est écrit hors de toute transaction de la requête. Un échec d'écriture est journalisé sans bloquer la requête, comme pour `relay_tokens` ([4.1](004-01-authentification-du-relais.md)).
 - La règle « le jeton suit son créateur » s'applique au moment du changement de droits ([005-06](005-06-organisations-domaines-et-membres.md), [005-07](005-07-equipes-listes-et-abonnements.md)), pas à chaque requête. Un jeton dont le créateur a perdu l'accès par une autre voie, une reprise de données par exemple, reste valide jusqu'au prochain appel de `delete_where_creator_lost_access/1`. [006-02](006-02-reprise-des-donnees.md) doit le lancer après l'import.

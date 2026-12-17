@@ -79,7 +79,7 @@ Le temps et les notifications passent par une horloge injectable, comme `WaitClo
    - V1 : une vérification par seconde ; V2 : réveil dès la notification, et revérification de secours toutes les 5 s ([D14](001-01-decisions-architecture.md)) ;
    - `waited_ms` n'est plus proche d'un multiple de 1 000 ;
    - compatible avec le SDK ;
-   - les textes qui promettent « une vérification par seconde » décrivent ce réveil immédiat avec son repli périodique : documentation intégrée ([5.10](005-10-documentation-integree.md)), documentation de l'API ([6.6](006-06-documentation-de-l-api-phoenix.md)) et en-tête de `fake-api.ts` du SDK ([9.3](009-03-sdk-et-utilisateurs.md)). Seule cette promesse du serveur change : le conseil au client (pas plus d'une vérification par seconde, `pollInterval` de 1000 ms du SDK) reste.
+   - les textes qui promettent « une vérification par seconde » décrivent ce réveil immédiat avec son repli périodique : documentation intégrée ([5.10](005-10-documentation-integree.md)), documentation de l'API ([6.6](006-06-documentation-de-l-api-phoenix.md)) et en-tête de `fake-api.ts` du SDK ([10.3](010-03-sdk-et-utilisateurs.md)). Seule cette promesse du serveur change : le conseil au client (pas plus d'une vérification par seconde, `pollInterval` de 1000 ms du SDK) reste.
 
 ## Comportements à préserver
 
@@ -91,7 +91,7 @@ Le temps et les notifications passent par une horloge injectable, comme `WaitClo
 | Avec `wait`, `total` et `messages` limités aux mails complets (LIST-11) | Identique | — |
 | L'attente porte sur les filtres, pas sur la page (WAIT-08) | Identique | — |
 | `since` strictement après, à la ms (SINCE-04) | Identique | — |
-| `since` comparé à la réception par Mailpit (SINCE-05) | `created_at` = `Created` du relais | EC-10 au jalon 8 |
+| `since` comparé à la réception par Mailpit (SINCE-05) | `created_at` = `Created` du relais | EC-10 au jalon 9 |
 | Client parti parfois détecté (WAIT-05) | Selon E7 | Non observable |
 | `set_time_limit` (WAIT-06) | Délais de Bandit et de nginx fixés par E7, posés en [3.9](003-09-release-proxy-tls-et-preproduction.md) | Obsolète |
 | Attente coupée par l'hébergeur | `503` + `Retry-After: 5` à l'arrêt | Déjà dans [3.9](003-09-release-proxy-tls-et-preproduction.md) |
@@ -136,7 +136,7 @@ Le temps et les notifications passent par une horloge injectable, comme `WaitClo
 - [ ] Le portage d'E7 est vert dans le job `:lent` : 50 attentes ne bloquent pas un pool de 5 connexions.
 - [ ] Aucun appel à `Process.sleep/1` ni boucle SQL dans `Amnesic.Messages.Wait` (revue).
 - [ ] Plus aucune action ne renvoie le bouchon `501` (contrôle `grep` de « Non implémenté » dans `lib/amnesic_web`). Le test de la table de routage est écrit en [4.11](004-11-compatibilite-sdk-et-parite.md).
-- [ ] L'entrée EC-13 du registre de 1.3 est mise à jour (repli de 5 s, `waited_ms`, textes à revoir en 5.10, 6.6 et 9.3).
+- [ ] L'entrée EC-13 du registre de 1.3 est mise à jour (repli de 5 s, `waited_ms`, textes à revoir en 5.10, 6.6 et 10.3).
 
 ## Points d'attention
 

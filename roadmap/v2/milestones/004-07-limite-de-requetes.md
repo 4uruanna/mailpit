@@ -131,7 +131,7 @@ Chaque jeton de liste `mpt_…` a, comme en V1, un seau de `API_TOKEN_RATE_LIMIT
 
 - **Coût** : deux requêtes par appel développeur (lecture de `refilled_at`, puis prise). C'est le prix de [D15](001-01-decisions-architecture.md) : aucun compteur perdu au redémarrage. À mesurer en préproduction ([4.11](004-11-compatibilite-sdk-et-parite.md)). Garder `refilled_at` en mémoire (ETS) serait une optimisation, pas une exigence.
 - **Recharge** : l'`UPDATE` de recharge verrouille un instant toutes les lignes de `tokens` entamées, au plus une fois toutes les 2 minutes. Une prise concurrente attend la fin de la recharge, puis trouve le seau plein.
-- **Horloge** : même si PostgreSQL est sur un autre serveur ([D4](001-01-decisions-architecture.md)), seule l'heure de l'application compte. NTP reste exigé ([3.9](003-09-release-proxy-tls-et-preproduction.md)).
+- **Horloge** : PostgreSQL tourne sur la même machine que l'API ([D4](001-01-decisions-architecture.md)), mais seule l'heure de l'application compte, jamais `now()`. Une horloge juste reste exigée : `chrony`, en UTC ([2.1](002-01-etat-des-lieux-et-socle-du-serveur.md)).
 - **Reprise** ([6.2](006-02-reprise-des-donnees.md)) : la valeur importée de `rate_remaining` est sans importance. Avec `token_refill` vide, la première requête recharge tous les seaux.
 - **Contournement** : recréer un jeton donne un seau plein, comme en V1 ([5.8](005-08-jetons-de-liste.md)).
 - **Lecture depuis la fin** : avec un filtre et plus de 25 mails, une vérification de `waitForMessage` coûte 1 + ⌈total/25⌉ requêtes et peut atteindre la limite (inventaire 02, question 17). Le risque est inchangé : la V2.0 n'ajoute pas de `sort=asc` à l'API.

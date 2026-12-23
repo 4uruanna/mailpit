@@ -10,7 +10,7 @@ Les changements de [11.2](011-02-ameliorations-du-parcours.md) sont vérifiés e
 
 - **Déploiement V1** : les fichiers PHP sont envoyés en FTP sur l'hébergement ([Envoyer en FTP](../../../api/README.md#3-envoyer-en-ftp)), sans préproduction, sans étiquette, et sans autre retour arrière que renvoyer les anciens fichiers. Le Dashboard V1 n'a aucun canal d'annonce : pas de bannière, et le serveur n'envoie aucun mail ([1.7](001-07-strategie-de-bascule-et-communication.md), [D8](001-01-decisions-architecture.md)).
 - **Outils V2 réutilisés** :
-  - `deploy/bin/deploy-api <instance> <archive>` ([3.9](003-09-release-proxy-tls-et-preproduction.md)) : vérification du SHA-256, sauvegarde par `amnesic-backup` ([2.5](002-05-sauvegardes-hors-de-la-maison.md)), migrations avec le rôle `*_owner`, `:current` passé en `:previous`, redémarrage, contrôles ; retour arrière : `:previous` redevient `:current`, sans défaire les migrations ;
+  - `deploy/bin/deploy-api <instance> <archive>` ([3.10](003-10-deploiement-et-instance-de-production.md)) : vérification du SHA-256, sauvegarde par `amnesic-backup` ([2.5](002-05-sauvegardes-hors-de-la-maison.md)), migrations avec le rôle `*_owner`, `:current` passé en `:previous`, redémarrage, contrôles ; retour arrière : `:previous` redevient `:current`, sans défaire les migrations ;
   - bannière `API_DASHBOARD_BANNER` ([5.1](005-01-gabarit-design-system-et-securite.md)) : 300 caractères au plus, posée, changée ou retirée par un redémarrage ;
   - règles de [1.7](001-07-strategie-de-bascule-et-communication.md) : R1 (préproduction d'abord), R2 (retour arrière répété), R3 (go chiffré), R6 (étiquettes), R7 (déploiement vérifié sans jeton `contrat`, comme ceux de [10.4](010-04-retrait-du-code-v1.md) : sonde `swaks` lue par `wait` et script de rejeu de [9.1](009-01-recette-de-bout-en-bout.md)), R10 (créneau), R11 (journal) ; ligne « 11 » du plan de communication ; annonce à J-7 ;
   - protocole, jeu de données `audit`, chemin de référence et mesures de 11.1 ; seuil de [5.5](005-05-accueil-et-mails.md) ; test de parcours de 5.1 ; job `dashboard-a11y` ;
@@ -19,7 +19,7 @@ Les changements de [11.2](011-02-ameliorations-du-parcours.md) sont vérifiés e
 ## Travail à réaliser
 
 1. **Release candidate.** Branche principale avec toutes les fusions de 11.2, version `2.1.0` dans le `mix.exs` de l'API. Le relais, inchangé, garde sa release 2.0.0 et n'est pas redéployé. Déploiement en préproduction par `deploy/bin/deploy-api`.
-2. **CI complète**, verte sur ce commit : tests ExUnit portés et nouveaux, chemin de référence, test de parcours de [5.1](005-01-gabarit-design-system-et-securite.md), test des URL de 11.2, suite de contrat ([1.4](001-04-suite-de-contrat-executable.md)), tests du SDK, contrôle « `sdk` et `contract` inchangés depuis `v2.0.0` ». Le job `dashboard-a11y` devient bloquant sur toutes les pages de la table du test de parcours : aucune violation de niveau A ou AA.
+2. **CI complète**, verte sur ce commit : tests ExUnit portés et nouveaux, chemin de référence, test de parcours de [5.1](005-01-gabarit-design-system-et-securite.md), test des URL de 11.2, suite de contrat ([1.4](001-04-suite-de-contrat-executable.md)), tests du SDK, contrôle « `sdk` et `contract` inchangés depuis `v2.0.0` ». Le contrôle d'accessibilité du job `dashboard-a11y` devient bloquant sur toutes les pages de la table du test de parcours : aucune violation de niveau A ou AA.
 3. **Accessibilité revérifiée.** La grille de 11.1 est refaite à l'identique, contrôle automatique et manuel, dans les deux thèmes. Chaque non-conformité de 11.1 est notée « conforme » ou renvoyée à sa dérogation écrite. Une non-conformité nouvelle bloque la mise en production.
 4. **Mesures refaites**, avec le protocole de 11.1, le même jeu de données et les mêmes seize tâches :
    - chemin de référence : écrans, actions et envois, lus dans le test ;
@@ -88,7 +88,7 @@ Les changements de [11.2](011-02-ameliorations-du-parcours.md) sont vérifiés e
 ## Points d'attention
 
 - **Gain indicatif.** Avec 3 à 5 volontaires, un temps médian peut varier d'une séance à l'autre. Le chemin de référence donne la partie sûre du gain (écrans, actions, envois) ; les temps l'illustrent.
-- **Bannière et redémarrage.** Poser ou retirer `API_DASHBOARD_BANNER` redémarre l'API : quelques secondes d'indisponibilité, comme un déploiement (durée mesurée en [3.9](003-09-release-proxy-tls-et-preproduction.md)). Faire coïncider le changement de texte du J0 avec le déploiement.
+- **Bannière et redémarrage.** Poser ou retirer `API_DASHBOARD_BANNER` redémarre l'API : quelques secondes d'indisponibilité, comme un déploiement (durée mesurée en [3.10](003-10-deploiement-et-instance-de-production.md)). Faire coïncider le changement de texte du J0 avec le déploiement.
 - **Ancien JavaScript.** Un onglet ouvert avant le déploiement garde l'ancien `dashboard.js` jusqu'au rechargement ; le nouveau HTML ne doit pas le casser (point 5).
 - **Redirections et retour arrière.** Une redirection gardée par le navigateur mènerait, après un retour à `v2.0.0`, vers une page qui n'existe plus. D'où la vérification du point 6.
 - **Migration.** Si 11.2 en a ajouté une, la sauvegarde de `deploy-api` précède la migration ; le retour arrière ne la défait pas, et `v2.0.0` doit l'ignorer.

@@ -1,6 +1,6 @@
 # Jalon 3 — API Phoenix : socle et données
 
-> **Statut** : à faire · **Dépend de** : [Jalon 1 — Cadrage et fondations](001-cadrage-et-fondations.md) (étapes [1.1](001-01-decisions-architecture.md), [1.2](001-02-essais-de-faisabilite.md), [1.3](001-03-specification-du-contrat-v1.md), [1.6](001-06-socle-elixir-et-ci.md)) ; les étapes 3.8 et 3.9 attendent aussi [2.3](002-03-box-dns-et-resolution-locale.md) à [2.6](002-06-preproduction-sur-la-machine.md) du [Jalon 2 — Machine à la maison](002-machine-a-la-maison.md) · **Taille** : L
+> **Statut** : à faire · **Dépend de** : [Jalon 1 — Cadrage et fondations](001-cadrage-et-fondations.md) (étapes [1.1](001-01-decisions-architecture.md), [1.2](001-02-essais-de-faisabilite.md), [1.3](001-03-specification-du-contrat-v1.md), [1.6](001-06-socle-elixir-et-ci.md)) ; les étapes 3.8, 3.9 et 3.10 attendent aussi [2.3](002-03-box-dns-et-resolution-locale.md) à [2.6](002-06-preproduction-sur-la-machine.md) du [Jalon 2 — Machine à la maison](002-machine-a-la-maison.md) · **Taille** : L
 
 [← Sommaire de la V2](../roadmap.md)
 
@@ -10,7 +10,7 @@
 
 ## Contexte
 
-C'est le premier pas de la première bascule ([D1](001-01-decisions-architecture.md)) : l'API change seule, au jalon 6, pendant que la réception reste en V1. La production est entièrement en V1 pendant tout le jalon : Mailpit et le relais PHP sur la machine ([2.2](002-02-reception-v1-sur-la-machine.md)), API PHP/Slim/MySQL sur OVH Perso. Les étapes 3.1 à 3.7 ne demandent que le jalon 1 et avancent en parallèle du jalon 2 ; 3.8 attend PostgreSQL et le mécanisme de sauvegarde de la machine ([2.4](002-04-serveur-postgresql.md), [2.5](002-05-sauvegardes-hors-de-la-maison.md)), et 3.9 la box, le DNS et la préproduction ([2.3](002-03-box-dns-et-resolution-locale.md), [2.6](002-06-preproduction-sur-la-machine.md)).
+C'est le premier pas de la première bascule ([D1](001-01-decisions-architecture.md)) : l'API change seule, au jalon 6, pendant que la réception reste en V1. La production est entièrement en V1 pendant tout le jalon : Mailpit et le relais PHP sur la machine ([2.2](002-02-reception-v1-sur-la-machine.md)), API PHP/Slim/MySQL sur OVH Perso. Les étapes 3.1 à 3.7 ne demandent que le jalon 1 pour leur code et avancent en parallèle du jalon 2. 3.9, qui met l'application en préproduction, se fait juste après 3.2, dès que la box, le DNS, PostgreSQL et la préproduction de la machine sont prêts ([2.3](002-03-box-dns-et-resolution-locale.md), [2.4](002-04-serveur-postgresql.md), [2.6](002-06-preproduction-sur-la-machine.md)) ; si le jalon 2 prend du retard, 3.3 à 3.7 avancent sans l'attendre. 3.8 attend PostgreSQL et le mécanisme de sauvegarde de la machine ([2.4](002-04-serveur-postgresql.md), [2.5](002-05-sauvegardes-hors-de-la-maison.md)), et 3.10 ferme le jalon.
 
 Ce jalon pose tout ce dont les routes ont besoin : configuration, sécurité HTTP, objets valeur, schéma, pièces jointes en PostgreSQL, tâches de fond, commandes d'exploitation, sauvegarde de la base de l'API et déploiement. Ainsi, les jalons 4 et 5 ne portent plus que du métier, et la suite de contrat de [001-04](001-04-suite-de-contrat-executable.md) peut viser l'instance Phoenix dès sa première route.
 
@@ -28,7 +28,8 @@ Le contrat `/v1` est gelé ([D2](001-01-decisions-architecture.md), [D3](001-01-
 - rétention et maintenance ([D16](001-01-decisions-architecture.md)) ;
 - commandes de release ;
 - contrôles de la base de l'API, fragment de sauvegarde et restauration ([D26](001-01-decisions-architecture.md)) ;
-- release, Quadlet, nginx, TLS et préproduction sur la machine.
+- release, Quadlet, nginx, TLS et préproduction sur la machine ;
+- script de déploiement, retour arrière et instance de production arrêtée.
 
 **Exclu**, et où c'est traité :
 - serveur PostgreSQL, rôles, `pg_hba.conf`, montée de version d'ICU, sonde `amnesic-db-check` : [2.4](002-04-serveur-postgresql.md) ;
@@ -48,12 +49,13 @@ Le contrat `/v1` est gelé ([D2](001-01-decisions-architecture.md), [D3](001-01-
 | [3.3 — Objets valeur et parseurs](003-03-objets-valeur-et-parseurs.md) | Modules purs portés avec les tables de cas PHP, tests de propriété sur PostgreSQL | 3.1 |
 | [3.4 — Schéma PostgreSQL](003-04-schema-postgresql.md) | Migrations Ecto, `part_contents`, collations D6, horloge, formateur `.mmmZ`, schémas et contextes | 3.1, 3.3, 1.2 (E6) |
 | [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md) | `Amnesic.PartStore` : lecture par blocs, SHA-256, écriture et complétude en une transaction, lecture pour le Dashboard | 3.3, 3.4, 1.2 (E3) |
-| [3.6 — Rétention et maintenance](003-06-retention-et-maintenance.md) | GenServer + verrou consultatif : 7 jours / 4096, pings, sessions ; autovacuum surveillé | 3.4, 3.5 |
-| [3.7 — Commandes de release](003-07-commandes-de-release.md) | `migrate`, `create-admin`, `cleanup`, `unban`, `unblock` | 3.4, 3.6 |
-| [3.8 — Base de l'API : sauvegarde et restauration](003-08-base-de-l-api-sauvegarde-et-restauration.md) | Contrôles des bases, fragment `api.conf`, jeu secrets, `restore-config`, test CI, rafraîchissement de la préproduction | 2.4, 2.5, 3.4, 3.7 |
-| [3.9 — Release, proxy, TLS et préproduction](003-09-release-proxy-tls-et-preproduction.md) | Image, Quadlet, nginx conforme au contrat, certificat DNS-01, préproduction alimentée, production prête et arrêtée | 3.1, 3.2, 3.7, 3.8, 2.3, 2.6 |
+| [3.6 — Rétention et maintenance](003-06-retention-et-maintenance.md) | GenServer + verrou consultatif : 7 jours / 4096, pings, sessions ; autovacuum surveillé | 3.4, 3.5 ; 3.9 pour les essais en préproduction |
+| [3.7 — Commandes de release](003-07-commandes-de-release.md) | `migrate`, `create-admin`, `cleanup`, `unban`, `unblock` | 3.4, 3.6 ; 2.4 pour le test des rôles, 3.9 pour les essais en préproduction |
+| [3.8 — Base de l'API : sauvegarde et restauration](003-08-base-de-l-api-sauvegarde-et-restauration.md) | Contrôles des bases, fragment `api.conf`, jeu secrets, `restore-config`, test CI, rafraîchissement de la préproduction | 2.4, 2.5, 3.4, 3.7 ; 3.9 pour les essais en préproduction |
+| [3.9 — Release, proxy, TLS et préproduction](003-09-release-proxy-tls-et-preproduction.md) | Image, Quadlet de préproduction, nginx conforme au contrat, certificat DNS-01, port 443, relais PHP de préproduction branché | 3.1, 3.2, 2.3, 2.4, 2.6 |
+| [3.10 — Déploiement et instance de production](003-10-deploiement-et-instance-de-production.md) | `deploy-api` (sauvegarde, migration, contrôles), retour arrière répété, production prête et arrêtée | 3.7, 3.8, 3.9, 2.5 |
 
-Les étapes 3.2 et 3.3 peuvent avancer en parallèle ; 3.5 et 3.6 suivent 3.4. Le résultat d'E3 fixe le mode d'écriture des pièces avant la fin de 3.5.
+**Ordre** : 3.1, 3.2, puis 3.9, pour voir tôt les surprises de la machine ; ensuite 3.4 à 3.8 ; 3.10 en dernier. L'étape 3.3 ne demande que 3.1 et peut avancer en parallèle de 3.2 et de 3.9 ; 3.5 et 3.6 suivent 3.4. Le résultat d'E3 fixe le mode d'écriture des pièces avant la fin de 3.5.
 
 ## Critères de sortie
 
@@ -72,8 +74,8 @@ Les étapes 3.2 et 3.3 peuvent avancer en parallèle ; 3.5 et 3.6 suivent 3.4. L
 - [ ] Depuis Internet, `https://api-preprod.mondomaine.fr/v1/inconnue` répond `404` ; un balayage extérieur ne montre que les ports 25 et 443.
 - [ ] La partie de l'API des deux jeux de sauvegarde, « configuration » et « secrets », est restaurée et vérifiée sur une base vide ; aucune archive ne contient de ligne de `messages`, `parts` ou `part_contents` ([3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)).
 - [ ] En préproduction, `amnesic-api create-admin` crée un super administrateur dont le mot de passe provisoire n'apparaît pas dans journald, et `amnesic-api cleanup` affiche son résumé sans arrêter l'API ([3.7](003-07-commandes-de-release.md)). La connexion avec ce compte est vérifiée en [005-04](005-04-connexion-inscription-et-mots-de-passe.md).
-- [ ] Un déploiement puis un retour arrière sont répétés en préproduction, avec leur durée d'indisponibilité notée ([3.9](003-09-release-proxy-tls-et-preproduction.md)).
-- [ ] L'instance de production est migrée, vérifiée puis arrêtée, sans aucun compte ni mail, et sans section `[Install]` : un redémarrage de la machine la laisse arrêtée ; `api.mondomaine.fr` résout toujours vers OVH Perso, y compris depuis la machine ([3.9](003-09-release-proxy-tls-et-preproduction.md)).
+- [ ] Un déploiement puis un retour arrière sont répétés en préproduction, avec leur durée d'indisponibilité notée ([3.10](003-10-deploiement-et-instance-de-production.md)).
+- [ ] L'instance de production est migrée, vérifiée puis arrêtée, sans aucun compte ni mail, et sans section `[Install]` : un redémarrage de la machine la laisse arrêtée ; `api.mondomaine.fr` résout toujours vers OVH Perso, y compris depuis la machine ([3.10](003-10-deploiement-et-instance-de-production.md)).
 - [ ] Le relais PHP de préproduction ([2.6](002-06-preproduction-sur-la-machine.md)) atteint l'API de préproduction par résolution locale. Son adresse observée figure dans `API_RELAY_ALLOWED_IPS`, et un `POST /v1/health` de sa part reçoit `501` et non `403`.
 - [ ] Les journaux de la préproduction, niveau debug compris, ne contiennent aucune valeur `mpt_…` ni aucun jeton du relais (recherche `journalctl | grep` après la recette).
 
@@ -96,7 +98,7 @@ Les étapes 3.2 et 3.3 peuvent avancer en parallèle ; 3.5 et 3.6 suivent 3.4. L
 | La préproduction affame la réception V1 de production sur la même machine | Tranche `amnesic-preprod.slice` et `MemoryMax=`, pool de connexions réduit, essais de charge hors des fenêtres ([3.9](003-09-release-proxy-tls-et-preproduction.md), [2.6](002-06-preproduction-sur-la-machine.md)) |
 | Sauvegardes qui gardent des mails au-delà de 7 jours (promesse « amnesic ») | Données de `messages`, `parts`, `part_contents` et destinataires exclues ; configuration et secrets en deux archives chiffrées ([D26](001-01-decisions-architecture.md), [3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) |
 | Jeton de liste ou du relais écrit en clair par le proxy (`?token=`) | Journal d'accès sans chaîne de requête, journal d'erreurs au niveau `crit` ([3.9](003-09-release-proxy-tls-et-preproduction.md)) |
-| Jalon long sans valeur visible pour les utilisateurs | Préproduction joignable dès [3.9](003-09-release-proxy-tls-et-preproduction.md), suite de contrat branchée route par route au jalon 4 |
+| Jalon long sans valeur visible pour les utilisateurs | Préproduction joignable dès [3.9](003-09-release-proxy-tls-et-preproduction.md), juste après 3.2 ; suite de contrat branchée route par route au jalon 4 |
 
 ## Décisions
 
@@ -114,18 +116,18 @@ Les étapes 3.2 et 3.3 peuvent avancer en parallèle ; 3.5 et 3.6 suivent 3.4. L
 
 **Prises dans ce jalon** :
 - noms des variables d'environnement, dont `API_POOL_SIZE` ([3.1](003-01-projet-configuration-et-journal.md)) ;
-- format du journal ; nom d'unité lu dans `API_UNIT_NAME` (`amnesic-api`, `amnesic-api-preprod`, égal à `ContainerName=`) pour la page 500 et `cleanup`, et dont le suffixe nomme les unités des relais sur la page Statut de [5.9](005-09-utilisateurs-et-page-statut.md) ([3.1](003-01-projet-configuration-et-journal.md), [3.9](003-09-release-proxy-tls-et-preproduction.md)) ;
+- format du journal ; nom d'unité lu dans `API_UNIT_NAME` (`amnesic-api`, `amnesic-api-preprod`, égal à `ContainerName=`) pour la page 500 et `cleanup`, et dont le suffixe nomme les unités des relais sur la page Statut de [5.9](005-09-page-statut.md) ([3.1](003-01-projet-configuration-et-journal.md), [3.9](003-09-release-proxy-tls-et-preproduction.md)) ;
 - ID public comparé exactement ([3.4](003-04-schema-postgresql.md)) ;
 - jetons du relais en `API_RELAY_TOKENS` (`libellé:jeton`) et forme de `relay_tokens` ([3.1](003-01-projet-configuration-et-journal.md), [3.4](003-04-schema-postgresql.md)) ;
 - contenu des pièces dans `part_contents`, séparé de `parts`, écrit par le seul `Amnesic.PartStore` en une transaction ([3.4](003-04-schema-postgresql.md), [3.5](003-05-pieces-jointes-en-postgresql.md)) ;
 - fragment de sauvegarde de l'API et tables exclues ; base de préproduction non sauvegardée, rafraîchie depuis la production ([3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) ;
 - nginx de l'hôte, port 80 transmis à Phoenix pour les essais sur la machine, aucune redirection par le proxy, journal d'accès au format nommé `amnesic` sans chaîne de requête ([3.9](003-09-release-proxy-tls-et-preproduction.md)) ;
-- `StopTimeout=` et `TimeoutStopSec=`, écrits une seule fois en [3.9](003-09-release-proxy-tls-et-preproduction.md), à partir de la durée de l'arrêt mesurée par E7 pendant un envoi lent (un `wait` reçoit `503` aussitôt) ;
-- livraison de l'image par archive `podman save`, sans registre ([3.9](003-09-release-proxy-tls-et-preproduction.md)).
+- délais d'arrêt fixés une seule fois, en [3.9](003-09-release-proxy-tls-et-preproduction.md) : `shutdown_timeout` de Bandit, `StopTimeout=` et `TimeoutStopSec=` au-dessus ; un envoi lent est coupé à la fin du premier, un `wait` reçoit `503` aussitôt ;
+- livraison de l'image par archive `podman save`, sans registre ([3.9](003-09-release-proxy-tls-et-preproduction.md), [3.10](003-10-deploiement-et-instance-de-production.md)).
 
 **Encore ouvertes** :
 - collation ICU `ci_ai` ou colonne `name_key` calculée en Elixir : tranché par E6 de [001-02](001-02-essais-de-faisabilite.md), appliqué en [3.4](003-04-schema-postgresql.md) ;
 - un `bytea` par pièce ou blocs de 1 Mio, `STORAGE EXTERNAL` ou compression : tranché par E3, appliqué en [3.5](003-05-pieces-jointes-en-postgresql.md) ;
 - `tz` ou `tzdata` sans mise à jour automatique ([3.4](003-04-schema-postgresql.md)) ;
-- durée maximale d'un `wait`, `read_timeout` de Bandit, délais de nginx et durée de l'arrêt pendant un envoi lent : fixés par E7, repris sans être redéfinis en [3.9](003-09-release-proxy-tls-et-preproduction.md) et [004-09](004-09-attente-wait-et-since.md) ;
+- durée maximale d'un `wait`, `read_timeout` de Bandit et délais de nginx : fixés par E7, repris sans être redéfinis en [3.9](003-09-release-proxy-tls-et-preproduction.md) et [004-09](004-09-attente-wait-et-since.md) ;
 - journaux d'Ecto en production : `log: false` ou niveau debug filtré ([3.1](003-01-projet-configuration-et-journal.md)).

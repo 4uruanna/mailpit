@@ -70,7 +70,7 @@
    - `Amnesic.Health` : pings.
    - `Amnesic.Relay` : registre des jetons du relais.
 
-   Ici, seulement les schémas, les changesets (longueurs, `Ecto.Enum`, `unique_constraint`) et les fonctions d'écriture élémentaires. Elles servent aux aides de test (`test/support/`) des étapes 3.5, 3.6 et 3.8, puis à la tâche `mix contract.seed` de l'adaptateur Phoenix de [001-04](001-04-suite-de-contrat-executable.md), écrite en [004-11](004-11-compatibilite-sdk-et-parite.md). Les requêtes métier (upsert, périmètre, seaux) viennent avec leurs routes aux jalons 4 et 5.
+   Ici, seulement les schémas, les changesets (longueurs, `Ecto.Enum`, `unique_constraint`) et les fonctions d'écriture élémentaires. Elles servent aux aides de test (`test/support/`) des étapes 3.5, 3.6 et 3.8, puis à la tâche `mix contract.seed` de l'adaptateur Phoenix de [001-04](001-04-suite-de-contrat-executable.md), écrite en [004-01](004-01-authentification-du-relais.md). Les requêtes métier (upsert, périmètre, seaux) viennent avec leurs routes aux jalons 4 et 5.
 
 ## Comportements à préserver
 

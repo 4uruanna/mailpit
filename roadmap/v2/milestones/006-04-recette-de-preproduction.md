@@ -1,6 +1,6 @@
 # Étape 6.4 — Recette de préproduction
 
-> **Jalon** : [Jalon 6 — Bascule de l'API vers Phoenix](006-bascule-de-l-api.md) · **Dépend de** : [6.2](006-02-reprise-des-donnees.md), [6.3](006-03-procedure-de-retour-arriere.md), [4.11 — Compatibilité SDK et parité](004-11-compatibilite-sdk-et-parite.md), [Jalon 5 — Dashboard Phoenix](005-dashboard-phoenix.md), [2.6 — Préproduction sur la machine](002-06-preproduction-sur-la-machine.md), [3.9](003-09-release-proxy-tls-et-preproduction.md) · **Taille** : L
+> **Jalon** : [Jalon 6 — Bascule de l'API vers Phoenix](006-bascule-de-l-api.md) · **Dépend de** : [6.2](006-02-reprise-des-donnees.md), [6.3](006-03-procedure-de-retour-arriere.md), [4.11 — Compatibilité SDK et parité](004-11-compatibilite-sdk-et-parite.md), [Jalon 5 — Dashboard Phoenix](005-dashboard-phoenix.md), [2.6 — Préproduction sur la machine](002-06-preproduction-sur-la-machine.md), [3.10](003-10-deploiement-et-instance-de-production.md) · **Taille** : L
 
 ## Objectif
 
@@ -28,7 +28,7 @@ Deux répétitions générales suivent, chronométrées : la bascule de [6.5](00
 
 ## Travail à réaliser
 
-1. **Prérequis** : exercice sur table de la bascule du jalon 6 fait ([1.7](001-07-strategie-de-bascule-et-communication.md)) : déroulé du journal, déclencheurs et messages. **Version candidate** : étiquette `v2-jalon-6-rcN` de `v2/api`, CI verte, déployée par `deploy/bin/deploy-api` ([3.9](003-09-release-proxy-tls-et-preproduction.md)). Les versions sont figées pendant la recette (R6). Une correction donne `rcN+1` ; les phases touchées sont rejouées et listées dans le journal.
+1. **Prérequis** : exercice sur table de la bascule du jalon 6 fait ([1.7](001-07-strategie-de-bascule-et-communication.md)) : déroulé du journal, déclencheurs et messages. **Version candidate** : étiquette `v2-jalon-6-rcN` de `v2/api`, CI verte, déployée par `deploy/bin/deploy-api` ([3.10](003-10-deploiement-et-instance-de-production.md)). Les versions sont figées pendant la recette (R6). Une correction donne `rcN+1` ; les phases touchées sont rejouées et listées dans le journal.
 2. **Document de recette** `v2/api/recette.md` : la Partie 8 transposée, avec les mêmes repères, la même règle et le même journal.
 
    | Partie 8 | En préproduction V2 |
@@ -49,7 +49,7 @@ Deux répétitions générales suivent, chronométrées : la bascule de [6.5](00
    | 5.1 | Relais arrêté 2 minutes : « Déconnecté », puis 3 mails livrés au redémarrage |
    | 5.2 | Mauvais jeton, puis rotation à deux jetons dans `API_RELAY_TOKENS` ([D23](001-01-decisions-architecture.md)) sans mail perdu |
    | 5.3 | Renvoi par `replay.php --ids-from-stdin` ([6.1](006-01-preparation-de-la-v1.md)) : `duplicate`, `total` inchangé ; `tag:relayed` = `total` |
-   | 5.4 | Redémarrage des unités de préproduction (`amnesic-api-preprod`, `mailpit-preprod`, relais) : elles repartent et livrent. Le redémarrage complet de la machine, qui coupe aussi la production, a été fait en 3.9 et [2.7](002-07-supervision-et-coupures.md) au créneau de R10 ; il n'est pas refait ici |
+   | 5.4 | Redémarrage des unités de préproduction (`amnesic-api-preprod`, `mailpit-preprod`, relais) : elles repartent et livrent. Le redémarrage complet de la machine, qui coupe aussi la production, a été fait en 3.10 et [2.7](002-07-supervision-et-coupures.md) au créneau de R10 ; il n'est pas refait ici |
    | 6 | Relecture de `journalctl -u amnesic-api-preprod` ; aucun `mpt_` ni jeton du relais (`php-preprod`, `php-preprod-2`, `contrat`), cherchés comme en 4.11 ; mails d'essai purgés |
 
 3. **Rejeu à travers le vrai proxy**, celui de [4.11](004-11-compatibilite-sdk-et-parite.md), joué sur la version candidate : mail de 10 Mo tronqué après négociation ; pièce juste sous `API_MAX_ATTACHMENT_SIZE` (valeur de production) enregistrée en base ; `curl --max-time 70 'https://api-preprod.mondomaine.fr/v1/messages?wait=60'` → `count: 0` après 60 s, sans coupure, depuis la machine puis par réseau mobile ; `POST http://` → `403` ; `OPTIONS /v1/messages` → `405` + `Allow`.
@@ -65,19 +65,22 @@ Deux répétitions générales suivent, chronométrées : la bascule de [6.5](00
 7. **Répétition générale de la bascule.** Le journal de 6.5 est joué ligne à ligne (R11). L'instance V1 de répétition de [6.3](006-03-procedure-de-retour-arriere.md) tient le rôle d'OVH : chargée de l'export réel, placée derrière `api-preprod`, alimentée par le relais de préproduction avec son jeton V1.
    - Pendant toute la répétition : une boucle du SDK (`waitForMessage` toutes les 10 s, depuis un poste 💻) tourne ; un `swaks` part toutes les 30 s vers le port 1026 ; chaque échec est noté.
    - Enchaînement :
-     1. bannière, puis `read-only` (T0) ; 2. arrêt du relais ; 3. export final (`gel: true`) et delta ;
+     1. bannière, puis `read-only` (T0) ;
+     2. arrêt du relais ;
+     3. export final (`gel: true`) et delta ; le fichier de pièce d'un mail envoyé par `swaks` avec une pièce jointe, et relayé avant T0, est retiré exprès du miroir ;
      4. `check-v1`, `import-v1 --reset`, `verify-v1`. `--reset` est le seul écart à la commande de 6.5 : `amnesic_preprod` porte l'amorçage, alors que la base de production est vide ;
-     5. Phoenix démarré ;
-     6. jeton `php-preprod-2` ajouté à `API_RELAY_TOKENS`, `relay.env` mis à jour, relais redémarré ;
-     7. instance V1 en `closed` ; 8. amont nginx basculé sur `127.0.0.1:4100`, ce qui simule le DNS ;
-     9. contrôles de [1.7](001-07-strategie-de-bascule-et-communication.md), puis export de clôture comparé à celui de T0 ;
+     5. Phoenix démarré ; amont nginx basculé sur `127.0.0.1:4100` pour la machine et le réseau du relais de préproduction seulement (directive `geo`, à vérifier ici), ce qui simule la résolution locale du J0 ; contrôles du point 5 du J0 joués depuis la machine, dont le projet `production` complet de la suite, avec le jeton `contrat` ;
+     6. jeton `php-preprod-2` ajouté à `API_RELAY_TOKENS`, `relay.env` mis à jour, relais redémarré ; rejeu ciblé du mail dont la pièce est importée en `pending`, comme au point 6 du J0, jusqu'à ce que ce mail n'ait plus aucune pièce `pending` ;
+     7. instance V1 en `closed` ;
+     8. amont nginx basculé sur `127.0.0.1:4100` pour tous, ce qui simule le DNS ;
+     9. contrôles du point 9 du J0 (passage court et `sdk-e2e` depuis un poste 💻, étape 4.5 remplacée comme au point 2) et de [1.7](001-07-strategie-de-bascule-et-communication.md), fin du gel notée, puis export de clôture comparé à celui de T0 ;
      10. fin : `relay.env` revient à `php-preprod`, relais redémarré, puis `php-preprod-2` retiré. Le relais PHP de préproduction garde le libellé `php-preprod` jusqu'à son retrait ([9.5](009-05-retrait-de-mailpit-et-du-relais-php.md)).
-   - Abandon répété une fois, sur un chargement séparé : arrêt au point 5, avant le point 6, retour de l'instance V1 en mode `normal` et redémarrage du relais avec son `relay.env` V1, comme le prévoit [6.5](006-05-bascule-de-production.md). Les mails `swaks` du gel arrivent dans la V1 sans rejeu.
+   - Abandon répété et chronométré une fois, sur un chargement séparé : arrêt au point 5, avant le point 6, amont nginx remis sur l'instance V1 pour tous, retour de celle-ci en mode `normal` et redémarrage du relais avec son `relay.env` V1, comme le prévoit [6.5](006-05-bascule-de-production.md). Les mails `swaks` du gel arrivent dans la V1 sans rejeu.
    - Mécanisme de résolution locale du J0 : la ligne `AddHost=` du relais de préproduction (3.9) est déplacée dans un drop-in `.container.d` de même forme que celui de [6.1](006-01-preparation-de-la-v1.md) ; après `daemon-reload` et redémarrage, `podman inspect` montre l'entrée ; drop-in retiré, elle disparaît (geste de 6.3) ; puis la ligne est remise.
-   - Mesures : durée du gel (de T0 à l'ouverture de Phoenix) ; échecs de la boucle SDK (0 attendu si le gel reste sous les relances) ; retard maximal d'un `swaks` jusqu'à l'API ; mails `swaks` envoyés = mails présents dans l'API.
+   - Mesures : durée du gel en entier, au sens de [6.5](006-05-bascule-de-production.md) (point 4), avec la durée de chaque ligne, les gestes d'OVH et le délai du DNS, mesurés à part, étant ajoutés ; échecs de la boucle SDK (0 attendu si le gel reste sous les relances) ; retard maximal d'un `swaks` jusqu'à l'API ; mails `swaks` envoyés = mails présents dans l'API.
    - Le DNS ne se simule pas : le délai d'application d'un changement de la zone OVH et le TTL sont mesurés sur un enregistrement d'essai (`dig +noall +answer`) ; ce délai est à vérifier.
 8. **Répétition du retour arrière** ([6.3](006-03-procedure-de-retour-arriere.md)), aussitôt après, avec le rôle du décideur joué. Chaque ligne est chronométrée, puis la suite de contrat est lancée contre l'instance V1.
-9. **Dossier de go** `v2/api/go-jalon-6.md`, une valeur mesurée par critère : recette verte, avec le lien vers le journal ; durée de la reprise et gel annoncé (au moins 1,5 fois) ; place libre sur la machine pour la reprise de production ; durée du retour arrière ; hachés `$2y$` réels vérifiés ([D17](001-01-decisions-architecture.md)) par `check-v1` sur l'export réel, compte témoin compris ; certificat DNS-01 d'`api.mondomaine.fr` prêt ([3.9](003-09-release-proxy-tls-et-preproduction.md)) ; sauvegarde hors de la maison et restauration de la base essayées ([2.5](002-05-sauvegardes-hors-de-la-maison.md), [3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) ; supervision de [2.7](002-07-supervision-et-coupures.md) active ; points S de 6.2 acceptés nommément ; choix A / B / C des mails ; écarts à annoncer, tirés du registre de [1.3](001-03-specification-du-contrat-v1.md).
+9. **Dossier de go** `v2/api/go-jalon-6.md`, une valeur mesurée par critère : recette verte, avec le lien vers le journal ; durée de la reprise ; durée du gel mesurée en entier et gel annoncé (au moins 1,5 fois cette durée, avec une marge au moins égale à la durée de l'abandon) ; durée des points 5 à 9 du J0 et de l'abandon, dont l'heure limite de 6.5 est tirée ; place libre sur la machine pour la reprise de production ; durée du retour arrière ; hachés `$2y$` réels vérifiés ([D17](001-01-decisions-architecture.md)) par `check-v1` sur l'export réel, compte témoin compris ; certificat DNS-01 d'`api.mondomaine.fr` prêt ([3.9](003-09-release-proxy-tls-et-preproduction.md)) ; sauvegarde hors de la maison et restauration de la base essayées ([2.5](002-05-sauvegardes-hors-de-la-maison.md), [3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) ; supervision de [2.7](002-07-supervision-et-coupures.md) active ; points S de 6.2 acceptés nommément ; choix A / B / C des mails ; écarts à annoncer, tirés du registre de [1.3](001-03-specification-du-contrat-v1.md).
 
 ## Comportements à préserver
 
@@ -105,7 +108,7 @@ Cette étape est elle-même une campagne de tests, scriptés, depuis la machine 
 - [ ] Les projets `rapide`, `lent` et `production` sont 100 % verts contre la préproduction, et `sdk-e2e` est vert. Le jeton `contrat` est retiré à la fin de la recette.
 - [ ] La liste de contrôle du Dashboard est verte pour les quatre rôles, JavaScript désactivé compris.
 - [ ] Reprise sur données réelles : aucun B ; `verify-v1` identique ; jeton réel, pièce téléchargée depuis le Dashboard et compte de test valides ; premier passage de maintenance chronométré ; place mesurée ; purge faite et notée.
-- [ ] Répétition générale : gel mesuré ; gel annoncé fixé ; aucun mail `swaks` perdu ; échecs de la boucle SDK comptés et expliqués ; abandon avant le changement de cible du relais répété, sans mail perdu ; drop-in essayé, posé puis retiré.
+- [ ] Répétition générale : gel mesuré en entier ; gel annoncé fixé ; suite `production` verte avant le changement de cible du relais ; pièce retirée du miroir retrouvée par le rejeu ciblé, passée de `pending` à `stored` ; aucun mail `swaks` perdu ; échecs de la boucle SDK comptés et expliqués ; abandon avant le changement de cible du relais répété et chronométré, sans mail perdu ; drop-in essayé, posé puis retiré.
 - [ ] Le retour arrière est chronométré ligne par ligne, et la suite est verte contre l'instance V1.
 - [ ] Le dossier de go est complet et validé par le décideur.
 

@@ -17,15 +17,15 @@ Pendant les 7 jours qui suivent le J0 de [9.3](009-03-bascule-de-production.md) 
 
 ## Travail à réaliser
 
-1. **Fenêtre de 7 jours** (R4). Aucun autre changement de production, sauf un correctif de sécurité. Un tel correctif est noté au journal, et la fenêtre repart de zéro s'il touche Postfix, le relais ou l'API. Contrôles faits chaque soir et notés au journal de bascule (`postfix@-` : nom d'unité vérifié en [8.1](008-01-installation-et-socle-sans-envoi.md)) :
+1. **Fenêtre de 7 jours** (R4). Aucun autre changement de production, sauf un correctif de sécurité. Un tel correctif est noté au journal, et la fenêtre repart de zéro s'il touche Postfix, le relais ou l'API. Contrôles faits chaque soir et notés au journal de bascule :
 
    | Contrôle | Mesure | Seuil |
    |---|---|---|
-   | Rebonds | `journalctl -u postfix@- --since "<T0>" \| grep 'status=bounced' \| grep -vc 'relay=none'` | 0 |
-   | Courrier local refusé | même commande avec `grep 'relay=none'` | chaque ligne expliquée ([8.8](008-08-supervision-de-la-file.md)) |
-   | Mails absents | script de comptage de [9.1](009-01-recette-de-bout-en-bout.md) | aucun mail accepté absent de l'API après 15 minutes, hors suppression (`DELETE`) ou rétention |
+   | Rebonds et expirations | `sudo /usr/local/lib/amnesic/comptage --since "<T0>"` ([8.8](008-08-supervision-de-la-file.md), point 7) | 0 `status=bounced` ou `status=expired` ; le nombre de `status=sent` a monté depuis la veille, sinon le contrôle est nul : envoyer un mail d'essai et le refaire |
+   | Courrier local refusé | même sortie, lignes `relay=none` | chaque ligne expliquée ([8.8](008-08-supervision-de-la-file.md)) |
+   | Mails absents | même sortie, partie ajoutée en [9.1](009-01-recette-de-bout-en-bout.md) | aucun mail accepté absent de l'API après 15 minutes, hors suppression (`DELETE`) ou rétention |
    | File de Postfix | `/run/amnesic/postfix-queue.json` ; `journalctl -u amnesic-queue-check --since "<T0>" -p warning` | `pending` à 0 pour `amnesic` et `amnesic_preprod`, hors rafale ; aucun `deferred` de plus d'1 h sans cause comprise |
-   | Livraison hors transports internes | `journalctl -u postfix@- --since "<T0>" \| grep ' relay=' \| grep -v -e 'relay=private/amnesic-relay' -e 'relay=none'` (forme à vérifier) | vide |
+   | Livraison hors transports internes | sortie de `comptage` | vide |
    | File du relais pleine | lignes `452 4.3.1` du journal de Postfix | aucune série |
    | Refus de l'API | `sudo amnesic-relay status` (refusés), détail par `amnesic-relay show <ID>` | 0, ou chacun expliqué |
    | Refus légitimes | lignes `NOQUEUE: reject` relues | aucun domaine attendu refusé |
@@ -58,14 +58,14 @@ Pendant les 7 jours qui suivent le J0 de [9.3](009-03-bascule-de-production.md) 
    - mail reçu avant le J0, tant que Mailpit le garde : `replay.php --ids-from-stdin` de [6.1](006-01-preparation-de-la-v1.md). Si le relais PHP est déjà arrêté, il est relancé depuis le kit le temps du rejeu, puis arrêté de nouveau quand `status.php` revient à 0 en attente.
 
    L'import des mails de Mailpit dans la file du relais est une option supprimée : Mailpit garde les mails d'avant la bascule pendant leurs 7 jours de rétention, soit toute la fenêtre, et l'archive du relais ne couvre que les mails reçus depuis le J0.
-5. **Page Statut pendant la vidange** (EC-27) : deux sections, lues séparément. « Mails en attente » de `php-prod` compte les mails de Mailpit sans tag ; celui de `elixir-prod` compte la file du relais et la file de Postfix (EC-23, [5.9](005-09-utilisateurs-et-page-statut.md)).
+5. **Page Statut pendant la vidange** (EC-27) : deux sections, lues séparément. « Mails en attente » de `php-prod` compte les mails de Mailpit sans tag ; celui de `elixir-prod` compte la file du relais et la file de Postfix (EC-23, [5.9](005-09-page-statut.md)).
 6. **Clôture**, après 7 jours et tous les critères remplis :
    - rejouer depuis l'extérieur l'anti-relais (SEC-1 de [9.1](009-01-recette-de-bout-en-bout.md)) et l'anti-rebond (SEC-3, sur la chaîne de préproduction), cette fois sur le port 25 ;
    - cocher les critères de sortie du [jalon 9](009-bascule-de-la-reception.md), sauf ceux de 9.5 et de la partie 2 de [9.6](009-06-documentation-de-la-reception.md) ;
    - lever la retenue des paquets posée en [9.3](009-03-bascule-de-production.md) (`sudo apt-mark unhold postgresql postgresql-17 nginx postfix postfix-pgsql`), puis `apt-mark showhold` noté au journal (liste vide) ; après chaque mise à jour de `postfix` ou `postfix-pgsql`, `postconf -n` est comparé à l'attendu ;
    - retirer `API_DASHBOARD_BANNER` et le jeton `contrat` en un seul redémarrage de `amnesic-api` ([4.1](004-01-authentification-du-relais.md)), fichier du jeton effacé. Ce redémarrage déploie aussi la release des textes « à partir du jalon 9 » de [9.6](009-06-documentation-de-la-reception.md) (point 6) ;
    - poser l'étiquette `v2-jalon-9` sur le commit déployé, avec les notes de version (R6) ;
-   - envoyer le bilan de la fenêtre ([1.7](001-07-strategie-de-bascule-et-communication.md)), qui dit si des utilisateurs ont été surpris, et l'annonce à J-7 du retrait de 9.5 (R9) ;
+   - envoyer le bilan de la fenêtre ([1.7](001-07-strategie-de-bascule-et-communication.md)), qui dit si des utilisateurs ont été surpris, et confirme ou reporte la date du retrait de 9.5 annoncée au J0 de [9.3](009-03-bascule-de-production.md) (R9) ;
    - archiver le journal de bascule. Le kit de retour est gardé jusqu'à 9.5.
 
 ## Comportements à préserver
@@ -87,11 +87,11 @@ Pendant les 7 jours qui suivent le J0 de [9.3](009-03-bascule-de-production.md) 
 ## Critères d'acceptation
 
 - [ ] 7 jours de contrôles notés, chacun dans son seuil, ou expliqué.
-- [ ] Zéro `status=bounced` hors `relay=none` sur la fenêtre ; aucune livraison hors des transports internes ; aucun mail absent selon le script de comptage.
+- [ ] Zéro `status=bounced` ou `status=expired` hors `relay=none` sur la fenêtre, avec un nombre de `status=sent` qui monte chaque jour ; aucune livraison hors des transports internes ; aucun mail absent selon le script de comptage.
 - [ ] Vidange constatée et notée : `total` de Mailpit stable, `status.php` à 0 en attente, refus expliqués, relais PHP de production et de préproduction arrêtés et hors de `/etc/containers/systemd`.
 - [ ] Tests anti-relais et anti-rebond verts à la clôture.
 - [ ] `apt-mark showhold` vide ; `contrat` absent de la ligne `[auth] jetons du relais acceptés` ; bannière retirée.
-- [ ] Étiquette `v2-jalon-9` posée ; bilan et annonce de 9.5 envoyés ; journal archivé.
+- [ ] Étiquette `v2-jalon-9` posée ; bilan envoyé, date de 9.5 confirmée ou reportée ; journal archivé.
 
 ## Points d'attention
 

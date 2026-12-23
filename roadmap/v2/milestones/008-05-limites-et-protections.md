@@ -14,11 +14,11 @@ Tout dépassement est refusé pendant la session SMTP. Postfix n'ajoute que les 
 ## Existant V1
 
 - **Taille** (SMTP-06) :
-  - aucune limite n'est configurée dans Mailpit, et sa limite par défaut éventuelle n'est pas connue ;
+  - aucune limite n'est configurée dans Mailpit, mais la v1.35.1 refuse par défaut un mail de plus de 50 Mio (`552 5.3.4`, `SIZE 52428800` annoncé) ; la v1.27.0 n'a aucune limite. La valeur de la version épinglée est relevée en [1.5](001-05-corpus-mime-de-reference.md) ;
   - la recette accepte un mail de 8,2 Mo, avec une pièce de 6 000 000 octets ([Partie 8](../../../docs/mailpit/08-tests-relay-api.md), 4.3) ;
   - les vraies limites sont dans l'API : `max_body_size` et `max_attachment_size` valent `8 * 1024 * 1024` par défaut ([`config.example.php`](../../../api/config.example.php)). Au-delà, le relais envoie une version tronquée, et la pièce est marquée `too_large` ([relay/README.md, « Mails trop volumineux »](../../../relay/README.md#mails-trop-volumineux)) ;
   - la production règle `max_attachment_size` plus bas que ce défaut (pièce de 6 000 000 octets `too_large` dans la recette) : sa valeur réelle est relevée en [1.5](001-05-corpus-mime-de-reference.md) (relevé de production).
-- **Destinataires** : rien n'est configuré. Mailpit applique `MP_SMTP_MAX_RECIPIENTS`, qui vaudrait 100 (à vérifier) (SMTP-07).
+- **Destinataires** : rien n'est configuré. Mailpit applique `MP_SMTP_MAX_RECIPIENTS`, qui vaut 100 par défaut : `452 4.5.3` au 101e (SMTP-07).
 - **Filtres** : aucun. Pas de contrôle du HELO, pas de liste noire DNS, pas de délai d'accueil (risque 7 de l'inventaire Mailpit). Les expéditeurs de test (CI, machines sans DNS inverse) passent tous.
 - **Rafale** : 10 mails d'affilée, sans perte (Partie 8, 4.4).
 - **Disque** : le volume `mailpit-data` ([Partie 5, « Données et sauvegardes »](../../../docs/mailpit/05-maintenance.md#données-et-sauvegardes)). La réponse de Mailpit quand le disque est plein n'est pas documentée.
@@ -55,7 +55,7 @@ Tout dépassement est refusé pendant la session SMTP. Postfix n'ajoute que les 
    ```
    - **`VRFY`** répond `502 5.5.1` : la machine ne sert pas à vérifier des adresses.
    - **`reject_unauth_pipelining`** refuse les clients qui envoient leurs commandes en avance sans y être invités (logiciels d'envoi de spam). Postfix annonce `PIPELINING` : les vrais serveurs ne sont pas touchés.
-   - **`DSN`** n'est plus annoncé : aucun expéditeur ne peut demander d'accusé de remise, qui partirait vers une adresse peut-être falsifiée. Un client qui envoie malgré tout `NOTIFY=`, `RET=` ou `ENVID=` devrait recevoir `555 5.5.4 Unsupported option` (à vérifier, test 1) : écart EC-16 du registre de [1.3](001-03-specification-du-contrat-v1.md), avec `VRFY` et les textes `552`.
+   - **`DSN`** n'est plus annoncé : aucun expéditeur ne peut demander d'accusé de remise, qui partirait vers une adresse peut-être falsifiée. Un client qui envoie malgré tout `NOTIFY=`, `RET=` ou `ENVID=` reçoit `501 5.7.1 DSN support is disabled` (test 1) : écart EC-16 du registre de [1.3](001-03-specification-du-contrat-v1.md), avec `VRFY` et les textes `552`.
    - Chaque session journalise `discarding EHLO keywords: DSN`. Le mot `silent-discard` supprimerait cette ligne, mais la valeur de [D30](001-01-decisions-architecture.md) est gardée : les filtres de [8.8](008-08-supervision-de-la-file.md) l'ignorent.
    - **Ce qui n'est pas mis en place** : pas de ligne `postscreen` dans `master.cf`, ce qui évite le délai d'accueil d'environ 6 s ; pas de `reject_rbl_client`, ni de `reject_unknown_*`, ni de liste grise, ni de contrôle SPF ou DKIM.
    - **anvil** reste aux défauts (relevés par `postconf -d | grep smtpd_client_`). Seule limite active : `smtpd_client_connection_count_limit = 50` connexions simultanées par IP cliente. Les limites de débit (`smtpd_client_connection_rate_limit`, `smtpd_client_message_rate_limit`, `smtpd_client_recipient_rate_limit`) valent 0. Une CI qui envoie beaucoup de mails n'est donc pas ralentie, sauf au-delà de 50 connexions simultanées depuis la même IP : la limite est écrite dans la section « Limites » du README.
@@ -64,15 +64,15 @@ Tout dépassement est refusé pendant la session SMTP. Postfix n'ajoute que les 
    - **`line_length_limit = 2048`** : les lignes plus longues sont découpées dans la file puis recollées à la livraison (à vérifier : test 6).
    - **`smtpd_forbid_bare_newline`** : défaut attendu `normalize` depuis Postfix 3.9 (à vérifier par `postconf -d`). Les lignes terminées par un `LF` seul sont acceptées et traitées comme `CRLF`, mais la fin de `DATA` exige `<CR><LF>.<CR><LF>`. Le défaut est gardé, car il protège contre la contrebande SMTP. Son effet sur les mails mal formés est mesuré en [8.7](008-07-corpus-a-travers-postfix.md).
    - **`soft_bounce`** n'est pas réglé globalement : `postconf soft_bounce` doit répondre `no`, sinon les refus de `smtpd` deviennent des `4xx` ([8.3](008-03-transport-lmtp-et-file.md), point 5).
-6. **Publication des limites** : section « Limites » de `v2/postfix/README.md`, avec les valeurs du relais relevées (`RELAY_LMTP_MAX_SIZE`, `RELAY_LMTP_MAX_RECIPIENTS`). La reprise dans la documentation de la réception se fait en [9.6](009-06-documentation-de-la-reception.md), l'annonce dans le message du jalon 9 de [1.7](001-07-strategie-de-bascule-et-communication.md). La Documentation du Dashboard Phoenix est traitée en [5.10](005-10-documentation-integree.md).
+6. **Publication des limites** : section « Limites » de `v2/postfix/README.md`, avec les valeurs du relais relevées (`RELAY_LMTP_MAX_SIZE`, `RELAY_LMTP_MAX_RECIPIENTS`). La reprise dans la documentation de la réception et dans la Documentation du Dashboard se fait en [9.6](009-06-documentation-de-la-reception.md), l'annonce dans le message du jalon 9 de [1.7](001-07-strategie-de-bascule-et-communication.md).
 
 ## Comportements à préserver
 
 | V1 | V2 | Écart |
 |---|---|---|
 | Mail de 8,2 Mo accepté (Partie 8, 4.3) | Accepté jusqu'à 50 Mo | — |
-| Aucune limite de taille documentée (SMTP-06) | 50 Mo, `552 5.3.4` pendant la session | Oui, volontaire : message du jalon 9 de [1.7](001-07-strategie-de-bascule-et-communication.md), EC-16 du registre de [1.3](001-03-specification-du-contrat-v1.md) |
-| Limite de Mailpit (100 ?) non documentée (SMTP-07) | 1000, `452 4.5.3` au-delà | Volontaire, plus large ; EC-16 |
+| 50 Mio par défaut dans Mailpit v1.35.1, non documentée (SMTP-06) | 50 Mo, `552 5.3.4` pendant la session | Même limite, fixée par Postfix : message du jalon 9 de [1.7](001-07-strategie-de-bascule-et-communication.md), EC-16 du registre de [1.3](001-03-specification-du-contrat-v1.md) |
+| 100 destinataires, limite par défaut de Mailpit, non documentée (SMTP-07) | 1000, `452 4.5.3` au-delà | Volontaire, plus large ; EC-16 |
 | Aucun filtre HELO, DNS ou délai | Aucun ([D30](001-01-decisions-architecture.md)) | — |
 | `VRFY`, `DSN` : comportement de Mailpit | `VRFY` refusé, `DSN` non annoncé | Oui, EC-16, communiqué ([1.7](001-07-strategie-de-bascule-et-communication.md)) |
 | En-têtes sans limite connue | 100 Kio par champ, excédent jeté | Oui, EC-17 |
@@ -81,7 +81,7 @@ Tout dépassement est refusé pendant la session SMTP. Postfix n'ajoute que les 
 ## Tests
 
 Sur le banc de [8.1](008-01-installation-et-socle-sans-envoi.md) (Postfix, relais de [7.10](007-10-tests-et-ci.md) et fausse API), puis sur la machine par le port 2525 pour les tests 1, 4 et 9 :
-1. **EHLO** : `SIZE 52428800`, `PIPELINING`, `8BITMIME`, `SMTPUTF8`, `ENHANCEDSTATUSCODES`, `STARTTLS` (après [8.4](008-04-tls-et-certbot.md)) ; ni `DSN`, ni `VRFY`. Ensuite, `VRFY root` → `502` ; `RCPT TO:<…> NOTIFY=NEVER` → code relevé (`555 5.5.4` attendu).
+1. **EHLO** : `SIZE 52428800`, `PIPELINING`, `8BITMIME`, `SMTPUTF8`, `ENHANCEDSTATUSCODES`, `STARTTLS` (après [8.4](008-04-tls-et-certbot.md)) ; ni `DSN`, ni `VRFY`. Ensuite, `VRFY root` → `502` ; `RCPT TO:<…> NOTIFY=NEVER` → `501 5.7.1 DSN support is disabled`.
 2. **Pièce de 8 Mio** (8 388 608 octets, environ 11 Mo encodée) : `250` de Postfix, `status=sent` vers le relais. Dans l'API, la comparaison est stricte (`size > max_attachment_size`, [`MessageRepository.php`](../../../api/src/Persistence/MessageRepository.php), ligne 154). L'attendu se calcule avec la valeur de production relevée en [1.5](001-05-corpus-mime-de-reference.md), que l'API de préproduction reprend ([3.9](003-09-release-proxy-tls-et-preproduction.md)), pas avec le défaut de 8 Mio. D'après la recette V1 (Partie 8, 4.3), elle est sous 6 000 000 octets : la pièce est donc `too_large`. Valeur et résultat sont notés ensemble.
 3. **Mail juste sous la limite** (52 000 000 octets) : `250`, livré au relais (`status=sent`), version tronquée dans l'API. C'est la preuve que le relais accepte la taille maximale de Postfix.
 4. **60 Mo** → `552 5.3.4` pendant la session ; `postqueue -p` vide ; rien dans la file du relais.
@@ -91,7 +91,7 @@ Sur le banc de [8.1](008-01-installation-et-socle-sans-envoi.md) (Postfix, relai
 8. **Pipelining sans invitation** (banc) : commandes envoyées d'un bloc avant la bannière (`printf … | nc`) → refus, avec la ligne `improper command pipelining` dans le journal.
 9. **Pas de délai** : bannière `220` reçue en moins d'1 s ; `postconf -n | grep -E 'postscreen|rbl|soft_bounce'` ne renvoie rien.
 
-Sur la machine, les tests 2 et 3 passent par la chaîne de préproduction dès que [8.6](008-06-chaine-de-preproduction.md) la branche. Les tests 1, 4, 5, 7 et 9 entrent dans la CI de [8.9](008-09-ci-de-la-configuration-postfix.md). Les tests 2 et 4 sont refaits depuis Internet en [9.1](009-01-recette-de-bout-en-bout.md).
+Sur la machine, les tests 2 et 3 passent par la chaîne de préproduction dès que [8.6](008-06-chaine-de-preproduction.md) la branche. Les tests 1, 4, 5 et 7 à 9 entrent dans la CI de [8.9](008-09-ci-de-la-configuration-postfix.md). Les tests 2 et 4 sont refaits depuis Internet en [9.1](009-01-recette-de-bout-en-bout.md).
 
 ## Critères d'acceptation
 

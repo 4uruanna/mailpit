@@ -226,7 +226,7 @@ Notation : `NN` = NOT NULL ; `D` = défaut ; « ai_ci » rappelle que la colonne
 | `from_address` | VARCHAR(320) | NN D `''`, index `idx_from_address` | Index non utilisé par le code applicatif (requêtes manuelles). |
 | `to_addresses`, `cc_addresses`, `bcc_addresses`, `reply_to` | JSON | NN | `[{"name":…,"address":…}]`, casse d'origine. |
 | `subject` | VARCHAR(998) | NN D `''` | |
-| `snippet` | TEXT | NN | Coupé à 1000 caractères (Mailpit en donne 250). |
+| `snippet` | TEXT | NN | Coupé à 1000 caractères (Mailpit donne 200 octets, puis `...`). |
 | `text_body`, `html_body` | MEDIUMTEXT | NULL | ≤ 16 777 215 octets. NULL = résumé seul (ancien webhook direct). |
 | `headers` | JSON | NULL | `{"Nom": ["valeur", …]}`. |
 | `return_path` | VARCHAR(320) | NN D `''` | |
@@ -579,7 +579,7 @@ elles-mêmes (aucun test ne rejoue les 8 migrations sur une base ancienne).
 |---|---|---|
 | `mailpit_id` | ID Mailpit | Nouvel ID généré (ULID/UUID base62, queue ID Postfix + suffixe…) — **garder** le format `^[A-Za-z0-9_-]{1,64}$` (URL, SDK, noms de dossiers) et l'unicité ; renommer la colonne (`public_id`) est possible, pas le champ JSON `id`. Ne pas entrer en collision avec les ID Mailpit importés. |
 | `created_at` | `Created` Mailpit | Heure de réception par Postfix (arrivée en file / en-tête `Received`) : définir précisément, c'est la date de `since` et de la rétention. |
-| `snippet` | Calculé par Mailpit (250 caractères) | À calculer (algorithme à spécifier : espaces normalisés, texte ou HTML dépouillé). |
+| `snippet` | Calculé par Mailpit (200 octets, puis `...`) | À calculer (algorithme à spécifier : espaces normalisés, texte ou HTML dépouillé). |
 | `size`, `attachments` | Mailpit | Taille du message brut, nombre de pièces jointes (définition « attachment » vs « inline » à figer). |
 | `tags` | Tags Mailpit | Plus de source : dériver de `X-Tags` ? Garder le champ (SDK) en `[]` ? |
 | `smtp_username` | AUTH SMTP Mailpit | SASL Postfix ou NULL. |

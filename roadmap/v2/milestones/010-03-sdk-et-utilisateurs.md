@@ -81,7 +81,7 @@ Prouver que le SDK n'a pas à changer, et publier `amnesic-mail-sdk` 0.1.1. Le t
     - **A1 (SDK, `/v1`)** : contrat inchangé ; écarts visibles listés avec renvoi au registre ; 0.1.1 facultative, documentation seulement ; liens du README toujours valides ;
     - **A2 (Dashboard)** : rien à faire ; renvoi d'un mail par l'exploitant, comme depuis [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md) ; la revue de l'interface ([jalon 11](011-revue-de-l-interface-et-du-parcours-utilisateur.md)) sera annoncée à part, et les retours sur les écrans sont déjà les bienvenus par le canal de signalement ;
     - **A3 (expéditeurs)** : rien ne change ;
-    - **A4 (exploitants)** : nouveau tutoriel pour la machine à la maison, README à la racine (dont `server/`), `Relay-Label`, étiquettes `v1-final` et `v2.0.0` ;
+    - **A4 (exploitants)** : nouveau tutoriel pour la machine à la maison, README à la racine (dont `server/`), fin de l'alias `Mailpit-Label`, étiquettes `v1-final` et `v2.0.0` ;
     - une question ouverte : quelqu'un utilisait-il le webhook de la Partie 6 V1 pour un service tiers ? ([10.1](010-01-tutoriel-d-installation-v2.md)) ;
     - le bilan ([10.5](010-05-bilan-et-suites.md)) suivra.
 

@@ -285,7 +285,7 @@ Ordre des clés de la V1 : celui du tableau ci-dessous (`MessageRepository::pres
 | `from` | `{name, address}` | **oui** si nom et adresse vides | `from_name` (≤ 255), `from_address` (≤ 320) ; casse d'origine | `from: EmailAddress \| null` | à extraire |
 | `to`, `cc`, `bcc`, `reply_to` | tableau de `{name, address}` | non (`[]`) | colonnes JSON, casse d'origine conservée (la table des destinataires, elle, est en minuscules) | `to`, `cc`, `bcc`, `replyTo: EmailAddress[]` | `bcc` : connu de Mailpit via l'enveloppe ; avec Postfix, les Bcc ne sont que dans l'enveloppe (`RCPT TO`) — à reconstituer |
 | `subject` | string | non | `subject` (≤ 998) | `subject: string` | à décoder (RFC 2047) |
-| `snippet` | string | non | calculé par **Mailpit** (début du texte, ~250 car.) ; colonne ≤ 1000 | `snippet: string` | **à calculer** (utilisé par `extractCode` en repli) |
+| `snippet` | string | non | calculé par **Mailpit** (200 octets du début du texte, puis `...`) ; colonne ≤ 1000 | `snippet: string` | **à calculer** (utilisé par `extractCode` en repli) |
 | `return_path` | string | non (`''`) | `ReturnPath` de Mailpit | `returnPath: string` | enveloppe `MAIL FROM` / `Return-Path` |
 | `tags` | tableau de string | non (`[]`) | tags Mailpit | `tags: string[]` | source à définir (sinon toujours `[]`) |
 | `size` | entier | non | taille Mailpit en octets | `size: number` | taille du message brut |
@@ -498,7 +498,7 @@ l'attente), `AppTestCase::request()` (HTTPS simulé, IP `RELAY_IP` / `OTHER_IP`)
    `size`, `attachments`, `username`, `label`, `return_path`, `created_at` sont aujourd'hui fournis par Mailpit au relais.
    Avec Postfix, le relais Elixir (ou l'API) devra **parser le MIME** et **produire ces valeurs** : générer un ID
    compatible `[A-Za-z0-9_-]{1,64}` (le Queue-ID Postfix n'est pas unique dans la durée), calculer un `snippet`
-   (règle Mailpit : début du texte, ~250 caractères), décider de `tags` (`[]` ? en-tête `X-Tags` ?), reconstituer les
+   (règle Mailpit : 200 octets du début du texte, puis `...`), décider de `tags` (`[]` ? en-tête `X-Tags` ?), reconstituer les
    **Bcc** depuis l'enveloppe (`RCPT TO`, non présents dans les en-têtes) — essentiel : un jeton voit un mail reçu en Bcc
    seul (SHOW-04), et définir `created_at` (heure d'arrivée dans Postfix ? dans le relais ?) qui est la référence de
    `since` et du tri.

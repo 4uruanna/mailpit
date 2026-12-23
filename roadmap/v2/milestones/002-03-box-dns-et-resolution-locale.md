@@ -18,7 +18,7 @@ La machine est joignable depuis Internet comme [D4](001-01-decisions-architectur
 
 Tout est écrit dans la section « Box et DNS » du README de `v2/server`. Dans cette étape, `IP_LOCALE` désigne l'adresse `192.168.x.x` du bail fixe de la machine.
 
-1. **Accès à Internet** (bloquant : sans ces trois points, D4 est revue avec l'utilisateur avant toute autre étape) :
+1. **Accès à Internet** : les trois contrôles bloquants faits en [1.1](001-01-decisions-architecture.md) (point 2) sont rejoués ici. Si l'un échoue, D4 est revue avec l'utilisateur avant la suite :
    - IP publique fixe : option du contrat notée ; `curl -4 -s https://ifconfig.me` donne la même valeur après un redémarrage de la box ;
    - pas de double NAT ni de NAT partagé chez le fournisseur : l'adresse WAN affichée par la box est `IP_DU_SERVEUR` ;
    - port 25 entrant ouvert chez le fournisseur d'accès (à vérifier dans l'espace client) : prouvé par le test extérieur du point 6.
@@ -38,7 +38,7 @@ Tout est écrit dans la section « Box et DNS » du README de `v2/server`. Dans 
    - **règle** : sur la machine, un nom public servi par la machine se résout vers `IP_LOCALE`, jamais vers `IP_DU_SERVEUR` (la box ne renvoie pas la connexion) ni vers `127.0.0.1` (dans un conteneur, c'est le conteneur lui-même) ;
    - **hôte** : une ligne `IP_LOCALE <nom>` dans `/etc/hosts`. Podman peut recopier ce fichier dans les conteneurs (`base_hosts_file`, à vérifier) : la règle vaut alors pour eux aussi ;
    - **conteneurs** : `AddHost=<nom>:host-gateway` dans le Quadlet de chaque client (version de Podman à vérifier ; repli : `AddHost=<nom>:IP_LOCALE`) ;
-   - **qui ajoute quoi** : `api-preprod.mondomaine.fr` dans `/etc/hosts` et dans le Quadlet du relais PHP de préproduction en [3.9](003-09-release-proxy-tls-et-preproduction.md) ; dans ceux des relais Elixir en [7.1](007-01-application-configuration-et-deploiement.md) ; `api.mondomaine.fr` seulement en [6.5](006-05-bascule-de-production.md) (préparé en [6.1](006-01-preparation-de-la-v1.md)) : avant, ce nom doit encore mener à OVH Perso, y compris depuis le relais PHP de production ;
+   - **qui ajoute quoi** : `api-preprod.mondomaine.fr` dans `/etc/hosts` et dans le Quadlet du relais PHP de préproduction en [3.9](003-09-release-proxy-tls-et-preproduction.md) ; dans ceux des relais Elixir en [7.11](007-11-installation-et-mise-en-service.md) ; `api.mondomaine.fr` seulement en [6.5](006-05-bascule-de-production.md) (préparé en [6.1](006-01-preparation-de-la-v1.md)) : avant, ce nom doit encore mener à OVH Perso, y compris depuis le relais PHP de production ;
    - les certificats restent valides : le nom demandé ne change pas, seule l'adresse jointe change ;
    - essai ici, avant tout service réel, avec un nom d'essai `essai-local.mondomaine.fr` ajouté à `/etc/hosts` :
      - sur l'hôte, `getent hosts essai-local.mondomaine.fr` rend `IP_LOCALE` ;
@@ -79,7 +79,7 @@ Un seul écart du registre de [1.3](001-03-specification-du-contrat-v1.md) touch
 
 ## Critères d'acceptation
 
-- [ ] IP publique fixe, absence de double NAT et port 25 entrant vérifiés et notés.
+- [ ] IP publique fixe, absence de double NAT et port 25 entrant vérifiés de nouveau et notés, avec le même résultat qu'en [1.1](001-01-decisions-architecture.md).
 - [ ] Box : bail fixe, redirections 25 et 443 seulement, ALG, UPnP et IPv6 entrant désactivés ; réglages notés au README.
 - [ ] `api-preprod.mondomaine.fr` rend `IP_DU_SERVEUR` depuis `1.1.1.1`, sans AAAA.
 - [ ] Règle de résolution locale écrite, avec la table « qui ajoute quoi », et essayée depuis l'hôte et un conteneur.
@@ -88,8 +88,8 @@ Un seul écart du registre de [1.3](001-03-specification-du-contrat-v1.md) touch
 
 ## Points d'attention
 
-- Le blocage du port 25 entrant, une IP non fixe ou un NAT partagé arrêtent tout le jalon : à vérifier avant [2.2](002-02-reception-v1-sur-la-machine.md).
-- `host-gateway` vise une adresse de l'hôte choisie par Podman (à vérifier) ; nginx écoute sur toutes les adresses, donc toute adresse de l'hôte convient. L'adresse vue par l'API reste celle du conteneur ([3.9](003-09-release-proxy-tls-et-preproduction.md), [7.1](007-01-application-configuration-et-deploiement.md)).
+- Le blocage du port 25 entrant, une IP non fixe ou un NAT partagé arrêtent tout le jalon : contrôlés dès [1.1](001-01-decisions-architecture.md), et de nouveau ici avant [2.2](002-02-reception-v1-sur-la-machine.md).
+- `host-gateway` vise une adresse de l'hôte choisie par Podman (à vérifier) ; nginx écoute sur toutes les adresses, donc toute adresse de l'hôte convient. L'adresse vue par l'API reste celle du conteneur ([3.9](003-09-release-proxy-tls-et-preproduction.md), [7.11](007-11-installation-et-mise-en-service.md)).
 - Un portable de l'exploitant à la maison ne joint pas non plus `api-preprod.mondomaine.fr` par l'IP publique : il passe par une ligne `/etc/hosts` provisoire, ou par le réseau mobile.
 - Port 80 : jamais redirigé ([D4](001-01-decisions-architecture.md)) ; une URL `http://api.mondomaine.fr` n'aboutit plus après [6.5](006-05-bascule-de-production.md) (EC-31, annoncé au jalon 6 par [1.7](001-07-strategie-de-bascule-et-communication.md)). Le SDK et les relais utilisent déjà `https://`.
 - Pendant une coupure de la box, ni les expéditeurs ni les clients du SDK ne joignent la machine ([2.7](002-07-supervision-et-coupures.md)).

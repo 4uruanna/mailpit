@@ -1,6 +1,6 @@
 # Étape 4.8 — Routes développeurs
 
-> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [4.6 — Jetons et portée](004-06-jetons-et-portee.md), [4.7 — Limite de requêtes](004-07-limite-de-requetes.md), [4.3](004-03-enregistrement-idempotent.md), [4.4](004-04-reception-des-pieces.md), [3.3 — Objets valeur et parseurs](003-03-objets-valeur-et-parseurs.md), [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md) · **Taille** : L
+> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [4.6 — Jetons et portée](004-06-jetons-et-portee.md), [4.7 — Limite de requêtes](004-07-limite-de-requetes.md), [4.3](004-03-enregistrement-idempotent.md), [4.4](004-04-reception-des-pieces.md), [3.3 — Objets valeur et parseurs](003-03-objets-valeur-et-parseurs.md), [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md) ; [3.9](003-09-release-proxy-tls-et-preproduction.md) pour les essais en préproduction · **Taille** : L
 
 ## Objectif
 
@@ -69,7 +69,8 @@ Les paramètres sont validés dans l'ordre de la V1, avec les textes exacts de `
    - `find(public_id, opts)`, avec `:scope`. Elle rend le mail complet et ses pièces, ou `nil`. Chaque pièce garde son `id` interne, que le Dashboard passe à `Amnesic.PartStore.read/1` pour le téléchargement ([3.5](003-05-pieces-jointes-en-postgresql.md), [5.5](005-05-accueil-et-mails.md)) ; le contenu n'est jamais lu ici ;
    - condition de portée, commune à toutes les fonctions : `m.id IN (SELECT message_id FROM message_recipients WHERE address = ANY($adresses) OR address LIKE $motif_1 ESCAPE '!' OR …)`. Les motifs passent par `AddressPattern.to_like/1`, et la colonne est en `COLLATE "C"` : la comparaison est exacte ([D6](001-01-decisions-architecture.md)). `MailScope.all/0` n'ajoute aucune condition ;
    - `delete(public_id, opts)` (`:scope`). En une transaction : `SELECT id FROM messages WHERE public_id = $1 AND <portée> FOR UPDATE`, puis `DELETE`. Pièces, contenus (`part_contents`) et destinataires partent en cascade dans la même transaction ([3.4](003-04-schema-postgresql.md)) : rien n'est à effacer après le commit, et la ligne V1 `[delete]` sur les fichiers n'a plus d'objet. Le verrou sérialise la suppression avec l'écriture d'une pièce en cours ([4.4](004-04-reception-des-pieces.md)), qui finit alors en `404` sans rien écrire ;
-   - `delete_matching(mail_scope)` pour `DELETE /v1/addresses` et `delete_many` de [5.5](005-05-accueil-et-mails.md). La transaction fait `SELECT id, public_id … FOR UPDATE`, puis `DELETE … WHERE id = ANY($1)` par paquets de 500, avec les mêmes cascades. Elle rend le nombre de mails supprimés ;
+   - `delete_matching(mail_scope)`, réservée à `DELETE /v1/addresses` : elle supprime tous les mails de la portée reçue. La transaction fait `SELECT id, public_id … FOR UPDATE`, puis `DELETE … WHERE id = ANY($1)` par paquets de 500, avec les mêmes cascades. Elle rend le nombre de mails supprimés ;
+   - `delete_many(public_ids, mail_scope)`, pour les mails cochés du Dashboard ([5.5](005-05-accueil-et-mails.md)). En une transaction : `SELECT id FROM messages WHERE public_id = ANY($1) AND <portée> FOR UPDATE`, puis `DELETE`, avec les mêmes cascades. Les deux conditions sont toujours présentes : avec `MailScope.all/0`, seule la portée disparaît, jamais le filtre sur les ID. Une liste vide ne supprime rien. Elle rend le nombre de mails supprimés ;
    - `count_by_address_and_pattern(entrées, opts)` : `count(*)` groupé par adresse, et un `count(DISTINCT message_id)` par motif. Elle rend `[%{address, messages, pattern}]`, trié octet par octet (`Enum.sort/1` sur des binaires) et réutilisé par [5.7](005-07-equipes-listes-et-abonnements.md).
 5. **`AmnesicWeb.Developer.MessageJSON`**, présentation champ par champ dans l'ordre V1 (l'ordre des clés reste hors contrat, EC-02) :
    - `id` reçoit `public_id`, `label` reçoit `relay_label`, et `username` reçoit `smtp_username`, rendus tels que stockés (`NULL` → `null`) ;
@@ -86,7 +87,7 @@ Les paramètres sont validés dans l'ordre de la V1, avec les textes exacts de `
    - `index` rend `count` et `addresses` à partir des entrées brutes de `Tokens.scope/1` ;
    - `delete` rend `400 paramètre « address » obligatoire` si `address` est absent, vide ou en tableau. Les règles de motif et d'adresse sont celles du point 2, puis la fonction `delete_matching/1` est appelée. La réponse est `{"address": normalisée, "deleted": n}`.
 8. **Index** : vérifier que [3.4](003-04-schema-postgresql.md) fournit `messages (created_at DESC, id DESC)` et `message_recipients (address, message_id)`. Lire le plan d'exécution (`EXPLAIN`) d'une liste filtrée par motif sur 10 000 mails de préproduction.
-9. **Contrat** : faire passer `developer/*.test.ts` hors `wait`, `since` et la limite ([1.4](001-04-suite-de-contrat-executable.md)).
+9. **Contrat** : faire passer `developer/*.test.ts` hors `wait` et `since`, limite de [4.7](004-07-limite-de-requetes.md) et relecture des mails enregistrés en [4.3](004-03-enregistrement-idempotent.md) et [4.4](004-04-reception-des-pieces.md) comprises ([1.4](001-04-suite-de-contrat-executable.md)), et ajouter ces fichiers à la liste de `contract-phoenix` ([4.1](004-01-authentification-du-relais.md), point 12).
 
 ## Comportements à préserver
 
@@ -120,12 +121,13 @@ Les paramètres sont validés dans l'ordre de la V1, avec les textes exacts de `
   - cascade : après `DELETE /v1/messages/{id}` d'un mail à trois pièces, `messages`, `parts`, `part_contents` et `message_recipients` n'ont plus aucune ligne à son nom ;
   - `GET /v1/messages/` → `404` (plug `TrailingSlash` de [3.1](003-01-projet-configuration-et-journal.md), à garder devant ces routes), et `Accept: text/html` → JSON sans `406` (garde contre un `plug :accepts`, à vérifier) ;
   - sortie : chaque date de réponse respecte `^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$`.
-- **Contrat** : les fichiers `developer/*.test.ts` de [1.4](001-04-suite-de-contrat-executable.md), hors `wait` et limite, lancés contre Phoenix en local, puis en CI en [4.11](004-11-compatibilite-sdk-et-parite.md).
+- **Contrat** : les fichiers `developer/*.test.ts` de [1.4](001-04-suite-de-contrat-executable.md), hors `wait` et `since`, verts dans `contract-phoenix`.
 
 ## Critères d'acceptation
 
 - [ ] Les 14 tests HTTP portés et les 10 tests de `MessageRepositoryTest` du § Tests sont verts.
-- [ ] Les cas `developer/*` de la suite de contrat, hors `wait`, `since` et la limite, sont verts contre Phoenix.
+- [ ] Les cas `developer/*` de la suite de contrat, hors `wait` et `since`, sont verts contre Phoenix, limite comprise.
+- [ ] En préproduction, à travers le proxy, `GET /v1/messages/{id}` montre `stored`, avec sa taille, une pièce juste sous `API_MAX_ATTACHMENT_SIZE` (envoyée comme en [4.4](004-04-reception-des-pieces.md)).
 - [ ] Aucune réponse de l'API ne contient de champ hors contrat : ni `id` interne, ni `sha256`, ni contenu de pièce (test sur toutes les routes).
 - [ ] `Amnesic.Time.api/1` est le seul formateur de date des contrôleurs de l'API (contrôle `grep` de `DateTime.to_iso8601` dans `lib/amnesic_web`).
 - [ ] Le test de propriété portée ↔ SQL passe 1 000 essais en CI.

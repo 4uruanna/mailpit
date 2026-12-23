@@ -4,7 +4,7 @@
 
 ## Objectif
 
-La préproduction de [D28](001-01-decisions-architecture.md) a ses noms, écrits une fois pour toutes les instances, et sa première chaîne en place sur la machine : la chaîne V1 de préproduction. Le Mailpit de préproduction reçoit en SMTP sur `127.0.0.1:1026` seulement, alimenté par injection locale. Le relais PHP de préproduction est installé mais arrêté : [3.9](003-09-release-proxy-tls-et-preproduction.md) le démarre vers `api-preprod.mondomaine.fr`. Réseaux Podman séparés, ressources bornées et jetons distincts garantissent qu'une panne ou une charge de la préproduction ne touche jamais la production ([R1](001-07-strategie-de-bascule-et-communication.md)). Les instances Elixir et Postfix de préproduction arrivent en [3.9](003-09-release-proxy-tls-et-preproduction.md), [7.1](007-01-application-configuration-et-deploiement.md) et [8.6](008-06-chaine-de-preproduction.md).
+La préproduction de [D28](001-01-decisions-architecture.md) a ses noms, écrits une fois pour toutes les instances, et sa première chaîne en place sur la machine : la chaîne V1 de préproduction. Le Mailpit de préproduction reçoit en SMTP sur `127.0.0.1:1026` seulement, alimenté par injection locale. Le relais PHP de préproduction est installé mais arrêté : [3.9](003-09-release-proxy-tls-et-preproduction.md) le démarre vers `api-preprod.mondomaine.fr`. Réseaux Podman séparés, ressources bornées et jetons distincts garantissent qu'une panne ou une charge de la préproduction ne touche jamais la production ([R1](001-07-strategie-de-bascule-et-communication.md)). Les instances Elixir et Postfix de préproduction arrivent en [3.9](003-09-release-proxy-tls-et-preproduction.md), [7.11](007-11-installation-et-mise-en-service.md) et [8.6](008-06-chaine-de-preproduction.md).
 
 ## Existant V1
 
@@ -23,8 +23,8 @@ Fichiers dans `v2/server/preprod/` ; procédures dans la section « Préproducti
    |---|---|---|---|
    | Mailpit | `mailpit` : port 25, `127.0.0.1:8025`, réseau `mailpit` (`10.89.25.0/24`) | `mailpit-preprod` : `127.0.0.1:1026`, `127.0.0.1:8026`, réseau `mailpit-preprod` (`10.89.26.0/24`) | V1 ; 2.6 ; retirés en [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md) |
    | Relais PHP | `mailpit-relay` ; jeton et libellé `php-prod` vers l'API Phoenix à partir de [6.5](006-05-bascule-de-production.md) | `mailpit-relay-preprod`, jeton et libellé `php-preprod` | V1 ; 2.6, démarré en 3.9 ; retirés en 9.5 |
-   | API Phoenix | `amnesic-api`, `127.0.0.1:4000`, `10.89.30.0/24`, base `amnesic`, `api.mondomaine.fr` | `amnesic-api-preprod`, `127.0.0.1:4100`, `10.89.33.0/24`, base `amnesic_preprod`, `api-preprod.mondomaine.fr` | [3.9](003-09-release-proxy-tls-et-preproduction.md) |
-   | Relais Elixir | `amnesic-relay`, `10.89.31.0/24`, base `amnesic_relay`, jeton `elixir-prod` | `amnesic-relay-preprod`, `10.89.32.0/24`, base `amnesic_relay_preprod`, jeton `elixir-preprod` | [7.1](007-01-application-configuration-et-deploiement.md) |
+   | API Phoenix | `amnesic-api`, `127.0.0.1:4000`, `10.89.30.0/24`, base `amnesic`, `api.mondomaine.fr` | `amnesic-api-preprod`, `127.0.0.1:4100`, `10.89.33.0/24`, base `amnesic_preprod`, `api-preprod.mondomaine.fr` | [3.9](003-09-release-proxy-tls-et-preproduction.md) ; [3.10](003-10-deploiement-et-instance-de-production.md) pour la production |
+   | Relais Elixir | `amnesic-relay`, `10.89.31.0/24`, base `amnesic_relay`, jeton `elixir-prod` | `amnesic-relay-preprod`, `10.89.32.0/24`, base `amnesic_relay_preprod`, jeton `elixir-preprod` | [7.11](007-11-installation-et-mise-en-service.md) |
    | Postfix | transport `amnesic`, domaines de production | transport `amnesic_preprod`, `preprod.test.mondomaine.fr` | [8.3](008-03-transport-lmtp-et-file.md), [8.6](008-06-chaine-de-preproduction.md) |
    | Instance V1 de répétition | — | `amnesic-v1-repetition` (API PHP et `mysql:8.4`), `127.0.0.1:4200`, sans démarrage automatique | [6.3](006-03-procedure-de-retour-arriere.md) ; retirée en [6.7](006-07-retrait-d-ovh.md) |
 
@@ -41,7 +41,7 @@ Fichiers dans `v2/server/preprod/` ; procédures dans la section « Préproducti
 5. **Ressources bornées** ([D28](001-01-decisions-architecture.md)) :
    - tranche systemd `amnesic-preprod.slice` : `MemoryMax=` à 25 % de la mémoire relevée en [2.1](002-01-etat-des-lieux-et-socle-du-serveur.md), `CPUWeight=20` contre 100 par défaut pour la production (valeurs proposées) ;
    - chaque unité de préproduction a `[Service] Slice=amnesic-preprod.slice` et son propre `MemoryMax=` (Mailpit `256M`, relais PHP `128M`, proposés). Placement du conteneur dans la tranche à vérifier (`systemd-cgls`) ;
-   - [3.9](003-09-release-proxy-tls-et-preproduction.md), [6.3](006-03-procedure-de-retour-arriere.md) (instance V1 de répétition, ses deux conteneurs), [7.1](007-01-application-configuration-et-deploiement.md) et [8.6](008-06-chaine-de-preproduction.md) placent leurs instances de préproduction dans la même tranche et fixent leur borne. Un mail de 50 Mo (E3 de [1.2](001-02-essais-de-faisabilite.md)) doit y passer ;
+   - [3.9](003-09-release-proxy-tls-et-preproduction.md), [6.3](006-03-procedure-de-retour-arriere.md) (instance V1 de répétition, ses deux conteneurs), [7.11](007-11-installation-et-mise-en-service.md) et [8.6](008-06-chaine-de-preproduction.md) placent leurs instances de préproduction dans la même tranche et fixent leur borne. Un mail de 50 Mo (E3 de [1.2](001-02-essais-de-faisabilite.md)) doit y passer ;
    - côté PostgreSQL, les limites de connexions des rôles de préproduction ([2.4](002-04-serveur-postgresql.md)).
 6. **Contrôle des Quadlets** avant tout démarrage : `/usr/lib/systemd/system-generators/podman-system-generator --dryrun` sans erreur, puis `systemctl daemon-reload` et `systemctl start mailpit-preprod`.
 7. **Sauvegarde** : les Quadlets de préproduction et la tranche entrent dans `reception-v1.conf` et `machine.conf` ([2.5](002-05-sauvegardes-hors-de-la-maison.md)) ; les fichiers `*-preprod.env` sont déjà sous `/etc/mailpit`, dans le jeu « secrets ». Les mails de préproduction ne sont jamais sauvegardés.
@@ -71,7 +71,7 @@ Sur la machine, notés au README :
 
 ## Critères d'acceptation
 
-- [ ] Tableau des instances écrit au README ; les étapes 3.9, 7.1 et 8.6 reprennent ces noms.
+- [ ] Tableau des instances écrit au README ; les étapes 3.9, 3.10, 7.11 et 8.6 reprennent ces noms.
 - [ ] Mailpit de préproduction actif, joignable seulement sur `127.0.0.1:1026` et `127.0.0.1:8026` ; le corpus y est injecté.
 - [ ] Relais PHP de préproduction installé, non activé, avec `RELAY_LABEL=php-preprod`.
 - [ ] Réseau `mailpit-preprod` isolé de `mailpit` (noms et adresses).
@@ -80,7 +80,7 @@ Sur la machine, notés au README :
 
 ## Points d'attention
 
-- Ne jamais attribuer `preprod.test.mondomaine.fr` à une organisation, en production comme en préproduction : [8.6](008-06-chaine-de-preproduction.md) route ce domaine vers la préproduction.
+- Ne jamais attribuer `preprod.test.mondomaine.fr` à une organisation de production : [8.6](008-06-chaine-de-preproduction.md) route ce domaine vers la préproduction.
 - Avant [8.6](008-06-chaine-de-preproduction.md), un mail envoyé d'Internet à `preprod.test.mondomaine.fr` suit le chemin de production (Mailpit de production, selon sa regex) : la préproduction ne le voit pas. Les recettes injectent donc en local.
 - Au démarrage en [3.9](003-09-release-proxy-tls-et-preproduction.md), le relais pousserait tous les mails d'essai accumulés : `RELAY_QUERY=after:<date>` l'évite.
 - Les ports 1026 et 8026 doivent être libres (`ss -ltnp`) avant création.

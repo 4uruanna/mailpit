@@ -1,10 +1,10 @@
 # Étape 4.5 — Ping de santé
 
-> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [4.1 — Authentification du relais](004-01-authentification-du-relais.md), [4.2 — Validation et limites de taille](004-02-validation-et-limites-de-taille.md) (lecture bornée et profondeur) · **Taille** : S
+> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [4.1 — Authentification du relais](004-01-authentification-du-relais.md), [4.2 — Validation et limites de taille](004-02-validation-et-limites-de-taille.md) (lecture bornée et profondeur) ; [3.9](003-09-release-proxy-tls-et-preproduction.md) pour les essais en préproduction · **Taille** : S
 
 ## Objectif
 
-`POST /v1/health` enregistre le ping du relais avec son libellé, puis répond `{"status":"ok","time":…}` avec l'heure de l'API, exacte à la milliseconde. Le relais Elixir s'en sert pour comparer son horloge ([D10](001-01-decisions-architecture.md)). La page Statut ([5.9](005-09-utilisateurs-et-page-statut.md)) regroupe les pings par relais : le libellé, sinon l'IP source.
+`POST /v1/health` enregistre le ping du relais avec son libellé, puis répond `{"status":"ok","time":…}` avec l'heure de l'API, exacte à la milliseconde. Ce champ fait partie du contrat ; le relais Elixir ne s'en sert pas. La page Statut ([5.9](005-09-page-statut.md)) regroupe les pings par relais : le libellé, sinon l'IP source.
 
 La route lit aussi trois champs facultatifs que le relais Elixir envoie : `postfix_pending`, `oldest_pending_s` et `queue_free_bytes` ([7.9](007-09-ping-de-sante.md), [8.8](008-08-supervision-de-la-file.md)). Elle les stocke quand ils sont valides. Aucune réponse ne change : pour l'API PHP comme pour Phoenix, ce sont des champs inconnus, et un champ inconnu n'a jamais d'effet sur la réponse ([D2](001-01-decisions-architecture.md), contrat sans extension).
 
@@ -54,7 +54,7 @@ Tests : [`HealthRoutesTest`](../../../api/tests/Http/HealthRoutesTest.php) et [`
    - `received_at = Amnesic.Clock.now()`, la même valeur que celle qui sert à la réponse ;
    - `source_ip` vient de `conn.assigns.client_ip` ([3.2](003-02-https-en-tetes-et-ip-cliente.md)), coupée à 45 : c'est l'adresse du relais sur son réseau Podman ([4.1](004-01-authentification-du-relais.md)) ;
    - le libellé vient de `AmnesicWeb.RelayLabel.from_conn/1` ([4.3](004-03-enregistrement-idempotent.md)) : `Relay-Label`, sinon `Mailpit-Label`, nettoyé, coupé à 255, vide → `nil`.
-6. **`Amnesic.Health.since/1`** rend les pings avec les champs de supervision, pour la page Statut ([5.9](005-09-utilisateurs-et-page-statut.md)). Chaque ping porte sa clé de relais, `coalesce(label, source_ip)` : un relais sans libellé est regroupé par son IP, comme dans `last_before_by_relay/1` de 5.9.
+6. **`Amnesic.Health.since/1`** rend les pings avec les champs de supervision, pour la page Statut ([5.9](005-09-page-statut.md)). Chaque ping porte sa clé de relais, `coalesce(label, source_ip)` : un relais sans libellé est regroupé par son IP, comme dans `last_before_by_relay/1` de 5.9.
 7. **Réponse** : `200 {"status":"ok","time": Amnesic.Time.api(received_at)}`. Les microsecondes sont tronquées, jamais arrondies ([3.4](003-04-schema-postgresql.md)).
 8. **Pas de purge ni de maintenance dans la requête**. La purge des pings de plus de 48 h revient au GenServer de [3.6](003-06-retention-et-maintenance.md). Un ping ne peut donc plus échouer à cause d'elle.
 9. **Spécification** : `relay.md` de [1.3](001-03-specification-du-contrat-v1.md) garde le ping de la V1 tel quel. Les trois champs, leur sens et leurs bornes sont décrits dans le README de `v2/api`, comme une donnée d'exploitation lue par la page Statut, et dans celui de `v2/relay` ([7.9](007-09-ping-de-sante.md)).
@@ -85,7 +85,7 @@ Portés de la V1 (CI de `v2/api`) :
   - `testWrongContentTypeAndTooLarge`.
 
   `testPingsOlderThan48HoursAreDeleted` et `testPingRunsTheMaintenanceWithoutEverFailing` sont écrits en [3.6](003-06-retention-et-maintenance.md), adaptés au processus de fond : la purge a lieu à un passage de maintenance, et le ping n'appelle plus la maintenance.
-- `HealthRepositoryTest` : `testRecordAndRead` (écriture et `since/1`), `testLongLabelIsTruncated`. `testLastBeforeAndPurge` est partagé : la purge en [3.6](003-06-retention-et-maintenance.md), `lastBefore` en [5.9](005-09-utilisateurs-et-page-statut.md) (`last_before_by_relay/1`).
+- `HealthRepositoryTest` : `testRecordAndRead` (écriture et `since/1`), `testLongLabelIsTruncated`. `testLastBeforeAndPurge` est partagé : la purge en [3.6](003-06-retention-et-maintenance.md), `lastBefore` en [5.9](005-09-page-statut.md) (`last_before_by_relay/1`).
 
 Nouveaux :
 - **Profondeur** : 7 niveaux acceptés, 8 refusés (`400`).
@@ -94,7 +94,7 @@ Nouveaux :
 - **Même réponse que la V1** : une table de corps avec des champs de supervision valides, invalides et inconnus reçoit exactement le code et le corps (au `time` près) que l'API PHP rend dans `contract-v1`.
 - **Libellés** : `Relay-Label` seul, `Mailpit-Label` seul, les deux, aucun.
 - **Corps de 4096 et 4097 octets**, sans `Content-Length` : accepté, puis `413`.
-- **Suite de contrat** : les cas `health` de `relay.md` passent contre Phoenix ([4.11](004-11-compatibilite-sdk-et-parite.md)) ; un cas « champs inconnus » y envoie les trois champs de supervision, avec la même attente contre PHP et contre Phoenix.
+- **Suite de contrat** : les cas `health` de `relay.md` (`relay/health.test.ts`) passent contre Phoenix et entrent dans la liste de `contract-phoenix` ([4.1](004-01-authentification-du-relais.md), point 12) ; un cas « champs inconnus » y envoie les trois champs de supervision, avec la même attente contre PHP et contre Phoenix.
 
 ## Critères d'acceptation
 
@@ -106,6 +106,6 @@ Nouveaux :
 ## Points d'attention
 
 - Le ping arrive toutes les 30 s par relais. Pendant la vidange de [9.4](009-04-observation-et-vidange.md), le relais PHP et le relais Elixir pingent tous deux la même API : le libellé les distingue sur la page Statut (EC-27), d'où l'importance de le stocker.
-- Le relais Elixir avertit si son horloge s'écarte de plus d'une seconde de `time` ([D10](001-01-decisions-architecture.md)). Un `time` calculé avant l'écriture en base, ou arrondi, fausserait cette mesure de quelques millisecondes.
+- `time` est le `received_at` stocké, tronqué à la milliseconde : une seconde lecture de l'horloge, ou un arrondi, ferait échouer le critère ci-dessus.
 - Un ping refusé (`422`) est traité comme passager par le relais PHP, qui réessaie au ping suivant ([`relay/src/ApiClient.php`](../../../relay/src/ApiClient.php)). Les champs de supervision ne peuvent pas faire refuser un ping : une valeur hors bornes ne coupe que l'affichage de ce champ, et la ligne `[health]` le signale.
 - `queue_free_bytes` remplace la place libre d'un disque de la première version : la file du relais est en PostgreSQL ([D7](001-01-decisions-architecture.md)), bornée par son plafond en octets ([D29](001-01-decisions-architecture.md)). La place libre du disque de PostgreSQL est suivie par `amnesic-db-check` ([2.4](002-04-serveur-postgresql.md)), pas par le ping.

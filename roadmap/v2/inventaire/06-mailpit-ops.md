@@ -21,7 +21,7 @@ En V1, **Mailpit** (image `docker.io/axllent/mailpit:latest`, conteneur Podman r
 2. **Filtre des destinataires** par **une seule expression régulière** (`MP_SMTP_ALLOWED_RECIPIENTS`) appliquée au `RCPT TO` : refus 5xx (550 observé en recette) pour tout autre domaine, ce qui garantit à la fois l'absence d'open relay et l'absence de rebond (backscatter). Plusieurs domaines (organisations du Dashboard) = alternatives dans la regex + un MX par domaine (ou MX joker).
 3. **Stockage durable** (SQLite `/data/mailpit.db` dans le volume `mailpit-data`) avec **rétention** `MP_MAX_MESSAGES=4096` / `MP_MAX_AGE=7d`, alignée sur l'API (`webhook.max_messages` / `webhook.max_age_days`).
 4. **File d'attente du relais** : le relais PHP est sans état ; un mail est « à relayer » tant qu'il n'a ni le tag `relayed` ni `relay-failed` dans Mailpit. Recherche par l'API de Mailpit (`!tag:… after:…`), du plus ancien au plus récent, nouvel essai 30 s → 1 h sans limite, renvoi d'un mail en retirant son tag, compteurs « en attente / refusés » du ping de santé. **C'est le rôle le plus difficile à remplacer** : Postfix n'a ni tags, ni état « relayé », ni copie conservée après livraison.
-5. **Analyse MIME et modèle de données** : Mailpit fournit l'ID du mail (22 caractères base62), `Created`, `Snippet` (250 caractères), `Bcc` (destinataires d'enveloppe absents des en-têtes), `Size`, `Attachments`, la liste des pièces avec `PartID` (`2`, `1.2`), `Kind` inline/attachment, SHA-256, le texte/HTML décodés et les en-têtes. L'API et le SDK **dépendent** de ces formats (motifs `ID_PATTERN`, `Part::ID_PATTERN`, route du Dashboard `{partId:[0-9.]+}`). Avec Postfix, **tout ce travail passe à l'Elixir**.
+5. **Analyse MIME et modèle de données** : Mailpit fournit l'ID du mail (22 caractères base62), `Created`, `Snippet` (200 octets, puis `...`), `Bcc` (destinataires d'enveloppe absents des en-têtes), `Size`, `Attachments`, la liste des pièces avec `PartID` (`2`, `1.2`), `Kind` inline/attachment, SHA-256, le texte/HTML décodés et les en-têtes. L'API et le SDK **dépendent** de ces formats (motifs `ID_PATTERN`, `Part::ID_PATTERN`, route du Dashboard `{partId:[0-9.]+}`). Avec Postfix, **tout ce travail passe à l'Elixir**.
 6. **Outils d'exploitation** : interface web + API sur `127.0.0.1:8025` (tunnel SSH, `MP_UI_AUTH`), webhook (`MP_WEBHOOK_URL`, `MP_WEBHOOK_LIMIT=0`) qui réveille le relais, journalisation des seuls refus/erreurs, mises à jour automatiques de l'image (`AutoUpdate=registry` + `podman-auto-update.timer`).
 
 L'exploitation autour (réseau Podman `mailpit` `10.89.25.0/24` + `aardvark-dns`, six règles ufw dont des règles **routées** `FORWARD`, redirection du port 25 sur la box, Certbot en venv pip `/opt/certbot` + timer maison, jeton OVH à validité illimitée, sauvegarde par `podman volume export`) est décrite dans 8 parties de tutoriel et validée par une **recette en 7 phases** (Partie 8) dont le journal du 2026-11-09 consigne les pièges réels (ufw `deny (routed)`, DNS interne Podman bloqué, `$TO` vide…).
@@ -68,16 +68,16 @@ Chaque entrée : **ID — titre**, comportement V1 précis, source(s), **statut 
    - V1 : Mailpit ne journalise **que les refus et les erreurs** ; un mail accepté n'apparaît pas. `MP_VERBOSE=true` (temporaire) pour voir chaque connexion et l'IP de l'expéditeur. Un appel webhook réussi n'écrit rien non plus.
    - Sources : 03-test.md (encadré ℹ️), 06-webhook.md (Dépannage).
    - Statut : **à adapter**.
-   - V2 : Postfix journalise chaque connexion, chaque `queue id`, chaque livraison (`status=sent/deferred/bounced`) → `journalctl -u postfix@-` (Debian, instance par défaut ⚠️ nom d'unité à vérifier) ou `maillog_file` (Postfix ≥ 3.4). Debian 12/13 n'installent plus `rsyslog` par défaut : pas de `/var/log/mail.log` sans configuration ⚠️.
+   - V2 : Postfix journalise chaque connexion, chaque `queue id`, chaque livraison (`status=sent/deferred/bounced`) → `journalctl -u postfix` ou `maillog_file` (Postfix ≥ 3.4). Debian 12/13 n'installent plus `rsyslog` par défaut : pas de `/var/log/mail.log` sans configuration ⚠️.
 
 6. **SMTP-06 — Taille maximale d'un mail.**
-   - V1 : **aucune limite configurée** dans le dépôt côté Mailpit (aucune variable `MP_…` de taille). La recette 4.3 fait accepter un mail de **8,2 Mo** (pièce de 6 000 000 octets) ; les limites réelles sont côté API : `webhook.max_body_size` 8 Mo (JSON hors pièces, `413` → version tronquée par le relais), `webhook.max_attachment_size` 8 Mo par pièce (au-delà : `too_large`, description seule). ⚠️ Limite par défaut éventuelle de Mailpit inconnue : vérifier avec `swaks --server 127.0.0.1 --port 25 --quit-after EHLO` (présence/absence de `250-SIZE`).
+   - V1 : **aucune limite configurée** dans le dépôt côté Mailpit (aucune variable `MP_…` de taille). La recette 4.3 fait accepter un mail de **8,2 Mo** (pièce de 6 000 000 octets) ; les limites réelles sont côté API : `webhook.max_body_size` 8 Mo (JSON hors pièces, `413` → version tronquée par le relais), `webhook.max_attachment_size` 8 Mo par pièce (au-delà : `too_large`, description seule). Limite par défaut de Mailpit : 50 Mio en v1.35.1 (`250-SIZE 52428800` annoncé, `552 5.3.4` au-delà), aucune en v1.27.0. À relever sur la version en service avec `swaks --server 127.0.0.1 --port 25 --quit-after EHLO`.
    - Sources : 08-tests-relay-api.md (4.3, journal), config.example.php, relay/README.md (Mails trop volumineux).
    - Statut : **à adapter** (le comportement « tout mail raisonnable est accepté » doit rester).
    - V2 : `message_size_limit` **explicite et généreux**. Le défaut Postfix (10 240 000 octets) **refuserait** un mail portant une pièce de 8 Mo (≈ 10,9 Mo en base64 + en-têtes) alors que l'API sait en garder la description. Proposition : `message_size_limit = 52428800` (50 Mo), avec `queue_minfree` cohérent (Postfix exige un espace libre d'au moins ~1,5 × `message_size_limit` pour accepter ⚠️). Refus **au moment SMTP** (`552 5.3.4` en DATA, `SIZE` annoncé en EHLO) → aucun rebond.
 
 7. **SMTP-07 — Nombre de destinataires par message.**
-   - V1 : non configuré dans le dépôt. ⚠️ Mailpit a une limite par défaut (`MP_SMTP_MAX_RECIPIENTS`, 100 à notre connaissance) : à vérifier.
+   - V1 : non configuré dans le dépôt. Mailpit a une limite par défaut de 100 (`MP_SMTP_MAX_RECIPIENTS`) : `452 4.5.3` au-delà.
    - Statut : **à adapter**.
    - V2 : `smtpd_recipient_limit` (défaut Postfix 1000) ; choisir une valeur explicite. Côté livraison vers le relais, garder **tous les destinataires d'un message ensemble** (`<transport>_destination_recipient_limit` élevé), sinon un mail à N destinataires devient plusieurs livraisons (voir MIME-04 et Risques).
 
@@ -191,7 +191,7 @@ Chaque entrée : **ID — titre**, comportement V1 précis, source(s), **statut 
     - `MessageID` (en-tête sans `<>`), `From {Name, Address}`, `To/Cc/ReplyTo` (listes, noms décodés RFC 2047), `Subject` (décodé), `Size` (octets du brut), `Attachments` (nombre de pièces jointes), `Snippet` (« Les 250 premiers caractères du texte du mail » ; le SDK dit qu'il « suffit parfois pour lire un code court »), `Tags`, `Username`, `ReturnPath` (via `/api/v1/message/{id}`), `Date` (en-tête `Date`).
     - Sources : 06-webhook.md (Ce que Mailpit envoie), Worker.php (`deliver`), Message.php, schema.sql, sdk/src/types.ts.
     - Statut : **à préserver tel quel** (contrat de l'API et du SDK) ; calcul **à adapter** (Elixir).
-    - V2 : spécifier précisément chaque champ (⚠️ l'algorithme exact de `Snippet` de Mailpit — texte ou HTML converti, espaces compressés — n'est pas dans le dépôt : à relever sur des mails réels avant la réécriture). `ReturnPath` = `MAIL FROM` de l'enveloppe (LMTP/SMTP local), le serveur LMTP devant l'ajouter puisque Postfix `lmtp` ne pose pas `Return-Path`. `Tags` : ⚠️ Mailpit peut créer des tags depuis un en-tête `X-Tags` (fonction Mailpit, non utilisée explicitement dans le dépôt) : décider si V2 la reproduit ; sinon `[]`.
+    - V2 : spécifier précisément chaque champ (`Snippet` de Mailpit : 200 octets du HTML converti, sinon du texte, espaces compressés, puis `...` ; la documentation V1 dit 250 caractères). `ReturnPath` = `MAIL FROM` de l'enveloppe (LMTP/SMTP local), le serveur LMTP devant l'ajouter puisque Postfix `lmtp` ne pose pas `Return-Path`. `Tags` : Mailpit crée par défaut des tags depuis un en-tête `X-Tags` et depuis les adresses `nom+tag@…` : décider si V2 les reproduit ; sinon `[]`.
 
 26. **MIME-04 — `Bcc` = destinataires d'enveloppe absents des en-têtes.**
     - V1 : Mailpit remplit `Bcc` avec les `RCPT TO` qui ne figurent ni dans `To` ni dans `Cc` ; l'API indexe `To`, `Cc` **et** `Bcc` dans `mailpit_message_recipients` (minuscules) : c'est ce qui permet aux jetons de liste et à `GET /v1/messages?address=` de trouver un mail envoyé en copie cachée.
@@ -318,7 +318,7 @@ Chaque entrée : **ID — titre**, comportement V1 précis, source(s), **statut 
 47. **MAINT-03 — Vérifications régulières.**
     - V1 : `systemctl status mailpit --no-pager` (`active (running)`), `podman ps` (`Up`), `journalctl -u mailpit --since "7 days ago" -p warning`, `ss -ltnp | grep -E ':(25|8025) '`, `ufw status | grep 1025`, `swaks … --tls`, `ls -l /root/.secrets/ovh.ini` → `-rw-------`, `certbot certificates`, date du certificat présenté.
     - Statut : **à adapter**.
-    - V2 : `systemctl status postfix`, `journalctl -u postfix@- -p warning --since "7 days ago"`, `ss -ltnp | grep ':25 '`, `ufw status | grep 25`, `mailq` (doit être vide ou presque), `qshape deferred` en cas d'accumulation, état du relais (spool : en attente / refusés), même contrôle TLS.
+    - V2 : `systemctl status postfix`, `journalctl -u postfix -p warning --since "7 days ago"`, `ss -ltnp | grep ':25 '`, `ufw status | grep 25`, `mailq` (doit être vide ou presque), `qshape deferred` en cas d'accumulation, état du relais (spool : en attente / refusés), même contrôle TLS.
 
 48. **MAINT-04 — Sauvegardes et restauration.**
     - V1 (facultatif, mails de test) : `podman volume export mailpit-data -o mailpit-data.tar` ; `tar czf mailpit-config.tar.gz /etc/mailpit /etc/containers/systemd/mailpit.container /usr/local/bin/mailpit-cert-deploy.sh /etc/letsencrypt /root/.secrets/ovh.ini` (à garder hors du serveur et protéger) ; restauration : `systemctl stop mailpit`, `podman volume import mailpit-data mailpit-data.tar`, `systemctl start mailpit`.
@@ -351,7 +351,7 @@ Chaque entrée : **ID — titre**, comportement V1 précis, source(s), **statut 
 | `RCPT TO` hors domaines | refus **5xx** (550 vu en recette) | `reject_unauth_destination` → 554 par défaut (`relay_domains_reject_code`, mettre 550 pour l'identique) |
 | `RCPT TO` d'un domaine accepté | **toute** partie locale acceptée | `relay_recipient_maps` vide |
 | Fin de DATA | `250` | `250 2.0.0 Ok: queued as <ID>` |
-| Taille | pas de limite documentée | `message_size_limit` explicite (≥ 25 Mo, proposé 50 Mo), refus `552` à la session |
+| Taille | pas de limite documentée ; 50 Mio par défaut en v1.35.1 | `message_size_limit` explicite (≥ 25 Mo, proposé 50 Mo), refus `552` à la session |
 | Rebonds | jamais | jamais (rejets en session, pas de 5xx du relais, `default_transport = error`) |
 | IPv6 | non annoncé (pas d'AAAA) | `inet_protocols = ipv4` |
 
@@ -404,12 +404,12 @@ Tags : `relayed` (livré complet), `relay-failed` (refus définitif). Recherche 
 | `Created` | date ISO obligatoire (`champ « Created » manquant` sinon `422`) | réception Mailpit | réception Postfix, UTC |
 | `PartID` | `^[0-9]{1,4}(\.[0-9]{1,4}){0,9}$`, route `[0-9.]+` | arbre MIME Mailpit | même numérotation |
 | `Kind` | `attachment` \| `inline` | Mailpit (`Attachments` / `Inline`) | règle de classification à spécifier |
-| `Snippet` | texte (≤ 250 car. côté Mailpit) | Mailpit | algorithme à figer |
+| `Snippet` | texte (200 octets puis `...` côté Mailpit) | Mailpit | algorithme à figer |
 | `Bcc` | liste d'adresses | enveloppe − en-têtes | idem, tous les RCPT d'une même livraison |
 | `Headers` | objet nom → liste | Mailpit (casse ⚠️) | casse à décider |
 | `Size` | entier ≥ 0 | octets du brut | inclut le `Received` de Postfix |
 | `Username` | chaîne | utilisateur SMTP AUTH (vide) | `""` |
-| `Tags` | liste de chaînes | tags Mailpit (`X-Tags` ⚠️) | `[]` ou `X-Tags` |
+| `Tags` | liste de chaînes | tags Mailpit (`X-Tags`, adresses `nom+tag@…`) | `[]`, ou les mêmes sources |
 | `MessageID` | ≤ 998 car., sans `<>` | en-tête | idem |
 | `Text` / `HTML` | UTF-8 | décodés par Mailpit | décodage + jeux de caractères |
 | SHA-256 des pièces | hex minuscule | `Checksums.SHA256` | calculé par le relais (et vérifié par l'API) |
@@ -430,7 +430,7 @@ Tags : `relayed` (livré complet), `relay-failed` (refus définitif). Recherche 
 | `/etc/systemd/system/certbot-renew.{service,timer}` | — | renouvellement | inchangé |
 | `/root/.secrets/ovh.ini` | dossier 700, fichier 600 | jeton OVH | inchangé |
 | `/etc/letsencrypt/renewal/mail.mondomaine.fr.conf` | — | options de renouvellement (plugin, hook) | hook à mettre à jour |
-| Unités : `mailpit.service`, `mailpit-relay.service`, `mailpit-network.service`, `podman-auto-update.timer`, `certbot-renew.timer` ; Debian 12 : `container-mailpit(.service)`, `container-mailpit-relay` | — | — | `postfix.service` (+ `postfix@-` ⚠️), `amnesic-relay.service`, `certbot-renew.timer` |
+| Unités : `mailpit.service`, `mailpit-relay.service`, `mailpit-network.service`, `podman-auto-update.timer`, `certbot-renew.timer` ; Debian 12 : `container-mailpit(.service)`, `container-mailpit-relay` | — | — | `postfix.service`, `amnesic-relay.service`, `certbot-renew.timer` |
 
 ### C-NET — Réseau
 
@@ -479,8 +479,8 @@ Droits `GET /domain/zone/*`, `POST|PUT|DELETE /domain/zone/<zone>/*` ; validité
 | Auth SMTP | aucune | — | `smtpd_sasl_auth_enable = no` |
 | Restrictions client/HELO/expéditeur | aucune (Mailpit accepte tout) | — | **laisser vides** (`smtpd_client_restrictions =`, `smtpd_helo_restrictions =`, `smtpd_sender_restrictions =`, `smtpd_helo_required = no`) pour ne pas refuser des mails de test « exotiques » (`noreply@localhost`…) ; éventuellement `smtpd_data_restrictions = reject_unauth_pipelining`, `disable_vrfy_command = yes` |
 | Anti-robots | aucun (pas d'antispam) | — | `postscreen` **optionnel** : test de pré-salutation seulement, **sans DNSBL** (un expéditeur de test sur une IP cloud listée serait refusé ; les miroirs publics Spamhaus refusent les résolveurs publics) ; ⚠️ `postscreen_greet_wait` ajoute ~6 s à la première connexion de chaque client (impact sur `wait`/SDK) ; tests « profonds » désactivés (ils imposent une reconnexion) |
-| Taille max | aucune configurée | ⚠️ | `message_size_limit = 52428800` ; `queue_minfree` ≥ 1,5 × cette valeur ⚠️ ; `header_size_limit` (102400 par défaut, l'excédent est tronqué ⚠️) |
-| Destinataires / message | non configuré | ⚠️ 100 (Mailpit) | `smtpd_recipient_limit = 100` ou `1000` (défaut) — à décider |
+| Taille max | aucune configurée | 50 Mio en v1.35.1, aucune en v1.27.0 | `message_size_limit = 52428800` ; `queue_minfree` ≥ 1,5 × cette valeur ⚠️ ; `header_size_limit` (102400 par défaut, l'excédent est tronqué ⚠️) |
+| Destinataires / message | non configuré | 100 (Mailpit) | `smtpd_recipient_limit = 100` ou `1000` (défaut) — à décider |
 | TLS serveur | `MP_SMTP_TLS_CERT/KEY` | pas de TLS | `smtpd_tls_chain_files = /etc/letsencrypt/live/mail…/privkey.pem, …/fullchain.pem`, `smtpd_tls_security_level = may`, `smtpd_tls_loglevel = 1`, `smtpd_tls_received_header = yes`, `smtpd_tls_protocols = >=TLSv1` ⚠️ (rester permissif sur un MX public), `smtpd_tls_session_cache_database = btree:${data_directory}/smtpd_scache` |
 | Rétention en âge | `MP_MAX_AGE=7d` | ⚠️ illimitée | spool relais 7 j ; `maximal_queue_lifetime = 7d`, `bounce_queue_lifetime = 7d` ⚠️ |
 | Rétention en nombre | `MP_MAX_MESSAGES=4096` | ⚠️ 500 par défaut dans Mailpit (à vérifier) | spool relais 4096 ; côté Postfix : pas d'équivalent, `queue_minfree` |
@@ -489,7 +489,7 @@ Droits `GET /domain/zone/*`, `POST|PUT|DELETE /domain/zone/<zone>/*` ; validité
 | Transport vers le relais | webhook + API Mailpit | — | `relay_transport = amnesic:inet:127.0.0.1:2424` (LMTP) ou `smtp:[127.0.0.1]:2525` (SMTP local) ; `lmtp_send_xforward_command = yes` ⚠️ (IP du client d'origine et ID de file) ; le serveur du relais **doit annoncer `8BITMIME` et `SMTPUTF8`** (sinon conversion MIME par Postfix ou rebond des adresses UTF-8 ⚠️) ; ou `disable_mime_output_conversion = yes` |
 | Pendant la bascule | — | — | `soft_bounce = yes` (tout 5xx devient 4xx : rien n'est perdu si une règle est fausse ; à retirer après validation) |
 | Notifications postmaster | — | — | `notify_classes`, `2bounce_notice_recipient` : décider (alias vers une adresse capturée, ex. `postmaster@test.mondomaine.fr`) ⚠️ |
-| Journal | refus/erreurs seulement | — | journald (`journalctl -u postfix@-`) ou `maillog_file = /var/log/postfix.log` |
+| Journal | refus/erreurs seulement | — | journald (`journalctl -u postfix`) ou `maillog_file = /var/log/postfix.log` |
 | Compatibilité | — | — | `compatibility_level` = valeur du paquet installé (ne pas copier une valeur d'un tuto) |
 | Webhook | `MP_WEBHOOK_LIMIT=0`, URL relais | `MP_WEBHOOK_LIMIT=1` | sans objet |
 | UI | `127.0.0.1:8025`, `MP_UI_AUTH` | ouverte sans auth | sans objet |
@@ -572,7 +572,7 @@ systemctl reload postfix
 |---|---|---|---|
 | 1 ét. 2 | `ss -ltnp \| grep ':25 '` vide | port libre | idem avant installation de Postfix |
 | 1 ét. 4 | `podman-system-generator --dryrun` | Quadlet valide | `postfix check` + `postconf -n` |
-| 1 ét. 5 | `podman ps` (Up), `journalctl -u mailpit -n 30` | service démarré | `systemctl status postfix`, `journalctl -u postfix@-` |
+| 1 ét. 5 | `podman ps` (Up), `journalctl -u mailpit -n 30` | service démarré | `systemctl status postfix`, `journalctl -u postfix` |
 | 1 ét. 5 | `swaks --to essai@test…` → `250` | domaine accepté | idem |
 | 1 ét. 5 | `swaks --to quelquun@gmail.com` → 5xx après `RCPT TO` | filtre + pas d'open relay | idem (550/554) + test externe |
 | 1 ét. 5 | `curl -u admin …/api/v1/messages` → `"total":1` | stockage | spool du relais / API |

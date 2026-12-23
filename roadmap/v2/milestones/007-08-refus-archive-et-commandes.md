@@ -1,10 +1,10 @@
 # Étape 7.8 — Refus, archive et commandes
 
-> **Jalon** : [Jalon 7 — Relais Elixir](007-relais-elixir.md) · **Dépend de** : [7.3](007-03-file-d-attente-postgresql.md) (états et transitions), [7.6](007-06-worker-et-client-api.md) (refus et livraison), [7.1](007-01-application-configuration-et-deploiement.md) (release, `rpc`, commande hôte `amnesic-relay`) · **Taille** : M
+> **Jalon** : [Jalon 7 — Relais Elixir](007-relais-elixir.md) · **Dépend de** : [7.3](007-03-file-d-attente-postgresql.md) (états et transitions), [7.6](007-06-worker-et-client-api.md) (refus et livraison), [7.1](007-01-application-configuration-et-deploiement.md) (release, `rpc`) · **Taille** : M
 
 ## Objectif
 
-Les mails refusés restent dans la file à l'état `failed`, avec leur raison, jusqu'à ce qu'un humain les relance ou les supprime. Les mails livrés restent en base à l'état `relayed` : c'est l'archive, bornée à 7 jours après réception, 4096 mails et un plafond en octets ([D7](001-01-decisions-architecture.md)). Les mails en attente ou refusés ne sont jamais purgés automatiquement : une alerte les signale. Cinq commandes d'exploitation remplacent `status.php`, `retry-failed.php` et l'interface de Mailpit : `status`, `retry-failed`, `resend`, `show` et `purge`. Après [9.4](009-04-observation-et-vidange.md), l'archive est la seule source de rejeu : elle remplace Mailpit. C'est vérifiable en préproduction : `amnesic-relay status` affiche les sections attendues, un refus relancé par `retry-failed` est livré, et l'archive ne dépasse jamais ses bornes.
+Les mails refusés restent dans la file à l'état `failed`, avec leur raison, jusqu'à ce qu'un humain les relance ou les supprime. Les mails livrés restent en base à l'état `relayed` : c'est l'archive, bornée à 7 jours après réception, 4096 mails et un plafond en octets ([D7](001-01-decisions-architecture.md)). Les mails en attente ou refusés ne sont jamais purgés automatiquement : une alerte les signale. Cinq commandes d'exploitation remplacent `status.php`, `retry-failed.php` et l'interface de Mailpit : `status`, `retry-failed`, `resend`, `show` et `purge`. Après [9.4](009-04-observation-et-vidange.md), l'archive est la seule source de rejeu : elle remplace Mailpit. C'est vérifiable : `status` affiche les sections attendues, un refus relancé par `retry-failed` est livré, et l'archive ne dépasse jamais ses bornes.
 
 ## Existant V1
 
@@ -36,7 +36,7 @@ Les mails refusés restent dans la file à l'état `failed`, avec leur raison, j
    |---|---|---|
    | `RELAY_ARCHIVE_MAX_AGE_DAYS` | `7` | entier de 0 à 7, compté depuis `Created` ; `0` = pas d'archive (un mail livré est supprimé aussitôt) ; au-delà de 7, `configuration invalide` ([D7](001-01-decisions-architecture.md)) |
    | `RELAY_ARCHIVE_MAX_MESSAGES` | `4096` | entier ≥ 0 ; `0` = sans limite en nombre |
-   | `RELAY_ARCHIVE_MAX_BYTES` | `5368709120` (5 Gio, à dimensionner avec le budget disque de [2.4](002-04-serveur-postgresql.md) ; 1 Gio en préproduction, [7.1](007-01-application-configuration-et-deploiement.md)) | entier ≥ 0, brut et analyse figée comptés ; `0` = sans limite |
+   | `RELAY_ARCHIVE_MAX_BYTES` | `5368709120` (5 Gio, à dimensionner avec le budget disque de [2.4](002-04-serveur-postgresql.md) ; 1 Gio en préproduction, [7.11](007-11-installation-et-mise-en-service.md)) | entier ≥ 0, brut et analyse figée comptés ; `0` = sans limite |
 
    La durée de 7 jours vient d'une seule constante, citée par les textes de [9.6](009-06-documentation-de-la-reception.md).
 4. **Purge de l'archive** (`AmnesicRelay.Archive`, enfant de `Delivery.Supervisor`) :
@@ -46,12 +46,12 @@ Les mails refusés restent dans la file à l'état `failed`, avec leur raison, j
    - **journal**, un résumé par passage : `INFO archive : <n> mail(s) supprimé(s) (plus de 7 jours | plus de 4096 mails | plus de <x> octets)`.
 5. **Jamais de purge automatique des mails en attente ou refusés** : à la place, un WARN signale chaque mail `pending` ou `failed` vieux de plus de `RELAY_ARCHIVE_MAX_AGE_DAYS` jours : `WARN <n> mail(s) en attente ou refusé(s) depuis plus de 7 jours : voir amnesic-relay status`. Il est écrit au démarrage, puis toutes les 24 h tant que la situation dure. Le compteur `failed` du ping ([7.9](007-09-ping-de-sante.md)) rend aussi les refusés visibles sur la page Statut.
 6. **Commandes** (`AmnesicRelay.Cli`) :
-   - des scripts `rel/overlays/bin/<commande>` appellent `bin/amnesic_relay rpc` dans le nœud qui tient le verrou de la base. Ils sont lancés depuis l'hôte par `amnesic-relay <commande>` ([7.1](007-01-application-configuration-et-deploiement.md)) ;
+   - des scripts `rel/overlays/bin/<commande>` appellent `bin/amnesic_relay rpc` dans le nœud qui tient le verrou de la base. Ils sont lancés depuis l'hôte par `amnesic-relay <commande>` ([7.11](007-11-installation-et-mise-en-service.md)) ;
    - les arguments sont validés dans le script (ID `^[A-Za-z0-9_-]{1,64}$`, options d'une liste fermée, horodatage ISO 8601), puis passés comme une liste de chaînes : rien d'autre n'entre dans l'expression évaluée ;
    - résultats sur stdout, erreurs sur stderr, code 0 ou 1. La transmission du code de sortie par `rpc` est à vérifier ; sinon, le script lit un statut final convenu ;
-   - relais arrêté : `status` et `show` lisent la base en transaction en lecture seule, par le conteneur ponctuel que lance la commande hôte ([7.1](007-01-application-configuration-et-deploiement.md)). Les commandes qui modifient la file refusent : `le relais ne tourne pas : systemctl start <unité>, puis relancez la commande`, code 1 ;
+   - relais arrêté : `status` et `show` lisent la base en transaction en lecture seule, par le conteneur ponctuel que lance la commande hôte ([7.11](007-11-installation-et-mise-en-service.md)). Les commandes qui modifient la file refusent : `le relais ne tourne pas : systemctl start <unité>, puis relancez la commande`, code 1 ;
    - `<unité>` est la valeur de `RELAY_UNIT_NAME` ([7.1](007-01-application-configuration-et-deploiement.md)) : `amnesic-relay`, ou `amnesic-relay-preprod` en préproduction, jamais un nom écrit en dur. Il en va de même pour `journalctl -u <unité>` dans `status`.
-7. **`status [--all] [--json]`** :
+7. **`status [--all] [--json] [--check]`** :
 
    ```
    En attente (pas encore enregistrés par l'API) : 3
@@ -69,9 +69,10 @@ Les mails refusés restent dans la file à l'état `failed`, avec leur raison, j
    - le sujet vient de l'analyse figée, ou vaut `(non analysé)` ; les compteurs viennent de `counts/0` ([7.3](007-03-file-d-attente-postgresql.md)) ; la ligne de la file de Postfix vient du lecteur de [7.9](007-09-ping-de-sante.md) ; base injoignable : `base du relais indisponible : <erreur>` et code 1 ;
    - les lignes de détail sont tirées de l'ID, de `Created`, du sujet et de la raison, jamais du corps ;
    - `--json` sert aux scripts de recette ([9.1](009-01-recette-de-bout-en-bout.md)) ;
+   - `--check` sert à la sonde du point 12 : une ligne `WARN <motif>` par anomalie et le code 1, ou aucune ligne et le code 0 ;
    - avec une configuration invalide : `configuration invalide : …` et code 1.
 8. **`retry-failed [--reparse] [ID…]`** :
-   - sans ID, tous les mails `failed` ; `requeue/1` remet `attempts` à 0 et rend le mail échu, puis le worker est réveillé ;
+   - sans ID, tous les mails `failed` ; `requeue/1` remet `attempts` et `analysis_attempts` à 0 et rend le mail échu, puis le worker est réveillé ;
    - sortie identique à la V1 : `<n> mail(s) remis en attente.` ; un mail déjà en attente est compté à part, ce qui rend la commande idempotente ;
    - `--reparse` efface l'analyse figée avant la remise en attente. Il n'est permis que si `api_seen` est faux, sinon `<ID> : déjà accepté par l'API, --reparse refusé (analyse figée)`, le mail reste `failed` et le code final vaut 1 ([D12](001-01-decisions-architecture.md)) ;
    - un mail refusé pour `analyse impossible` n'a pas d'analyse figée : `retry-failed` seul le fait réanalyser par la release en place.
@@ -89,6 +90,12 @@ Les mails refusés restent dans la file à l'état `failed`, avec leur raison, j
     - journal : `WARN purge manuelle : mail <ID> (<état>) supprimé de la file`.
 
     Sert pour abandonner un refus expliqué, pour une demande d'effacement, ou pour rendre de la place en urgence.
+12. **Sonde horaire** `amnesic-relay-check` (nom proposé), pour l'instance de production seule. Les lignes du journal ne préviennent personne : la sonde pousse l'alerte sur le téléphone de l'exploitant ([2.7](002-07-supervision-et-coupures.md), point 5).
+    - `v2/relay/deploy/amnesic-relay-check.service` : `Type=oneshot`, `ExecCondition=/usr/bin/pg_isready -q`, `ExecStart=/usr/local/bin/amnesic-relay status --check`, `OnFailure=amnesic-alert@%n.service` ; `amnesic-relay-check.timer`, toutes les heures ;
+    - motifs : un mail refusé ; un mail en attente depuis plus de 7 jours (seuil du point 5) ; base du relais indisponible ; file pleine, quand la place qui reste sous `RELAY_QUEUE_MAX_BYTES` est plus petite que `RELAY_LMTP_MAX_SIZE` ;
+    - ce que d'autres sondes voient déjà n'est pas répété : PostgreSQL arrêté reste à `amnesic-db-check` ([2.4](002-04-serveur-postgresql.md) ; `ExecCondition=` saute alors le passage), la file de Postfix à `amnesic-queue-check` ([8.8](008-08-supervision-de-la-file.md)), le relais arrêté à l'alerte de son unité ([7.11](007-11-installation-et-mise-en-service.md), point 3) ;
+    - la notification revient à chaque passage tant que le motif dure : un refus expliqué est relancé ou supprimé (`purge <ID> --force`) ;
+    - unités écrites ici, installées en [7.11](007-11-installation-et-mise-en-service.md) (point 4) ; la minuterie n'est activée qu'avec le relais de production, en [9.1](009-01-recette-de-bout-en-bout.md) (point 2). Avant, `status --check` s'essaie en préproduction.
 
 ## Comportements à préserver
 
@@ -116,16 +123,17 @@ Les mails refusés restent dans la file à l'état `failed`, avec leur raison, j
   - `show --eml` : octets identiques au brut de la file ; `show` d'un ID inconnu : code 1 ;
   - `purge` sans `--force` : rien n'est supprimé ;
   - `status` : format des lignes, 20 lignes au plus, `--json` valide, configuration invalide ou base injoignable donnant le code 1 ; avec `RELAY_UNIT_NAME=amnesic-relay-preprod`, renvoi à `journalctl -u amnesic-relay-preprod` ;
+  - `status --check` : code 0 et aucune ligne au repos ; code 1 et un motif par cas pour un refusé, un mail en attente depuis 7 jours et 1 ms, une file pleine, une base injoignable ;
   - relais arrêté : `status` et `show` marchent ; `retry-failed`, `resend` et `purge` refusent avec le code 1 ;
   - arguments hostiles (`"`, `#{`, `;`) refusés par le script avant `rpc`.
 - **Image** (`v2-images`) : les cinq scripts existent dans la release et répondent `--help`.
+- **En préproduction**, depuis l'hôte : [7.11](007-11-installation-et-mise-en-service.md).
 
 ## Critères d'acceptation
 
-- [ ] Les cinq commandes sont documentées par leur `--help` et marchent en préproduction depuis l'hôte (`amnesic-relay <commande>`).
-- [ ] L'archive respecte ses trois bornes dans les tests ; en préproduction, après 8 jours, aucun mail `relayed` n'a plus de 7 jours.
+- [ ] Les cinq commandes sont documentées par leur `--help`, dans l'image.
+- [ ] L'archive respecte ses trois bornes dans les tests.
 - [ ] Aucun mail en attente ou refusé n'est supprimé sans `purge --force` (test dédié).
-- [ ] `resend` et `retry-failed` livrent dans l'API Phoenix de préproduction, avec `duplicate` ou `updated` selon le cas.
 - [ ] Les écarts du tableau, tous d'exploitation, sont notés pour le README de `v2/relay` (hors du registre de [1.3](001-03-specification-du-contrat-v1.md)), et [9.6](009-06-documentation-de-la-reception.md) a les noms exacts des commandes.
 
 ## Points d'attention
@@ -135,4 +143,4 @@ Les mails refusés restent dans la file à l'état `failed`, avec leur raison, j
 - **Sauvegardes** : la base du relais n'est pas sauvegardée ([D26](001-01-decisions-architecture.md)). L'archive n'est donc un filet que tant que la machine existe.
 - **Place disque** : les lignes supprimées ne rendent la place qu'à PostgreSQL, après autovacuum ([2.4](002-04-serveur-postgresql.md)). `purge --archive --force` soulage la file en urgence, pas le disque.
 - 🔒 `show` et `--eml` sortent des mails complets, donc des données personnelles. La commande hôte ne recopie que stderr dans journald, jamais stdout ; un fichier exporté se supprime après usage.
-- `rpc` dépend du cookie de distribution vu par `podman exec` : même question qu'en [7.1](007-01-application-configuration-et-deploiement.md) (à vérifier).
+- `rpc` dépend du cookie de distribution vu par `podman exec` : même question qu'en [7.11](007-11-installation-et-mise-en-service.md) (à vérifier).

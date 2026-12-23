@@ -1,10 +1,10 @@
 # Étape 8.9 — CI de la configuration Postfix
 
-> **Jalon** : [Jalon 8 — Postfix : réception et livraison au relais](008-postfix-reception-et-livraison-au-relais.md) · **Dépend de** : [8.1](008-01-installation-et-socle-sans-envoi.md) à [8.6](008-06-chaine-de-preproduction.md) et [8.8](008-08-supervision-de-la-file.md) (gabarits, scénarios) ; [1.6](001-06-socle-elixir-et-ci.md) (workflow V2) ; [7.10](007-10-tests-et-ci.md) (relais du banc, `FakeApi`, failpoints) ; [4.10](004-10-vue-des-domaines-acceptes.md) (vue) · **Taille** : M
+> **Jalon** : [Jalon 8 — Postfix : réception et livraison au relais](008-postfix-reception-et-livraison-au-relais.md) · **Dépend de** : [8.1](008-01-installation-et-socle-sans-envoi.md) à [8.8](008-08-supervision-de-la-file.md) (gabarits, scénarios, puits LMTP de [8.7](008-07-corpus-a-travers-postfix.md)) ; [1.6](001-06-socle-elixir-et-ci.md) (workflow V2) ; [7.10](007-10-tests-et-ci.md) (relais du banc, `FakeApi`, failpoints) ; [4.10](004-10-vue-des-domaines-acceptes.md) (vue) · **Taille** : M
 
 ## Objectif
 
-Chaque push teste la configuration Postfix versionnée dans `v2/postfix`. Le job vérifie la syntaxe (`postfix check`), compare la configuration effective (`postconf -n`, `postconf -M`) au fichier attendu, puis joue des scénarios `swaks` contre un vrai Postfix de Debian 13. Ce Postfix lit ses domaines dans un vrai PostgreSQL (vue de [4.10](004-10-vue-des-domaines-acceptes.md), rôle `postfix`) et livre en LMTP au relais du banc ou à un puits. Il n'y a plus de Mailpit dans cette CI. Une modification qui ouvrirait le relais, provoquerait un rebond, refuserait un mail légitime ou rendrait un refus définitif quand la base manque fait échouer la CI avant d'atteindre la machine.
+Chaque push teste la configuration Postfix versionnée dans `v2/postfix`. Le job vérifie la syntaxe (`postfix check`), compare la configuration effective (`postconf -n`, `postconf -M`) au fichier attendu, puis joue des scénarios `swaks` contre un vrai Postfix de Debian 13. Ce Postfix lit ses domaines dans un vrai PostgreSQL (vue de [4.10](004-10-vue-des-domaines-acceptes.md), rôle `postfix`) et livre en LMTP au relais du banc ou à un puits. Il n'y a plus de Mailpit dans cette CI, hors le scénario `retour` que [9.2](009-02-procedure-de-retour-arriere.md) y ajoute jusqu'à [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md). Une modification qui ouvrirait le relais, provoquerait un rebond, refuserait un mail légitime ou rendrait un refus définitif quand la base manque fait échouer la CI avant d'atteindre la machine.
 
 ## Existant V1
 
@@ -43,6 +43,7 @@ Chaque push teste la configuration Postfix versionnée dans `v2/postfix`. Le job
    - `postconf -n` et `postconf -M`, triés, égaux à `expected/` (diff affiché en cas d'écart). Changer un gabarit oblige à mettre à jour `expected/` dans la même PR, ce qui rend le changement visible en revue ;
    - `postconf 2>&1 >/dev/null` ne contient aucun `warning` (paramètre inconnu ou mal écrit) ;
    - lignes obligatoires du socle [D8](001-01-decisions-architecture.md) cherchées une à une : `default_transport = error:`, `local_transport = error:`, `mydestination =`, `smtpd_relay_restrictions = reject_unauth_destination`, `mynetworks = 127.0.0.0/8`, `message_size_limit = 52428800`, `relay_transport = amnesic:`, et le code de rejet `550` de [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md) ;
+   - `max_use=1` sur le service `smtpd` dans `postconf -M` ;
    - aucun `soft_bounce` dans `postconf -n` ; `soft_bounce=yes` sur chaque service `amnesic*` dans `postconf -M` ; les deux services `amnesic*` ont les mêmes options ; `amnesic*_destination_recipient_limit` dans `main.cf` ;
    - aucun service client `smtp` ou `relay` dans `master.cf`, et aucune mention de Mailpit (`1025`, `1026`, `mailpit`) dans les fichiers rendus.
 4. **Scénarios** (rendu `banc`). Les codes de refus hors domaine sont ceux tranchés en [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md) (`550 5.7.1 … Relay access denied`). Un mail à contenu imposé part par `bench/inject`, jamais par `swaks --data` (S8, S16, S17) ; `swaks` sert aux sondes. « Livré » veut dire : un mail reçu par `FakeApi`, avec le libellé attendu.
@@ -52,7 +53,7 @@ Chaque push teste la configuration Postfix versionnée dans `v2/postfix`. Le job
    | S1 | `essai@test.mondomaine.fr` | extérieur | `250`, livré par `relais` |
    | S2 | `essai@equipe.test.mondomaine.fr` (1 niveau) | extérieur | `250` |
    | S3 | `essai@a.b.test.mondomaine.fr` (2 niveaux, non déclaré) ; puis déclaré dans la base | extérieur | `550` au `RCPT TO` ; puis `250` sans rechargement (EC-22) |
-   | S4 | `fly.autredomaine.com` déclaré ; puis retiré | extérieur | `250` ; puis `550` à la requête suivante (EC-21) |
+   | S4 | `fly.autredomaine.com` déclaré ; puis retiré | extérieur | `250` ; puis `550` à la connexion suivante (EC-21) ; joué hors de toute panne de la base, ou `retry_interval` écoulé ([8.2](008-02-domaines-acceptes-lus-dans-postgresql.md), point 4) |
    | S5 | `essai@example.org` | extérieur | `550` au `RCPT TO`, `NOQUEUE: reject` au journal, `postqueue -j` vide |
    | S6 | `essai@example.org` | `127.0.0.1` | même refus : pas de relais ouvert en local |
    | S7 | `MAIL FROM:<>` vers S1 | extérieur | `250`, `ReturnPath` vide dans `FakeApi` |
@@ -63,13 +64,13 @@ Chaque push teste la configuration Postfix versionnée dans `v2/postfix`. Le job
    | S12 | rendu `ci-lent` (`maximal_queue_lifetime = 5m`, `bounce_queue_lifetime = 5m`), relais arrêté, expéditeur `essai@example.net` | extérieur | expiration journalisée ; aucun SYN sortant hors `127.0.0.1` ; rebond refusé par `default_transport` (`relay=none`), double rebond jeté ; rien dans `FakeApi` |
    | S13 | rendu `ci-lent` (`queue_minfree` plus grand que l'espace libre) | extérieur | `452 4.3.1` au `MAIL FROM` |
    | S14 | `essai@preprod.test.mondomaine.fr` ; puis `essai@test.mondomaine.fr` ; puis `relais-preprod` arrêté et relancé | extérieur | livré par `relais-preprod` seul ; livré par `relais` seul ; `deferred` sans `status=bounced`, livré au retour (tests 1, 2 et 5 de [8.6](008-06-chaine-de-preproduction.md)) |
-   | S15 | `EHLO`, `STARTTLS`, `VRFY`, `NOTIFY=NEVER`, commandes envoyées avant la bannière | extérieur | `STARTTLS` annoncé (certificat autosigné), `DSN` absent, bannière en moins d'1 s ; `VRFY` → `502` ; code relevé pour `NOTIFY=` ; `improper command pipelining` au journal |
+   | S15 | `EHLO`, `STARTTLS`, `VRFY`, `NOTIFY=NEVER`, commandes envoyées avant la bannière | extérieur | `STARTTLS` annoncé (certificat autosigné), `DSN` absent, bannière en moins d'1 s ; `VRFY` → `502` ; `NOTIFY=` → `501 5.7.1` ; `improper command pipelining` au journal |
    | S16 | mail avec `Bcc` et `Return-Path`, sans `Message-ID` ni `Date` ; mail avec `Content-Length` et `Resent-Bcc` | extérieur, puis `127.0.0.1` | premier mail : brut du puits identique à l'envoi, hors `Received`, aucun en-tête ajouté ; second : ces deux en-têtes retirés (EC-15) |
    | S17 | ligne de 2000 caractères, corps 8bit non déclaré, local part UTF-8 | extérieur | SHA-256 du corps identique à l'envoi, dans le puits |
-   | S18 | PostgreSQL arrêté ; puis droit `SELECT` du rôle `postfix` retiré | extérieur | `451 4.3.0` (à vérifier) pour un domaine hors base et pour `example.org`, `250` pour la base, jamais de `5xx` ; verdicts revenus sans rechargement |
+   | S18 | PostgreSQL arrêté ; puis droit `SELECT` du rôle `postfix` retiré | extérieur | `451 4.3.0` pour un domaine hors base et pour `example.org`, `250` pour la base, jamais de `5xx` ; base ou droit rendus, `retry_interval` écoulé : verdicts revenus sans rechargement |
    | S19 | base du relais arrêtée ; puis `RELAY_QUEUE_MAX_BYTES` sous le contenu de la file | extérieur | `deferred` sur `451 4.3.0`, puis sur `452 4.3.1` ; livré après retour |
    | S20 | droits : processus hors du groupe `postfix` sur la socket ; rôle `postfix` sur une autre table | — | `Permission denied` ; `SELECT` refusé |
-   | S21 | `flush-when-ready` ([8.3](008-03-transport-lmtp-et-file.md)), `regex-mailpit.sh` ([8.2](008-02-domaines-acceptes-lus-dans-postgresql.md)), tests de `queue-check` ([8.8](008-08-supervision-de-la-file.md)) | — | verts |
+   | S21 | `flush-when-ready` ([8.3](008-03-transport-lmtp-et-file.md)), `regex-mailpit.sh` ([8.2](008-02-domaines-acceptes-lus-dans-postgresql.md)), tests de `queue-check` et de `comptage` ([8.8](008-08-supervision-de-la-file.md)) | — | verts |
 
 5. **Jobs** dans `.github/workflows/v2.yml` :
    - `v2-postfix` : contrôles statiques, S1 à S11 et S14 à S21 ;

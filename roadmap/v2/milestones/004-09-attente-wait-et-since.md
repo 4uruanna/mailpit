@@ -65,14 +65,14 @@ Le temps et les notifications passent par une horloge injectable, comme `WaitClo
    - le bouchon `501` de `wait` est retiré ;
    - `Wait.run/4`, puis **une** liste `list(filtre, limit:, offset:, since:, complete_only: true)` ;
    - la réponse V1 reçoit `waited_ms` entre `page` et `messages`. Sans `wait`, ni attente ni `waited_ms`.
-6. **Arrêt propre** (point 12 de [3.9](003-09-release-proxy-tls-et-preproduction.md)) : `AmnesicWeb.WaitDrain`, GenServer placé **après** l'Endpoint dans l'arbre de supervision, s'arrête donc **avant** lui. Il capte la sortie (`trap_exit`). Dans `terminate/2`, il :
+6. **Arrêt propre** (point 10 de [3.9](003-09-release-proxy-tls-et-preproduction.md)) : `AmnesicWeb.WaitDrain`, GenServer placé **après** l'Endpoint dans l'arbre de supervision, s'arrête donc **avant** lui. Il capte la sortie (`trap_exit`). Dans `terminate/2`, il :
    - pose `:persistent_term.put({Amnesic, :draining}, true)` ;
    - diffuse `:shutdown` sur `"wait:control"`.
 
    Une attente qui reçoit `:shutdown` répond `503 {"message":"503 Service Unavailable"}` avec `Retry-After: 5`, le même corps que nginx. Une requête `wait` qui arrive pendant l'arrêt répond `503` tout de suite. Les requêtes sans `wait` ne changent pas.
-7. **Délais** : la durée maximale d'un `wait` et la valeur de `read_timeout` de Bandit viennent du compte rendu d'E7. Cette étape les reprend telles que [3.9](003-09-release-proxy-tls-et-preproduction.md) les pose (point 12), sans les redéfinir :
-   - `thousand_island_options: [read_timeout: …]` prend la valeur d'E7 ; le délai d'arrêt de Bandit (`shutdown_timeout`, à vérifier) reste sous `StopTimeout=` ;
-   - `StopTimeout=` (Quadlet) et `TimeoutStopSec=` (systemd) ne sont écrits qu'en 3.9, d'après la durée de l'arrêt mesurée par E7 pendant un envoi lent (corps de 50 Mo au rythme de `read_timeout`), plus une marge. Un `wait` en cours n'y compte pas : il reçoit `503` aussitôt (point 6) ;
+7. **Délais** : la durée maximale d'un `wait` et la valeur de `read_timeout` de Bandit viennent du compte rendu d'E7. Cette étape les reprend telles que [3.9](003-09-release-proxy-tls-et-preproduction.md) les pose (points 4 et 10), sans les redéfinir :
+   - `thousand_island_options: [read_timeout: …]` prend la valeur d'E7 ;
+   - les délais d'arrêt, `shutdown_timeout` (Bandit), `StopTimeout=` (Quadlet) et `TimeoutStopSec=` (systemd), ne sont fixés qu'en 3.9 (point 3). Un `wait` en cours n'y compte pas : il reçoit `503` aussitôt (point 6) ;
    - les délais de nginx sont aussi écrits en 3.9, à la valeur de `proxy_read_timeout` fixée par E7.
 8. **Client parti** (WAIT-05) : E7 dit si Bandit prévient le processus d'une connexion fermée. Sinon, l'attente va jusqu'à l'échéance : elle ne coûte qu'un processus et un abonnement, sans connexion à la base. Aucun écart observable.
 9. **Registre** de [1.3](001-03-specification-du-contrat-v1.md) : EC-13 (réveil de `wait`) existe déjà. Cette étape met à jour cette entrée, sous le même numéro, sans en créer une autre :
@@ -127,7 +127,7 @@ Le temps et les notifications passent par une horloge injectable, comme `WaitClo
   - client qui ferme la connexion → processus terminé (au plus tard à l'échéance).
 
   Le passage par nginx est rejoué en [4.11](004-11-compatibilite-sdk-et-parite.md).
-- **Contrat** : `developer/wait.test.ts` et `developer/wait.slow.test.ts` ([1.4](001-04-suite-de-contrat-executable.md)).
+- **Contrat** ([1.4](001-04-suite-de-contrat-executable.md)) : `developer/wait.test.ts` entre dans la liste de `contract-phoenix` ([4.1](004-01-authentification-du-relais.md), point 12) ; `developer/wait.slow.test.ts` tourne en [4.11](004-11-compatibilite-sdk-et-parite.md).
 
 ## Critères d'acceptation
 

@@ -1,10 +1,10 @@
 # Étape 7.10 — Tests et CI
 
-> **Jalon** : [Jalon 7 — Relais Elixir](007-relais-elixir.md) · **Dépend de** : [7.1](007-01-application-configuration-et-deploiement.md) à [7.9](007-09-ping-de-sante.md) ; [1.6](001-06-socle-elixir-et-ci.md) (workflow `v2.yml`, étiquettes), [1.5](001-05-corpus-mime-de-reference.md) et [8.7](008-07-corpus-a-travers-postfix.md) (corpus et oracle ; 8.7 pour la parité seulement), [1.4](001-04-suite-de-contrat-executable.md) (suite de contrat), [4.11](004-11-compatibilite-sdk-et-parite.md) (job `contract-phoenix`, pour le point 9) · **Taille** : L
+> **Jalon** : [Jalon 7 — Relais Elixir](007-relais-elixir.md) · **Dépend de** : [7.1](007-01-application-configuration-et-deploiement.md) à [7.9](007-09-ping-de-sante.md) ; [1.6](001-06-socle-elixir-et-ci.md) (workflow `v2.yml`, étiquettes), [1.5](001-05-corpus-mime-de-reference.md) (corpus et oracle), [1.4](001-04-suite-de-contrat-executable.md) (suite de contrat), [4.11](004-11-compatibilite-sdk-et-parite.md) (job `contract-phoenix` bloquant, pour le point 9) · **Taille** : L
 
 ## Objectif
 
-Le relais Elixir est couvert au moins aussi bien que le relais PHP, plus sur ce que Mailpit assurait seul : analyse MIME, durabilité, dialogue avec Postfix. Chacun des 56 tests V1 est porté ou déclaré obsolète, avec sa raison. Les tests tournent avec un vrai PostgreSQL. La parité du corpus est mesurée à travers toute la chaîne (LMTP, file en base, worker, HTTP), sur les octets que Postfix livre ([8.7](008-07-corpus-a-travers-postfix.md)). Les pannes sont provoquées, et un vrai Postfix livre au relais en CI. C'est vérifiable : les jobs du relais sont requis et verts trois fois de suite sur la branche principale, et le rapport de parité ne montre aucun écart hors registre.
+Le relais Elixir est couvert au moins aussi bien que le relais PHP, plus sur ce que Mailpit assurait seul : analyse MIME, durabilité, dialogue avec Postfix. Chacun des 56 tests V1 est porté ou déclaré obsolète, avec sa raison. Les tests tournent avec un vrai PostgreSQL. La parité du corpus est mesurée à travers toute la chaîne (LMTP, file en base, worker, HTTP). [8.7](008-07-corpus-a-travers-postfix.md) la rejoue sur les octets que Postfix livre. Les pannes sont provoquées, et un vrai Postfix livre au relais en CI. C'est vérifiable : les jobs du relais sont requis et verts trois fois de suite sur la branche principale, et le rapport de parité ne montre aucun écart hors registre.
 
 ## Existant V1
 
@@ -34,15 +34,15 @@ Le relais Elixir est couvert au moins aussi bien que le relais PHP, plus sur ce 
    | `RelayProcessTest` (3) | 3 en [7.9](007-09-ping-de-sante.md) ; principe du vrai processus repris en [7.1](007-01-application-configuration-et-deploiement.md) | — |
    | `ReceiverTest` (2) | — | webhook et `SIGUSR1` (remplacés par le réveil LMTP de [7.6](007-06-worker-et-client-api.md)) |
 
-2. **Base de test** :
+2. **Base de test**, créée en [1.6](001-06-socle-elixir-et-ci.md) (points 4 et 7) :
    - les tests unitaires tournent dans le bac à sable d'Ecto (`Ecto.Adapters.SQL.Sandbox`), une transaction par test, sur la base `amnesic_relay_test` (nom proposé), migrée par les migrations du relais ([7.3](007-03-file-d-attente-postgresql.md)) ;
-   - les tests de concurrence, de verrou et de durabilité (`async: false`) valident de vraies transactions : 8 sessions LMTP en même temps, deux nœuds sur une base, `kill -9`. Chacun vide la base à la fin ;
+   - les tests de concurrence, de verrou et de durabilité (`async: false`) valident de vraies transactions : 8 sessions LMTP en même temps, deux nœuds sur une base, `kill -9`. La base est vidée avant chacun ;
    - en CI, un service PostgreSQL de la même version majeure que la machine (17, à vérifier en [2.4](002-04-serveur-postgresql.md)), avec les rôles `*_owner` et `*_app` créés comme en production : les droits de [7.1](007-01-application-configuration-et-deploiement.md) sont donc testés ;
-   - garde : la tâche de remise à zéro refuse tout nom de base sans le suffixe `_test`.
+   - garde : la tâche de remise à zéro refuse tout nom de base sans « test ».
 3. **Outillage partagé** `v2/relay/test/support/`. Chaque outil est créé par la première étape qui en a besoin, et seulement complété ici : `LogCapture` en [7.1](007-01-application-configuration-et-deploiement.md), le client LMTP en [7.2](007-02-serveur-lmtp.md), `TestClock` et `QueueFixtures` en [7.3](007-03-file-d-attente-postgresql.md), `FakeApi` en [7.6](007-06-worker-et-client-api.md). Cette étape ajoute le service autonome de `FakeApi`, `ReleaseHarness`, les failpoints (point 7) et l'adaptateur de fidélité (point 4) :
    - `AmnesicRelay.FakeApi` : un Plug servi par l'aide Bandit de [1.6](001-06-socle-elixir-et-ci.md), port d'`api-router.php` avec les mêmes options et le même journal. Il ajoute :
      - réponse lente (un octet par seconde), redirection `302`, réponse de 2 Mio, connexion coupée en pleine réponse ;
-     - `missing` qui ne se vide jamais, `time` décalé dans la réponse du ping ;
+     - `missing` qui ne se vide jamais ;
      - HTTPS avec une CA de test générée au lancement de la suite ;
      - compteur de requêtes simultanées sur `/v1/messages*`.
    - Il existe aussi en service autonome (`mix relay.fake_api --port <n>`) pour les conteneurs ;
@@ -54,12 +54,12 @@ Le relais Elixir est couvert au moins aussi bien que le relais PHP, plus sur ce 
    - s'y ajoutent les propriétés de [7.2](007-02-serveur-lmtp.md) (jamais de `5xx`), de [7.3](007-03-file-d-attente-postgresql.md) (ID indépendant de l'ordre des destinataires) et de [7.7](007-07-troncature.md) ;
    - 300 essais par propriété dans `v2-relay`, graine affichée, puis 10 000 chaque nuit.
 6. **Parité du corpus à travers la chaîne** : tâche `mix relay.parity`, job `v2-relay-corpus`.
-   - Pour chaque cas, `expected/postfix/delivered.eml` et `delivered-envelope.json` ([8.7](008-07-corpus-a-travers-postfix.md)) sont injectés par `AmnesicRelay.Test.LmtpClient`. Le worker livre à `FakeApi`, réglée sur la valeur de production de `max_attachment_size` relevée en [1.5](001-05-corpus-mime-de-reference.md) (manifeste du corpus), jamais sur le défaut de 8 Mio. Puis le JSON reçu et les pièces sont normalisés par `tools/normalize` ([1.5](001-05-corpus-mime-de-reference.md)) ;
-   - comparaison avec la référence Mailpit, `expected/v1/normalized.json` et `parts.json` ([1.5](001-05-corpus-mime-de-reference.md)), hors `ID` (EC-09) et `Created` (EC-10), par le comparateur de 1.5 avec les options de [7.4](007-04-en-tetes-adresses-et-encodages.md) : `<RECEIVED-MAILPIT>` retiré des en-têtes attendus (EC-20), `Received` de Postfix attendu en plus (EC-12), `Size` attendu = taille de `delivered.eml`. Les autres écarts admis viennent de `test/parite/ecarts.exs` (EC-14, EC-15, EC-17…) ; toute autre différence fait échouer ;
+   - Pour chaque cas, `message.eml` et `envelope.json` sont injectés par `AmnesicRelay.Test.LmtpClient`. Le worker livre à `FakeApi`, réglée sur la valeur de production de `max_attachment_size` relevée en [1.5](001-05-corpus-mime-de-reference.md) (manifeste du corpus), jamais sur le défaut de 8 Mio. Puis le JSON reçu et les pièces sont normalisés par `tools/normalize` ([1.5](001-05-corpus-mime-de-reference.md)) ;
+   - comparaison avec la référence Mailpit, `expected/v1/normalized.json` et `parts.json` ([1.5](001-05-corpus-mime-de-reference.md)), ou `expected/v2/` pour un cas que Mailpit refuse (EC-14, EC-37), hors `ID` (EC-09) et `Created` (EC-10). Le comparateur de 1.5 prend l'option pour un cas reçu directement en LMTP : ajouts de Mailpit retirés des en-têtes attendus (EC-20, EC-34, EC-35), `Size` attendu = taille de `message.eml`, aucun `Received` de Postfix attendu. Les autres écarts admis viennent de `test/parite/ecarts.exs` ; toute autre différence fait échouer ;
    - les `truncated-N.json` sont rejoués avec la limite de chaque cas ([7.7](007-07-troncature.md)) ;
    - rapport `parite-relais.md` en artefact : cas identiques, écarts par numéro du registre, durée, mémoire maximale ;
    - différence avec `ParityTest` ([7.4](007-04-en-tetes-adresses-et-encodages.md)) : ce dernier appelle l'analyse directement. Ici, le dé-bourrage LMTP, l'écriture en base, l'ID, le Bcc tiré de l'enveloppe et l'encodage HTTP sont aussi traversés ;
-   - tant que [8.7](008-07-corpus-a-travers-postfix.md) n'a pas produit `expected/postfix/`, le job tourne sur `message.eml` et `envelope.json`, avec l'option de 1.5 pour un cas reçu directement en LMTP : `<RECEIVED-MAILPIT>` retiré (EC-20), `Size` attendu = taille de `message.eml`, aucun `Received` de Postfix attendu. Le jalon ne se clôt qu'avec la parité sur `expected/postfix/`.
+   - dès que [8.7](008-07-corpus-a-travers-postfix.md) a produit `expected/postfix/`, le job injecte aussi `delivered.eml` et `delivered-envelope.json`, avec les options de [7.4](007-04-en-tetes-adresses-et-encodages.md) pour la chaîne Postfix : `Received` de Postfix attendu en plus (EC-12), `Size` attendu = taille de `delivered.eml`, écarts EC-15 et EC-17 admis. Cette parité est un critère de 8.7, pas de cette étape.
 7. **Injection de pannes** :
    - `AmnesicRelay.Failpoints` n'est compilé que pour `MIX_ENV=test` et pour l'image `amnesic-relay:test`, jamais déployée. Ses points sont activés par `RELAY_TEST_FAILPOINTS` ;
    - l'image de production ignore cette variable : un test de `v2-images` le vérifie (`550` demandé, `250` obtenu) ;
@@ -71,6 +71,8 @@ Le relais Elixir est couvert au moins aussi bien que le relais PHP, plus sur ce 
    - `postgres` : données sur un tmpfs de 256 Mio, que les scénarios remplissent ou arrêtent ;
    - `FakeApi` en service autonome.
 
+   Le relais du banc (image `amnesic-relay:test`, `FakeApi` autonome, failpoints du point 7) est livré en premier, dès que [7.6](007-06-worker-et-client-api.md) et la commande `show` de [7.8](007-08-refus-archive-et-commandes.md) sont faites : [8.3](008-03-transport-lmtp-et-file.md) n'attend que lui, pas le reste de l'étape.
+
    Scénarios, envoyés depuis `exterieur` par `bench/inject` dès que le contenu est imposé (50 Mo, `To: A`, envois identiques), jamais par `swaks --data` ; `swaks` reste pour les sondes sans contenu imposé :
 
    | Panne ou cas | Attendu |
@@ -79,7 +81,7 @@ Le relais Elixir est couvert au moins aussi bien que le relais PHP, plus sur ce 
    | Arrêt brutal de PostgreSQL pendant `DATA` | `451 4.3.0`, `deferred` ; PostgreSQL relancé, `postqueue -f`, mail livré une fois |
    | File pleine (`RELAY_QUEUE_MAX_BYTES` bas) | `452 4.3.1`, `deferred` ; place rendue, `postqueue -f`, mail livré |
    | Disque de PostgreSQL plein (tmpfs rempli) | `452 4.3.1`, `deferred`, WARN de [7.3](007-03-file-d-attente-postgresql.md) ; place rendue, mail livré |
-   | Coupure après la réponse du premier de deux destinataires | aucun destinataire perdu ; au plus un mail de plus, pour le seul destinataire relivré (cas résiduel, EC-30 : ID différent par [D9](001-01-decisions-architecture.md)) |
+   | Coupure après la réponse du premier de deux destinataires | aucun destinataire perdu ; un seul mail dans l'API, avec les deux destinataires : la relivraison est reconnue par l'empreinte du brut ([7.3](007-03-file-d-attente-postgresql.md)) |
    | Relais forcé à répondre `550` | `deferred` (`soft_bounce`), aucun `bounced`, aucune connexion sortante (`tcpdump`) |
    | Mail de 50 Mo avec une pièce de 9 Mio | livré, pièce `too_large` ; BEAM sous 1 Gio (`memory.peak` du conteneur, à vérifier) |
    | Deux envois identiques | deux mails : les `Received` de Postfix diffèrent, donc les ID aussi |
@@ -90,7 +92,7 @@ Le relais Elixir est couvert au moins aussi bien que le relais PHP, plus sur ce 
    | `To: A`, `RCPT TO: B` | un mail, B en Bcc ([D11](001-01-decisions-architecture.md)) |
 
 9. **Relais contre l'API Phoenix** (job `v2-relay-api`) :
-   - l'API est montée comme dans `contract-phoenix` ([4.11](004-11-compatibilite-sdk-et-parite.md)), rôle `postfix` créé en `NOLOGIN` avant ses migrations (vue de [4.10](004-10-vue-des-domaines-acceptes.md)), jeu de données posé par `mix contract.seed` sur la base `amnesic_contract`, seul nom permis en CI ;
+   - l'API est montée comme dans `contract-phoenix` ([4.1](004-01-authentification-du-relais.md)), rôle `postfix` créé en `NOLOGIN` avant ses migrations (vue de [4.10](004-10-vue-des-domaines-acceptes.md)), jeu de données posé par `mix contract.seed` sur la base `amnesic_contract`, seul nom permis en CI ;
    - le lot 1 du corpus, un mail tronqué, des pièces et des pings passent par le relais. Le destinataire d'enveloppe est une adresse de la liste du jeu de données, que [D11](001-01-decisions-architecture.md) ajoute en Bcc. Les mails sont relus par `GET /v1/messages/{id}`, avec le jeton de liste ;
    - le JSON stocké doit être identique, octet pour octet, au JSON figé dans la file ([D12](001-01-decisions-architecture.md)) ;
    - volet API PHP écarté : la paire relais Elixir → API PHP n'existe jamais ([D1](001-01-decisions-architecture.md)). Le gel du contrat ([D2](001-01-decisions-architecture.md)) est prouvé par la suite de [1.4](001-04-suite-de-contrat-executable.md), qui passe contre les deux API.
@@ -124,7 +126,7 @@ Cette étape est faite de tests. Les tests portés sont décrits dans les étape
 
 - [ ] `tracabilite.md` couvre les 56 tests V1 (46 portés ou adaptés, 10 obsolètes avec leur raison) et chaque règle R-* « à préserver » ou « à adapter ».
 - [ ] `v2-relay`, `v2-relay-systeme`, `v2-relay-corpus`, `v2-relay-api` et `v2-relay-e2e` sont requis, et verts trois fois de suite sur la branche principale, sans relance.
-- [ ] Rapport de parité sur `expected/postfix/` ([8.7](008-07-corpus-a-travers-postfix.md)) : 100 % des cas, aucun écart hors registre de [1.3](001-03-specification-du-contrat-v1.md).
+- [ ] Rapport de parité sur `message.eml` et `envelope.json` : 100 % des cas, aucun écart hors registre de [1.3](001-03-specification-du-contrat-v1.md).
 - [ ] Chaque scénario du tableau du point 8 est vert ; l'image de production ne contient aucun failpoint actif.
 - [ ] Les cinq régressions volontaires font chacune échouer au moins un test.
 - [ ] Le sous-ensemble « relais » de la suite de [1.4](001-04-suite-de-contrat-executable.md) est vert contre `FakeApi`, avec des exclusions revues.
@@ -137,6 +139,5 @@ Cette étape est faite de tests. Les tests portés sont décrits dans les étape
 - **`tcpdump`** demande `NET_RAW` dans le conteneur `exterieur`. On n'élargit pas les droits des autres conteneurs.
 - **PostgreSQL sur tmpfs** : rapide, mais il ne teste pas la durabilité sur disque. Celle-ci est l'affaire de E3 et des tests `:systeme` de [7.3](007-03-file-d-attente-postgresql.md), sur un disque réel.
 - **Instabilité** : délais d'attente généreux, mais bornés ; jamais de `sleep` fixe. On attend une ligne de journal ou un état (`postqueue -j`, journal de `FakeApi`, état d'une ligne de la file).
-- **Coupure entre deux réponses de destinataires** : c'est le seul cas connu qui crée un mail de plus, visible des développeurs. C'est l'écart EC-30 du registre de [1.3](001-03-specification-du-contrat-v1.md), documenté en [9.6](009-06-documentation-de-la-reception.md).
 - **Corpus** : il est anonymisé ([1.5](001-05-corpus-mime-de-reference.md)). Les artefacts de CI n'en contiennent que des extraits, jamais des mails réels de production.
-- **Image de test** : `amnesic-relay:test` n'est jamais copiée sur la machine. `deploy-relay` refuse ce tag ([7.1](007-01-application-configuration-et-deploiement.md)).
+- **Image de test** : `amnesic-relay:test` n'est jamais copiée sur la machine. `deploy-relay` refuse ce tag ([7.11](007-11-installation-et-mise-en-service.md)).

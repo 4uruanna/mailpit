@@ -73,14 +73,14 @@ Les règles de forme que la V1 répartit entre `App\Mailpit` et quelques actions
 
 | Contrat V1 | V2 | Écart |
 |---|---|---|
-| Normalisation `trim` PHP + `mb_strtolower` (PAT-02) | Mêmes caractères retirés ; minuscules Unicode (cas particuliers en Points d'attention) | Si un cas diffère : nouvelle entrée du registre, au numéro libre suivant (EC-34 et au-delà) |
+| Normalisation `trim` PHP + `mb_strtolower` (PAT-02) | Mêmes caractères retirés ; minuscules Unicode (cas particuliers en Points d'attention) | Si un cas diffère : nouvelle entrée du registre, au numéro libre suivant (EC-38 et au-delà) |
 | Adresse ≤ 320 octets, `FILTER_VALIDATE_EMAIL` Unicode (VO-01) | Identique sur les 13 cas + corpus de motifs réels | — |
 | Un seul `*`, avant le dernier `@`, `**` fusionnés (PAT-03) | Identique, même texte de règle | — |
 | `matches` octet par octet, `ab*ba` ≠ `aba` (PAT-04) | Identique, prouvé égal à `LIKE … ESCAPE '!'` en collation `C` | — |
 | `toLike` (PAT-05) | Identique ; plus de `COLLATE utf8mb4_bin` : la colonne est en `C` ([D6](001-01-decisions-architecture.md)) | Dialecte seulement |
 | Motifs à plusieurs jokers lisibles (PAT-07) | Identique | — |
 | Domaine, préfixe (VO-03, VO-04) | Identiques | — |
-| ID `^[A-Za-z0-9_-]{1,64}$`, PartID `^[0-9]{1,4}(\.[0-9]{1,4}){0,9}$` | Identiques, mais un saut de ligne final est refusé | Si la V1 l'accepte : nouvelle entrée du registre, au numéro libre suivant (EC-34 et au-delà) |
+| ID `^[A-Za-z0-9_-]{1,64}$`, PartID `^[0-9]{1,4}(\.[0-9]{1,4}){0,9}$` | Identiques, mais un saut de ligne final est refusé | Si la V1 l'accepte : nouvelle entrée du registre, au numéro libre suivant (EC-38 et au-delà) |
 | `since` : casse, `+` devenu espace, années 1000 à 9998, nanosecondes (SINCE-01 à SINCE-03) | Identique | — |
 | Entier : chiffres seuls, 9 au plus, `05` = 5 (LIST-04) | Identique | — |
 | Coupes en points de code et en octets (DAT-MSG-06) | Identiques, jamais par graphèmes | — |
@@ -107,8 +107,8 @@ Les règles de forme que la V1 répartit entre `App\Mailpit` et quelques actions
 
 ## Points d'attention
 
-- `String.downcase/1` et `mb_strtolower` peuvent différer sur quelques caractères (`İ`, sigma final, à vérifier). Un écart concerne des adresses Unicode rarissimes : on le tranche par un cas de test et, s'il existe, il devient une nouvelle entrée du registre de [1.3](001-03-specification-du-contrat-v1.md), au numéro libre suivant (EC-34 et au-delà).
+- `String.downcase/1` et `mb_strtolower` peuvent différer sur quelques caractères (`İ`, sigma final, à vérifier). Un écart concerne des adresses Unicode rarissimes : on le tranche par un cas de test et, s'il existe, il devient une nouvelle entrée du registre de [1.3](001-03-specification-du-contrat-v1.md), au numéro libre suivant (EC-38 et au-delà).
 - `String.trim/1` retire tous les blancs Unicode, `trim` PHP seulement six caractères : `normalize/1` doit retirer exactement ces six.
-- En PCRE de PHP, `$` accepte un `\n` final : la V1 laisserait passer un ID `abc\n` (à vérifier par un test V1 dans [001-04](001-04-suite-de-contrat-executable.md)). La V2 le refuse ; si la V1 l'accepte, nouvelle entrée du registre de [1.3](001-03-specification-du-contrat-v1.md), au numéro libre suivant (EC-34 et au-delà).
+- En PCRE de PHP, `$` accepte un `\n` final : la V1 laisserait passer un ID `abc\n` (à vérifier par un test V1 dans [001-04](001-04-suite-de-contrat-executable.md)). La V2 le refuse ; si la V1 l'accepte, nouvelle entrée du registre de [1.3](001-03-specification-du-contrat-v1.md), au numéro libre suivant (EC-38 et au-delà).
 - La regex de `FILTER_VALIDATE_EMAIL` varie selon les versions de PHP : prendre celle de la version de production de la V1 (8.5), relevée en [001-03](001-03-specification-du-contrat-v1.md).
 - Les modules sont purs et sans accès à la base : les droits et le périmètre qui les utilisent (`ScopeResolver`, `MailScope`) sont portés en [005-03](005-03-droits-et-perimetre.md) et [004-06](004-06-jetons-et-portee.md).

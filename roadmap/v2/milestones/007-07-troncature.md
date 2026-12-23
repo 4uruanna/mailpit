@@ -81,14 +81,14 @@ Quand l'API répond `413` à `POST /v1/messages`, le relais Elixir renvoie au pl
   - `truncated` vrai dans la file après une livraison tronquée ; `resend` avec une limite relevée : la fausse API reçoit le JSON figé complet ;
   - propriétés (StreamData) : pour un mail et un budget quelconques, le résultat tient dans le budget ou vaut `nil` ; il est en UTF-8 valide ; sans balise ouverte à la fin du HTML coupé ; identique à deux appels ;
   - mail de 50 Mo de texte (`:lent`) : les trois versions sont calculées sous 1 Gio de mémoire et en quelques secondes (seuil à fixer après mesure).
+- **En préproduction**, dont la recette 4.3 bis : [7.11](007-11-installation-et-mise-en-service.md).
 
 ## Critères d'acceptation
 
 - [ ] Les 8 méthodes portées de `MessageTruncatorTest`, dont les 5 cas de `budget`, et les 3 scénarios de `WorkerTest` passent avec les lignes de journal V1.
 - [ ] Les fixtures de l'oracle PHP sont versionnées, et le portage les reproduit toutes octet pour octet.
 - [ ] Le JSON figé de la file est identique avant et après une livraison tronquée (empreinte comparée dans un test).
-- [ ] `resend` après une hausse de la limite remplace la version tronquée dans l'API Phoenix de préproduction (`"truncated": false` ensuite).
-- [ ] La recette 4.3 bis est rejouée en préproduction avec le relais Elixir : ligne `(essai 1/3)`, puis badge **tronqué** dans le Dashboard.
+- [ ] `resend` après une hausse de la limite envoie le JSON figé complet à la fausse API.
 
 ## Points d'attention
 

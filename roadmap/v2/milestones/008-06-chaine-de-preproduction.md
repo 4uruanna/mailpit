@@ -1,10 +1,10 @@
 # Étape 8.6 — Chaîne de préproduction
 
-> **Jalon** : [Jalon 8 — Postfix : réception et livraison au relais](008-postfix-reception-et-livraison-au-relais.md) · **Dépend de** : [8.2 — Domaines acceptés lus dans PostgreSQL](008-02-domaines-acceptes-lus-dans-postgresql.md), [8.3 — Transport LMTP et file](008-03-transport-lmtp-et-file.md) ; [2.3](002-03-box-dns-et-resolution-locale.md) (port `2525` de la box), [2.6](002-06-preproduction-sur-la-machine.md) (préproduction V1) ; [Jalon 7 — Relais Elixir](007-relais-elixir.md) (instance `amnesic-relay-preprod` de [7.1](007-01-application-configuration-et-deploiement.md)) ; API de préproduction de [3.9](003-09-release-proxy-tls-et-preproduction.md) · **Taille** : M
+> **Jalon** : [Jalon 8 — Postfix : réception et livraison au relais](008-postfix-reception-et-livraison-au-relais.md) · **Dépend de** : [8.2 — Domaines acceptés lus dans PostgreSQL](008-02-domaines-acceptes-lus-dans-postgresql.md), [8.3 — Transport LMTP et file](008-03-transport-lmtp-et-file.md) ; [2.3](002-03-box-dns-et-resolution-locale.md) (port `2525` de la box), [2.6](002-06-preproduction-sur-la-machine.md) (préproduction V1) ; [Jalon 7 — Relais Elixir](007-relais-elixir.md) (instance `amnesic-relay-preprod` de [7.11](007-11-installation-et-mise-en-service.md)) ; API de préproduction de [3.9](003-09-release-proxy-tls-et-preproduction.md) · **Taille** : M
 
 ## Objectif
 
-Postfix route `preprod.test.mondomaine.fr` par `transport_maps` vers le transport `amnesic_preprod` de [8.3](008-03-transport-lmtp-et-file.md). La chaîne de préproduction de la V2 est alors complète ([D28](001-01-decisions-architecture.md)) : Postfix (port d'essai `2525`) → relais Elixir de préproduction (`amnesic-relay-preprod`, [7.1](007-01-application-configuration-et-deploiement.md)) → API de préproduction (`api-preprod.mondomaine.fr`, [3.9](003-09-release-proxy-tls-et-preproduction.md)).
+Postfix route `preprod.test.mondomaine.fr` par `transport_maps` vers le transport `amnesic_preprod` de [8.3](008-03-transport-lmtp-et-file.md). La chaîne de préproduction de la V2 est alors complète ([D28](001-01-decisions-architecture.md)) : Postfix (port d'essai `2525`) → relais Elixir de préproduction (`amnesic-relay-preprod`, [7.11](007-11-installation-et-mise-en-service.md)) → API de préproduction (`api-preprod.mondomaine.fr`, [3.9](003-09-release-proxy-tls-et-preproduction.md)).
 
 Rien ne passe d'une chaîne à l'autre :
 - le relais de préproduction ne parle qu'à l'API de préproduction, avec le jeton `elixir-preprod` ([D23](001-01-decisions-architecture.md), R8 de [1.7](001-07-strategie-de-bascule-et-communication.md)) ;
@@ -24,7 +24,7 @@ La chaîne est alimentée par `swaks` sur la machine et, depuis Internet, par le
 - **DNS** : le MX joker `*.test` couvre `preprod.test.mondomaine.fr` ([Partie 2](../../../docs/mailpit/02-ovh-dns-zone.md#plusieurs-domaines--organisations) ; DNS-02). La regex de production, à un niveau, l'accepte. Un mail à cette adresse entre donc aujourd'hui dans l'API de production comme « non attribué ».
 - **Sur la machine, avant cette étape** :
   - chaîne V1 de préproduction de [2.6](002-06-preproduction-sur-la-machine.md), démarrée en [3.9](003-09-release-proxy-tls-et-preproduction.md) : Mailpit de préproduction en SMTP sur `127.0.0.1:1026` seulement, alimenté par injection locale, et relais PHP de préproduction (`php-preprod`) vers l'API de préproduction ;
-  - relais Elixir de préproduction de [7.1](007-01-application-configuration-et-deploiement.md), démarré, qui pingue l'API de préproduction mais ne reçoit rien : aucun transport ne vise sa socket ;
+  - relais Elixir de préproduction de [7.11](007-11-installation-et-mise-en-service.md), démarré, qui pingue l'API de préproduction mais ne reçoit rien : aucun transport ne vise sa socket ;
   - Postfix de [8.1](008-01-installation-et-socle-sans-envoi.md) à [8.3](008-03-transport-lmtp-et-file.md) : service `amnesic_preprod` déclaré dans `master.cf`, sans route.
 
 ## Travail à réaliser
@@ -40,12 +40,12 @@ La chaîne est alimentée par `swaks` sur la machine et, depuis Internet, par le
    - Puis `postmap /etc/postfix/amnesic/transport` et `postfix reload`. La forme du nexthop et sa relativité au dossier de file sont celles de `relay_transport` ([8.3](008-03-transport-lmtp-et-file.md), à vérifier par E2 de [1.2](001-02-essais-de-faisabilite.md)).
    - Le domaine est exact. Ses sous-domaines ont deux niveaux : refusés par la base statique, ils ne seraient acceptés que déclarés par une organisation, et partiraient alors vers `relay_transport`. [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md) (point 10) interdit de les attribuer.
    - `amnesic_preprod_destination_recipient_limit` et la concurrence de 2 sont déjà dans `main.cf` ([8.3](008-03-transport-lmtp-et-file.md)).
-2. **Relais de préproduction branché.** L'instance `amnesic-relay-preprod` est installée et vérifiée en [7.1](007-01-application-configuration-et-deploiement.md). Ici, on contrôle ce que la chaîne demande :
+2. **Relais de préproduction branché.** L'instance `amnesic-relay-preprod` est installée et vérifiée en [7.11](007-11-installation-et-mise-en-service.md). Ici, on contrôle ce que la chaîne demande :
    - `/etc/amnesic/relay-preprod.env` : `RELAY_API_URL=https://api-preprod.mondomaine.fr`, `RELAY_LABEL=elixir-preprod` ; base `amnesic_relay_preprod` jointe par `/run/postgresql` avec le rôle `amnesic_relay_preprod_app` ([D21](001-01-decisions-architecture.md)) ;
    - `api-preprod.mondomaine.fr` résolu localement (`AddHost=`, pas de hairpin NAT, [D4](001-01-decisions-architecture.md), [2.3](002-03-box-dns-et-resolution-locale.md)) ;
    - montages : le seul sous-dossier `/var/spool/postfix/private/amnesic-relay-preprod/`, jamais tout `private/` ; `ExecStartPost=` de vidage ([8.3](008-03-transport-lmtp-et-file.md)). Le montage de `/run/amnesic` vient en [8.8](008-08-supervision-de-la-file.md) ;
    - jeton `elixir-preprod` dans `API_RELAY_TOKENS` de l'API de préproduction : la ligne `[auth] jetons du relais acceptés : …` cite `php-preprod` et `elixir-preprod` ([4.1](004-01-authentification-du-relais.md)). Aucun jeton de préproduction dans l'API de production (R8) ;
-   - `MemoryMax=` de l'instance ([D28](001-01-decisions-architecture.md), [7.1](007-01-application-configuration-et-deploiement.md)) et concurrence LMTP de 2 : la préproduction n'affame jamais la production.
+   - `MemoryMax=` de l'instance ([D28](001-01-decisions-architecture.md), [7.11](007-11-installation-et-mise-en-service.md)) et concurrence LMTP de 2 : la préproduction n'affame jamais la production.
 3. **Port d'essai ouvert pour la recette.** Redirection TCP `2525` de la box vers la machine ([2.3](002-03-box-dns-et-resolution-locale.md)) et `ufw allow 2525/tcp` ([8.1](008-01-installation-et-socle-sans-envoi.md), point 8). Ouverture et fermeture sont notées dans le journal du jalon. Le port est refermé à la fin de la recette, sauf si [9.1](009-01-recette-de-bout-en-bout.md) suit aussitôt ; il l'est en [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md) au plus tard.
 4. **DNS.** Contrôle : `dig +short MX preprod.test.mondomaine.fr` répond `mail.mondomaine.fr.` par le joker. Le joker ne s'applique pas à un nom qui a ses propres enregistrements (RFC 4592) : si un `A` ou un `CNAME` est un jour créé sur `preprod.test.mondomaine.fr`, un MX explicite `preprod.test` → `mail.mondomaine.fr.` est créé en même temps. La préproduction de l'API est sur `api-preprod.mondomaine.fr` ([D28](001-01-decisions-architecture.md)) : aucun enregistrement n'est prévu sur `preprod.test`.
 5. **Avant la bascule** ([9.3](009-03-bascule-de-production.md)), le MX mène au port 25, donc à Mailpit de production : un mail venu d'Internet pour `preprod` y arrive encore, « non attribué », comme en V1. Seul le port d'essai mène à cette chaîne. Les essais de préproduction utilisent donc `--port 2525` jusqu'à la bascule.
@@ -59,7 +59,7 @@ La chaîne est alimentée par `swaks` sur la machine et, depuis Internet, par le
 |---|---|---|
 | Un relais par chaîne, pointé sur une seule API (R-CTR-03) | Inchangé : `elixir-preprod` vers l'API de préproduction seulement ; le relais PHP de production n'est jamais repointé ([D28](001-01-decisions-architecture.md)) | — |
 | Un jeton par relais | `php-preprod` et `elixir-preprod` distincts dans l'API de préproduction (R8) ; deux relais sur sa page Statut, un rapport chacun (EC-27) | — |
-| Un réseau Podman privé par chaîne (NET-01) | Réseau `amnesic-relay-preprod`, isolé ([7.1](007-01-application-configuration-et-deploiement.md)) | — |
+| Un réseau Podman privé par chaîne (NET-01) | Réseau `amnesic-relay-preprod`, isolé ([7.11](007-11-installation-et-mise-en-service.md)) | — |
 | Rétention de 7 jours et 4096 mails (Q-02) | Archive du relais bornée de même ([7.8](007-08-refus-archive-et-commandes.md)) | — |
 | `preprod.test.mondomaine.fr` reçu en production, « non attribué » | Après [9.3](009-03-bascule-de-production.md) : chaîne de préproduction seulement | Oui, volontaire ; contrôle d'usage fait en [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md), point 10 |
 
@@ -68,7 +68,7 @@ La chaîne est alimentée par `swaks` sur la machine et, depuis Internet, par le
 Sur le banc de [8.1](008-01-installation-et-socle-sans-envoi.md), qui gagne une instance de préproduction du relais du banc ([8.3](008-03-transport-lmtp-et-file.md)), puis sur la machine par le port 2525 :
 1. **Routage** : `swaks --server 127.0.0.1 --port 2525 --to essai@preprod.test.mondomaine.fr --header "Subject: preprod 1"`.
    - Le journal montre `postfix/amnesic-preprod/lmtp[…] … status=sent (250 2.0.0 <ID> mis en file)` (forme à vérifier).
-   - `AMNESIC_RELAY_INSTANCE=preprod amnesic-relay show <ID>` trouve le mail, puis l'API de préproduction le montre (Dashboard de préproduction, super administrateur).
+   - `AMNESIC_RELAY_INSTANCE=preprod amnesic-relay show <ID>` trouve le mail, puis l'API de préproduction le montre (Dashboard de préproduction, super administrateur, une fois [5.5](005-05-accueil-et-mails.md) livrée).
 2. **Sens inverse** : `essai@test.mondomaine.fr` sur le port 2525 → `deferred` vers `amnesic` (`connect to private/amnesic-relay/lmtp: No such file or directory`), rien dans l'API de préproduction ; puis `postsuper -d` (point 6).
 3. **Aucun passage vers la chaîne V1** : le sujet de l'essai 1 est absent du Mailpit de préproduction (recherche sur `127.0.0.1:8026`, syntaxe à vérifier) ; `postconf -n` et `postconf -M` ne citent ni `1025` ni `1026`.
 4. **Isolation** : un conteneur jetable sur le réseau `amnesic-relay-preprod` ne joint ni le nom ni l'IP du conteneur `mailpit-preprod` (si `isolate` est pris en charge, à vérifier) ; le rôle `amnesic_relay_preprod_app` ne se connecte pas à la base `amnesic_relay` (contrôle de [2.4](002-04-serveur-postgresql.md) rejoué).
@@ -88,7 +88,7 @@ Les tests 1, 2 et 5 entrent dans la CI de [8.9](008-09-ci-de-la-configuration-po
 - [ ] Réglage `transport_maps` et gabarit `transport` versionnés dans `v2/postfix/` ; `postconf -n` de la machine égal au gabarit.
 - [ ] Tests 1 à 6 et 8 verts sur la machine ; test 4 vert, ou limite de `isolate` notée.
 - [ ] Test 7 vert depuis Internet, sorties notées dans le journal du jalon (critère de sortie du [jalon 8](008-postfix-reception-et-livraison-au-relais.md)).
-- [ ] La page Statut de préproduction ([5.9](005-09-utilisateurs-et-page-statut.md)) montre `elixir-preprod` « Connecté », et l'essai 1 dans l'API de préproduction.
+- [ ] La page Statut de préproduction ([5.9](005-09-page-statut.md)) montre `elixir-preprod` « Connecté », et l'essai 1 dans l'API de préproduction.
 - [ ] Aucun mail d'essai n'attend pour le transport `amnesic` (`postqueue -p`).
 - [ ] Ouverture et fermeture du port `2525` sur la box notées.
 - [ ] Section « Préproduction » du README écrite.

@@ -37,9 +37,9 @@ Le Dashboard Phoenix ouvre, prolonge, revalide et ferme les sessions comme la V1
    - `close_other_sessions/2` : toutes les sessions du compte sauf la courante ;
    - `close_all_sessions/1` : toutes les sessions d'un compte (réinitialisation de son mot de passe par un super administrateur) ;
    - `refresh_credentials/2` ;
-   - `put_one_time/2` et `take_one_time/1`.
+   - `put_one_time/2` (`session`, valeur) et `take_one_time/2` (`session`, `kind`).
 
-   Ces fonctions sont utilisées par [5.4](005-04-connexion-inscription-et-mots-de-passe.md) (connexion, « Mon compte ») et [5.9](005-09-utilisateurs-et-page-statut.md) (réinitialisation, suppression).
+   Ces fonctions sont utilisées par [5.4](005-04-connexion-inscription-et-mots-de-passe.md) (connexion, « Mon compte ») et [5.11](005-11-utilisateurs-et-bannissements.md) (réinitialisation, suppression).
 4. **Plug `AmnesicWeb.Plugs.CurrentUser`**, à chaque requête du Dashboard, dans cet ordre :
    - sans `sid` : visiteur anonyme ;
    - ligne trouvée et `now - last_seen_at > API_SESSION_LIFETIME` → ligne supprimée, session vidée, flash « Session expirée : reconnectez-vous. » ;
@@ -58,23 +58,27 @@ Le Dashboard Phoenix ouvre, prolonge, revalide et ferme les sessions comme la V1
    - `fetch_flash`, `put_flash` et `:fetch_live_flash` sont retirés. Un test échoue si `lib/` les appelle.
 7. **Flash porteur de secret** (mot de passe provisoire, nouveau jeton `mpt_`) :
    - écrit dans `dashboard_sessions.one_time`, jamais dans le cookie : une copie du cookie rejouée ne le ferait pas réapparaître ;
-   - `take_one_time/1` lit et efface en une seule requête : `UPDATE … SET one_time = NULL FROM (SELECT … FOR UPDATE) old … RETURNING old.one_time` ;
-   - la première page non automatique qui le lit le consomme. Il n'est affiché que si l'ID du compte ou de la liste correspond à la page, comme en V1 ([5.8](005-08-jetons-de-liste.md), [5.9](005-09-utilisateurs-et-page-statut.md)).
+   - la valeur porte son type : `{"kind": "new_token" | "provisional_password", …}`. La colonne n'en garde qu'une : un nouveau secret remplace celui qui attend ;
+   - `take_one_time(session, kind)` lit et efface en une seule requête, seulement si le type est celui demandé : `UPDATE … SET one_time = NULL FROM (SELECT … WHERE … AND one_time->>'kind' = $2 FOR UPDATE) old … RETURNING old.one_time`. Un secret d'un autre type reste en place, et la fonction rend `nil` ;
+   - la première page non automatique qui demande son type le consomme. Il n'est affiché que si l'ID du compte ou de la liste correspond à la page, comme en V1 ([5.8](005-08-jetons-de-liste.md), [5.11](005-11-utilisateurs-et-bannissements.md)).
 8. **CSRF.** Plug `AmnesicWeb.Plugs.Csrf` :
    - il s'appuie sur `Plug.CSRFProtection` : `valid_state_and_csrf_token?/2` si cette fonction est publique, sinon `rescue` de `InvalidCSRFTokenError` (à vérifier) ;
    - jeton invalide sur un `POST` → `halt`, flash « Formulaire expiré : recommencez. », `303` vers `/v1/app/signin` si la session n'a pas de `uid`, sinon `/v1/app`. Aucune action n'est appelée, donc aucune tentative de connexion n'est comptée ;
-   - champ caché `_csrf_token` (`Plug.CSRFProtection.get_csrf_token/0`), posé par `<.post_form>` ([5.1](005-01-gabarit-design-system-et-securite.md)) ;
+   - champ caché `_csrf_token` (`Plug.CSRFProtection.get_csrf_token/0`), posé par `<.post_form>` ([5.1](005-01-gabarit-design-system-et-securite.md)). Il est masqué autrement à chaque réponse : il reste hors des zones `data-refresh-region`, sinon `dashboard.js` les remplace à chaque actualisation ([5.5](005-05-accueil-et-mails.md)) ;
    - à la connexion et à la déconnexion : `configure_session(renew: true)` et `delete_csrf_token/0`.
 9. **Parseur** dans le pipeline : `Plug.Parsers` avec `parsers: [:urlencoded]`, `pass: ["*/*"]` et `length: 1_048_576` (proposition, assez pour 255 adresses ou 500 ID). Un corps JSON ou `multipart` n'est pas lu : faute de jeton, le CSRF le refuse.
 10. **Requête automatique.** Plug `AmnesicWeb.Plugs.AutoRequest`, en tête du pipeline : `GET` avec `auto=1` exactement → `assigns.auto_request = true`. L'expiration et la revalidation s'appliquent quand même : une session expirée renvoie une `303`, que `dashboard.js` traite en rechargeant la page (JS-AUTOREFRESH).
 11. **Redirection.** `AmnesicWeb.Redirect.see_other/2` : `Location` = chemin préfixé par `base_path`, statut `303`, corps vide, sans passer par `redirect/2` (qui répond `302`). Une recherche en CI refuse `redirect(` dans `lib/amnesic_web` hors de ce module.
 12. **Pipelines du routeur.** `:dashboard` = `AutoRequest` → `DashboardSession` → `Parsers` → `Csrf` → `CurrentUser`. La route attrape-tout et les pages d'erreur de [5.1](005-01-gabarit-design-system-et-securite.md) lisent la session et revalident, sans CSRF et sans prendre le flash. Une `5xx` reste en gabarit invité.
-13. **Aide de test** `test/support/dashboard_browser.ex`, portée de [`DashboardBrowser.php`](../../../api/tests/Support/DashboardBrowser.php) et utilisée par les étapes 5.3 à 5.10 :
+13. **Aide de test** `test/support/dashboard_browser.ex`, portée de [`DashboardBrowser.php`](../../../api/tests/Support/DashboardBrowser.php) et utilisée par les étapes 5.3 à 5.11 :
     - `create_user/3` en base, bcrypt de coût 4 ;
     - navigateurs nommés, chacun avec ses cookies (`Phoenix.ConnTest.recycle/1`), IP `192.0.2.20` ;
-    - `sign_in/1` par le vrai formulaire ; `get/2` ; `page/2` (exige `200`) ;
+    - `sign_in/1`, qui ouvre la session par `open_session/1` et pose le cookie ; [5.4](005-04-connexion-inscription-et-mots-de-passe.md) le fait passer par le vrai formulaire ; `get/2` ; `page/2` (exige `200`) ;
     - `post/4` avec le `_csrf_token` lu sur la page d'origine ;
     - `flash/1`, qui suit la `303` et lit le flash avec la regex V1.
+14. **Page `/v1/app` minimale et déconnexion.**
+    - `GET /v1/app`, derrière `:require_user` : le titre et le flash dans le gabarit connecté, rien d'autre. [5.5](005-05-accueil-et-mails.md) la remplace par l'Accueil ;
+    - `POST /v1/app/signout`, derrière `:require_user_provisional` : `close_session/1`, flash « Vous êtes déconnecté. », `303` vers `/v1/app/signin` (SIGNOUT). La page de connexion arrive en [5.4](005-04-connexion-inscription-et-mots-de-passe.md).
 
 ## Comportements à préserver
 
@@ -87,37 +91,39 @@ Le Dashboard Phoenix ouvre, prolonge, revalide et ferme les sessions comme la V1
 | Revalidation à chaque requête, « Session fermée » (SES-REVALIDATE) | Identique | — |
 | Changement de mot de passe : autres sessions fermées | Identique, par suppression des lignes et par empreinte | — |
 | CSRF invalide → flash + `303`, aucune tentative comptée (CSRF-CHECK) | Identique | — |
-| Champ `_csrf`, jeton hexadécimal fixe (CSRF-TOKEN) | `_csrf_token`, jeton masqué par requête | EC-24 (clients scriptés seulement) |
+| Champ `_csrf`, jeton hexadécimal fixe (CSRF-TOKEN) | `_csrf_token`, jeton masqué par requête, champ placé hors des zones actualisées ([5.5](005-05-accueil-et-mails.md)) | EC-24 (clients scriptés) |
 | `?auto=1` : ni prolongation ni flash consommé (AUTO-REQ) | Identique | — |
 | Flash typé, secret affiché une fois et lié à un ID (SES-FLASH) | Identique ; secret gardé côté serveur | — |
 | Toutes les redirections en `303` | Identique | — |
 
 ## Tests
 
+Les pages de connexion et de mails n'existent pas encore. Les tests ouvrent leurs sessions par `open_session/1` et visitent la page `/v1/app` du point 14 ; un flash destiné à la page de connexion est lu dans la session. Ce qui demande une page à venir est marqué « vert à partir de ».
+
 - **Portés** (ExUnit, CI) :
-  - `testFormWithoutCsrfIsRefused` : `303` vers `/v1/app/signin` avec le flash. Le volet « aucune tentative comptée » est rejoué en [5.4](005-04-connexion-inscription-et-mots-de-passe.md) ;
+  - `testFormWithoutCsrfIsRefused`, ici sur `POST /v1/app/signout` : `303` vers `/v1/app/signin` avec le flash. Sur le formulaire de connexion, il est vert à partir de [5.4](005-04-connexion-inscription-et-mots-de-passe.md). Le volet « aucune tentative comptée » est rejoué en [5.4](005-04-connexion-inscription-et-mots-de-passe.md) ;
   - les trois tests `Secure` : HTTPS direct, proxy de confiance avec `X-Forwarded-Proto: https`, clair avec `API_FORCE_HTTPS=false` ;
   - `testDeletedAdminIsSignedOut` ;
   - `testUnknownDashboardUrlShowsTheMenuWhenTheSessionCookieIsSent` ;
-  - les deux tests « base injoignable » : `500` en gabarit invité, sans détail, puis avec détail en debug ;
-  - `testASessionClosedByAnErrorPageIsExplainedOnTheSignInPage` ;
-  - `testStatusAutoRefreshDoesNotExtendTheSession`, écrit ici sur l'Accueil ; la version sur la page Statut vient en [5.9](005-09-utilisateurs-et-page-statut.md).
+  - les deux tests « base injoignable » : `500` en gabarit invité, sans détail, puis avec détail en debug. Le second passe par le formulaire de connexion en V1 : cette forme est verte à partir de [5.4](005-04-connexion-inscription-et-mots-de-passe.md) ;
+  - `testASessionClosedByAnErrorPageIsExplainedOnTheSignInPage` : texte affiché vert à partir de [5.4](005-04-connexion-inscription-et-mots-de-passe.md) ;
+  - `testStatusAutoRefreshDoesNotExtendTheSession`, écrit ici sur la page `/v1/app` ; la version sur la page Statut vient en [5.9](005-09-page-statut.md).
 - **Nouveaux** :
   - cookie rejoué après « Déconnexion » → `303` vers signin ;
   - le cookie décodé en base64 ne contient ni `uid` lisible ni jeton ;
   - horloge avancée de 12 h + 1 s → « Session expirée » ; 12 h − 1 s avec des requêtes `?auto=1` seulement → expirée aussi ;
   - au plus une écriture de `last_seen_at` par minute sur 100 requêtes (compteur de requêtes Ecto) ;
   - `?auto=1` ne prend ni le flash ni le secret, et ne réécrit pas le cookie ;
-  - secret : affiché une fois, absent après rechargement, absent si le cookie d'avant est rejoué, absent du journal ;
-  - aucun `302` sous `/v1/app` : chaque action `POST` des étapes 5.4 à 5.9 est ajoutée à un test commun ;
+  - secret, sur `put_one_time/2` et `take_one_time/2` : rendu une fois, `nil` ensuite ; un autre type demandé ne l'efface pas ; absent du journal ;
+  - secret affiché une fois, absent après rechargement, absent si le cookie d'avant est rejoué : vert à partir de [5.8](005-08-jetons-de-liste.md) (jeton) et [5.11](005-11-utilisateurs-et-bannissements.md) (mot de passe provisoire) ;
+  - aucun `302` sous `/v1/app` : chaque action `POST` des étapes 5.4 à 5.11 est ajoutée à un test commun ;
   - `POST` en JSON → `303` CSRF ; corps de plus de 1 Mio → page d'erreur `413` ;
   - recherche en CI de `put_flash`, `fetch_flash` et `redirect(`.
 
 ## Critères d'acceptation
 
 - [ ] Les tests ci-dessus passent en CI.
-- [ ] En préproduction, les attributs du cookie relevés dans le navigateur sont `HttpOnly`, `Secure`, `SameSite=Strict`, chemin `/v1/app`, sans date d'expiration.
-- [ ] Un onglet laissé ouvert sur une liste de mails pendant `API_SESSION_LIFETIME` + 1 min, réglé à 120 s en préproduction, revient à la page de connexion avec « Session expirée : reconnectez-vous. ».
+- [ ] En préproduction, les attributs du cookie relevés dans le navigateur sont `HttpOnly`, `Secure`, `SameSite=Strict`, chemin `/v1/app`, sans date d'expiration (vérifiable à partir de [5.4](005-04-connexion-inscription-et-mots-de-passe.md)).
 - [ ] EC-24 et EC-29 sont à jour au registre de [001-03](001-03-specification-du-contrat-v1.md).
 
 ## Points d'attention

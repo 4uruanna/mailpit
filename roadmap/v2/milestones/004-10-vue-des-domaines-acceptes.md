@@ -1,6 +1,6 @@
 # Étape 4.10 — Vue des domaines acceptés
 
-> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [3.4 — Schéma PostgreSQL](003-04-schema-postgresql.md), [3.3 — Objets valeur et parseurs](003-03-objets-valeur-et-parseurs.md), [2.4 — Serveur PostgreSQL](002-04-serveur-postgresql.md) (rôle `postfix`), essai E8 de [1.2](001-02-essais-de-faisabilite.md) · **Taille** : S
+> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [3.4 — Schéma PostgreSQL](003-04-schema-postgresql.md), [3.3 — Objets valeur et parseurs](003-03-objets-valeur-et-parseurs.md), [2.4 — Serveur PostgreSQL](002-04-serveur-postgresql.md) (rôle `postfix`), essai E8 de [1.2](001-02-essais-de-faisabilite.md) ; [3.9](003-09-release-proxy-tls-et-preproduction.md) pour le contrôle en préproduction · **Taille** : S
 
 ## Objectif
 
@@ -8,7 +8,7 @@ Une migration de l'API crée la vue `postfix_accepted_domains`. Postfix la lit e
 - une seule colonne, `domain`, et une ligne pour chaque domaine déclaré ;
 - les lignes utiles à Postfix sont les domaines externes et les sous-domaines à deux niveaux de la base (EC-22) ;
 - lecture par le seul rôle `postfix`, sur cette seule vue ;
-- un ajout ou un retrait dans le Dashboard se voit dès la requête SMTP suivante (EC-21).
+- un ajout ou un retrait dans le Dashboard se voit dès la connexion SMTP suivante (EC-21).
 
 Le contrat `/v1` ne change pas ([D2](001-01-decisions-architecture.md)) : aucune route n'est ajoutée. La route `GET /v1/relay/domains` de la première version de la roadmap est abandonnée ; Phoenix y répond `404`, comme à toute route inconnue. Cette étape ne touche pas à Postfix.
 
@@ -52,7 +52,7 @@ Le contrat `/v1` ne change pas ([D2](001-01-decisions-architecture.md)) : aucune
    REVOKE ALL ON postfix_accepted_domains FROM PUBLIC;
    GRANT SELECT ON postfix_accepted_domains TO postfix;
    ```
-   - Le `GRANT` est fait sans condition, sans bloc `DO` : si le rôle `postfix` manque, la migration échoue. Elle lit d'abord `pg_roles` pour s'arrêter avec un message qui renvoie à [2.4](002-04-serveur-postgresql.md). Le rôle existe partout avant les migrations : sur la machine, `init-db` de 2.4 le crée ; en CI ([1.6](001-06-socle-elixir-et-ci.md), `contract-phoenix` de [4.11](004-11-compatibilite-sdk-et-parite.md)) et dans le PostgreSQL du poste, il est créé en `NOLOGIN` ; la CI de [8.9](008-09-ci-de-la-configuration-postfix.md) passe par `init-db`. Écarté : un octroi conditionnel, qui laisserait passer une base sans droit.
+   - Le `GRANT` est fait sans condition, sans bloc `DO` : si le rôle `postfix` manque, la migration échoue. Elle lit d'abord `pg_roles` pour s'arrêter avec un message qui renvoie à [2.4](002-04-serveur-postgresql.md). Le rôle existe partout avant les migrations : sur la machine, `init-db` de 2.4 le crée ; en CI ([1.6](001-06-socle-elixir-et-ci.md), `contract-phoenix` de [4.1](004-01-authentification-du-relais.md)) et dans le PostgreSQL du poste, il est créé en `NOLOGIN` ; le job `v2-images` ([3.7](003-07-commandes-de-release.md), rôles réels) et la CI de [8.9](008-09-ci-de-la-configuration-postfix.md) passent par `init-db`. Écarté : un octroi conditionnel, qui laisserait passer une base sans droit.
    - Le rôle est commun au cluster : la vue et le droit existent aussi dans `amnesic_preprod`, mais `postfix` ne peut pas s'y connecter ([2.4](002-04-serveur-postgresql.md)).
    - `down` supprime la vue et la contrainte.
    - `CREATE OR REPLACE VIEW` garde le droit ; `DROP VIEW` le perd. Une migration future qui supprime et recrée la vue redonne le droit dans le même fichier. Un test le garde (§ Tests).
@@ -63,18 +63,18 @@ Le contrat `/v1` ne change pas ([D2](001-01-decisions-architecture.md)) : aucune
 5. **Ajout et retrait.** La vue n'a ni copie ni cache :
    - un domaine ajouté est visible au commit de la transaction du Dashboard, un domaine retiré disparaît au commit ;
    - la suppression d'une organisation retire ses domaines par la cascade de [3.4](003-04-schema-postgresql.md) ;
-   - `proxymap` ne garde aucun résultat entre deux requêtes (à vérifier, E8) : Postfix voit le changement à la requête SMTP suivante (EC-21).
+   - `proxymap` ne garde aucun résultat entre deux requêtes (à vérifier, E8). `smtpd` garde les siens d'une session à l'autre, sauf avec `max_use=1` ([8.2](008-02-domaines-acceptes-lus-dans-postgresql.md), point 4). Postfix voit donc le changement à la connexion SMTP suivante (EC-21).
 6. **Garde-fous**, repris de la première version et adaptés à une lecture directe :
    - la base statique ne dépend jamais de la vue ni de PostgreSQL. Une vue vide ne fait refuser que des domaines d'organisation, jamais le domaine de test ni ses sous-domaines à un niveau ([8.2](008-02-domaines-acceptes-lus-dans-postgresql.md), ordre des tables) ;
-   - vue illisible, droit retiré ou PostgreSQL arrêté : réponse temporaire `451 4.3.0` (à vérifier, E8), jamais de `5xx` ([D8](001-01-decisions-architecture.md)) ;
-   - les « retraits bornés » de la première version sont écartés : un retrait est voulu immédiat (EC-21). [5.6](005-06-organisations-domaines-et-membres.md) le dit à partir du jalon 9 : la seconde version de l'aide des domaines et des confirmations de retrait d'un domaine et de suppression d'une organisation (réglage `:reception_postfix`, passé à `true` en [9.6](009-06-documentation-de-la-reception.md)) annonce l'acceptation dès l'ajout et le refus en `550` dès le retrait. Jusque-là, ces textes restent ceux de la V1, mot pour mot (parité). Les confirmations passent par `dashboard.js` : sans JavaScript, seule l'aide prévient.
+   - vue illisible, droit retiré ou PostgreSQL arrêté : réponse temporaire `451 4.3.0 <adresse>: Temporary lookup failure`, jamais de `5xx` ([D8](001-01-decisions-architecture.md)) ;
+   - les « retraits bornés » de la première version sont écartés : un retrait est voulu immédiat (EC-21). Les confirmations de retrait d'un domaine et de suppression d'une organisation de [5.6](005-06-organisations-domaines-et-membres.md) préviennent d'un refus possible en `550`, avant comme après le jalon 9. L'aide des domaines, changée au jalon 9 par [9.6](009-06-documentation-de-la-reception.md), annonce alors l'acceptation dès l'ajout et le refus dès le retrait. Les confirmations passent par `dashboard.js` : sans JavaScript, seule l'aide prévient.
 7. **Documentation** : README de `v2/api`, section « Domaines lus par Postfix » : définition de la vue, droit, contrainte, plan d'exécution et règle « recréer la vue, c'est redonner le droit ». Le registre de [1.3](001-03-specification-du-contrat-v1.md) n'a rien à ajouter : EC-21 et EC-22 y sont déjà.
 
 ## Comportements à préserver
 
 | V1 | V2 | Écart |
 |---|---|---|
-| Domaine du Dashboard sans effet sur la réception (DOM-03) | Lu par Postfix dans la vue, dès la requête suivante, après la bascule de la réception ([9.3](009-03-bascule-de-production.md)) | EC-21 |
+| Domaine du Dashboard sans effet sur la réception (DOM-03) | Lu par Postfix dans la vue, dès la connexion SMTP suivante, après la bascule de la réception ([9.3](009-03-bascule-de-production.md)) | EC-21 |
 | Deux niveaux refusés (DOM-02) | Acceptés s'ils sont déclarés par une organisation | EC-22 |
 | Domaine de test et un niveau de sous-domaine acceptés, « non attribués » gardés | Base statique de Postfix, indépendante de la vue | — |
 | Domaine en minuscules, deux labels, 253 caractères, forme ASCII | Identique, plus la contrainte du point 2 | — |
@@ -102,15 +102,15 @@ Le contrat `/v1` ne change pas ([D2](001-01-decisions-architecture.md)) : aucune
 ## Critères d'acceptation
 
 - [ ] Sur une base vide, la migration crée la vue, sa contrainte et son droit ; les tests du § Tests sont verts en CI.
-- [ ] `\dp postfix_accepted_domains` ne montre que `postfix=r` en plus du propriétaire ; aucune autre table ni séquence n'est lisible par `postfix`.
+- [ ] `\dp postfix_accepted_domains` : `postfix` n'a que `r` sur la vue, et rien ailleurs (aucune autre table ni séquence) ; `*_app` garde les privilèges par défaut de [2.4](002-04-serveur-postgresql.md), qui valent aussi pour les vues.
 - [ ] Le plan d'exécution de la requête de Postfix est un parcours d'index ; il est noté dans le README de `v2/api`, avec la section du point 7.
-- [ ] Sur la machine, après le déploiement de préproduction ([3.9](003-09-release-proxy-tls-et-preproduction.md)) : dans `amnesic_preprod`, `has_table_privilege('postfix', 'postfix_accepted_domains', 'SELECT')` est vrai, et faux pour `organization_domains`. La lecture par `sudo -u postfix` dans `amnesic` se fait en [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md).
+- [ ] Sur la machine, une fois la préproduction mise à jour ([3.9](003-09-release-proxy-tls-et-preproduction.md), point 1) : dans `amnesic_preprod`, `has_table_privilege('postfix', 'postfix_accepted_domains', 'SELECT')` est vrai, et faux pour `organization_domains`. La lecture par `sudo -u postfix` dans `amnesic` se fait en [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md).
 - [ ] Le fichier SQL du point 1 est versionné, prêt pour le banc de [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md).
 
 ## Points d'attention
 
 - **Aucun effet avant la bascule de la réception.** Jusqu'à [9.3](009-03-bascule-de-production.md), Mailpit filtre la production avec sa regex ; la vue n'est lue que par Postfix sur le port d'essai ([8.2](008-02-domaines-acceptes-lus-dans-postgresql.md)). Avant 9.3, 8.2 compare la regex en service et la vue : un domaine de la regex non déclaré serait refusé après la bascule.
-- **Retrait immédiat.** Retirer un domaine ou supprimer une organisation fait refuser ses mails en `550` dès la requête suivante, et l'expéditeur ne réessaie pas. Un mail déjà accepté n'est pas touché : le contrôle a lieu au `RCPT TO`. Un sous-domaine couvert par la base reste accepté, « non attribué ».
+- **Retrait immédiat.** Retirer un domaine ou supprimer une organisation fait refuser ses mails en `550` dès la connexion SMTP suivante, et l'expéditeur ne réessaie pas. Un mail déjà accepté n'est pas touché : le contrôle a lieu au `RCPT TO`. Un sous-domaine couvert par la base reste accepté, « non attribué ».
 - **Base de production seulement.** Postfix ne lit que `amnesic`. Les domaines déclarés dans le Dashboard de préproduction ne sont pas acceptés ; la préproduction reçoit sur `preprod.test.mondomaine.fr`, couvert par la base ([8.6](008-06-chaine-de-preproduction.md)).
 - **Sous-domaines d'un domaine déclaré.** `x.autredomaine.fr` n'est pas accepté grâce à `autredomaine.fr` ([8.2](008-02-domaines-acceptes-lus-dans-postgresql.md), `parent_domain_matches_subdomains`). Chaque sous-domaine se déclare à part, dans la limite de 20 par organisation.
 - **Reprise.** La contrainte du point 2 s'applique aux données reprises de MySQL ([6.2](006-02-reprise-des-donnees.md)). Une ligne V1 saisie hors du Dashboard qui ne la passe pas fait échouer la reprise : 6.2 la cherche avant, avec la même regex.

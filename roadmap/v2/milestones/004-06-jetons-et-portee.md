@@ -8,7 +8,7 @@ Les routes des développeurs authentifient le jeton de liste (`Authorization: Be
 
 Le jeton du relais garde son accès en lecture à tous les mails, sur les deux routes `GET` seulement et depuis ses IP autorisées. Il n'est jamais limité. Les codes restent ceux de la V1 : `401` pour un jeton absent, inconnu ou mal employé, `403` pour le jeton du relais hors de ses IP. Les jetons existants restent valides après la reprise ([D3](001-01-decisions-architecture.md)).
 
-Cette étape fournit aussi au Dashboard le module de périmètre partagé `Amnesic.MailScope` ([005-03](005-03-droits-et-perimetre.md)) et les fonctions de jetons de [005-06](005-06-organisations-domaines-et-membres.md) à [005-08](005-08-jetons-de-liste.md).
+Cette étape fournit aussi au Dashboard le module de périmètre partagé `Amnesic.MailScope` ([005-03](005-03-droits-et-perimetre.md)) et les fonctions de jetons de [005-06](005-06-organisations-domaines-et-membres.md) à [005-08](005-08-jetons-de-liste.md) et de [005-11](005-11-utilisateurs-et-bannissements.md).
 
 ## Existant V1
 
@@ -51,20 +51,20 @@ Cette étape fournit aussi au Dashboard le module de périmètre partagé `Amnes
    4. Point d'insertion de la limite de requêtes (`Amnesic.Tokens.take/2`, [4.7](004-07-limite-de-requetes.md)), entre l'authentification et le périmètre : l'ordre est `401`, puis `429`, puis validation des paramètres. Jusqu'à 4.7, c'est une fonction qui laisse tout passer.
    5. `assign(:api_scope, %Amnesic.ApiScope{kind: :token, token_id: id, mail_scope: MailScope.of(Tokens.scope(id))})`.
 3. **`Amnesic.Tokens`** (contexte de [3.4](003-04-schema-postgresql.md)) :
-   - `create(nom, list_id, created_by)` → `{:ok, %{id, token}}` :
+   - `create(list, creator, name)` → `{:ok, jeton_en_clair, token}`, où `token` est la ligne enregistrée. C'est la signature finale :
      - le jeton est `"mpt_" <> Base.encode16(:crypto.strong_rand_bytes(24), case: :lower)` ;
      - `token_hash` est le SHA-256 en hexadécimal minuscule, le même que la V1 : les empreintes reprises restent valides ;
      - `token_hint` contient les 12 premiers caractères, et le nom est coupé à 255 points de code ;
      - `created_at` vient de `Amnesic.Clock`.
 
-     Le jeton en clair n'est rendu qu'ici ([005-08](005-08-jetons-de-liste.md) l'affiche une fois). Cette première version sert aux tests de 4.6 ; 5.8 y ajoute le contrôle d'accès en transaction et porte ses tests.
+     Le jeton en clair n'est rendu qu'ici ([005-08](005-08-jetons-de-liste.md) l'affiche une fois). Cette fonction sert ici aux tests de 4.6 ; 5.8 y ajoute, sans changer sa signature, le contrôle d'accès en transaction, donc l'issue `{:error, :not_found}`, et porte ses tests.
    - `authenticate(jeton)` → `%{id, name}` ou `nil` :
      - refus sans requête SQL si `String.starts_with?(jeton, "mpt_")` est faux ou si `byte_size(jeton) > 128` ;
      - recherche par `token_hash` (`text COLLATE "C"`, comparaison exacte) ;
      - `UPDATE tokens SET last_used_at = $now WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < $now - interval '1 minute')`, avec `$now` venant de `Amnesic.Clock`.
    - `scope(token_id)` : `SELECT l.address FROM tokens t JOIN list_addresses l ON l.list_id = t.list_id WHERE t.id = $1 ORDER BY l.address`. L'ordre est celui des octets (`COLLATE "C"`), comme `SORT_STRING`. Il n'y a aucun cache : une adresse ajoutée à la liste vaut dès la requête suivante.
    - `get_for_list/2` (`id` et `list_id`), `for_list/1` et `delete/1` pour [005-08](005-08-jetons-de-liste.md).
-   - `delete_where_creator_lost_access(user_id)` : même règle que la V1, en `DELETE … USING`. Elle rend le nombre de jetons supprimés et elle est appelée par [005-06](005-06-organisations-domaines-et-membres.md), [005-07](005-07-equipes-listes-et-abonnements.md) et [005-09](005-09-utilisateurs-et-page-statut.md) (rétrogradation d'un super administrateur). Un compte supprimé emporte ses jetons par la cascade de `created_by` ([3.4](003-04-schema-postgresql.md)).
+   - `delete_where_creator_lost_access(user_id)` : même règle que la V1, en `DELETE … USING`. Elle rend le nombre de jetons supprimés et elle est appelée par [005-06](005-06-organisations-domaines-et-membres.md), [005-07](005-07-equipes-listes-et-abonnements.md) et [005-11](005-11-utilisateurs-et-bannissements.md) (rétrogradation d'un super administrateur). Un compte supprimé emporte ses jetons par la cascade de `created_by` ([3.4](003-04-schema-postgresql.md)).
 4. **`Amnesic.MailScope`**, module pur partagé avec [005-03](005-03-droits-et-perimetre.md) :
    - structure `%MailScope{addresses: nil | [String.t()], patterns: [String.t()]}` ;
    - fonctions `all/0`, `of/1` (dédoublonnage, puis répartition par `Amnesic.Mail.AddressPattern.pattern?/1`), `all?/1`, `empty?/1`, `allows?/2` et `allows_pattern?/2`. Cette dernière n'existait que dans `ApiScope` ; elle sert à `DELETE /v1/addresses?address=<motif>` en [4.8](004-08-routes-developpeurs.md) ;
@@ -103,7 +103,7 @@ Portés de la V1 (CI de `v2/api`) :
   | Les 8 tests de seaux, de `testEachTokenHas120RequestsUntilTheNextRefill` à `testUnknownTokenIsNotLimited` | [4.7](004-07-limite-de-requetes.md) | `RealDbCase` |
   | `testCreateStoresOnlyTheHash`, `testFindAndForList` | [5.8](005-08-jetons-de-liste.md) | Sur `create/3` dans sa forme finale ; `testFindAndForList` porté sur `get_for_list/2` et `for_list/1` (le `find($id)` de la V1 devient `get_for_list/2`) |
   | `testRemovedFromAnOrganizationLosesItsTokensForItsLists`, `testDemotedOrganizationAdministratorKeepsOnlyTheTokensOfItsTeams` | [5.6](005-06-organisations-domaines-et-membres.md) | Par les actions de l'organisation |
-  | `testRemovedFromATeamLosesItsTokensForTheTeamLists`, `testDemotedSuperAdministratorKeepsOnlyTheTokensOfTeamsItStillSees` | [5.8](005-08-jetons-de-liste.md) | Par les actions de [5.7](005-07-equipes-listes-et-abonnements.md) et [5.9](005-09-utilisateurs-et-page-statut.md), comme `testATokenFollowsItsCreator` |
+  | `testRemovedFromATeamLosesItsTokensForTheTeamLists`, `testDemotedSuperAdministratorKeepsOnlyTheTokensOfTeamsItStillSees` | [5.8](005-08-jetons-de-liste.md) | Par les actions de [5.7](005-07-equipes-listes-et-abonnements.md) et [5.11](005-11-utilisateurs-et-bannissements.md), comme `testATokenFollowsItsCreator` |
 - **`DeveloperRoutesTest`** :
   - `testMissingOrUnknownToken` (les cinq routes) ;
   - `testRelayTokenListsEverythingFromAllowedIpsOnly` (avec deux jetons du relais configurés) ;
@@ -123,7 +123,7 @@ Nouveaux :
 - [ ] Les cinq routes des développeurs passent par `ApiAuth`, avec `relay: :read` sur les deux `GET /v1/messages…` seulement.
 - [ ] Les tests portés et nouveaux ci-dessus sont verts en CI.
 - [ ] `Amnesic.MailScope` est le seul module de périmètre : [005-03](005-03-droits-et-perimetre.md) l'utilise sans le dupliquer (contrôle `grep` de `allows?` hors de ce module).
-- [ ] Un jeton créé par la V1 et repris tel quel ([006-02](006-02-reprise-des-donnees.md)) est accepté en préproduction.
+- [ ] Un jeton dont l'empreinte est calculée par PHP est accepté tel quel (test « Reprise »). Un jeton réel de la V1 est essayé en préproduction après la reprise, en [006-02](006-02-reprise-des-donnees.md).
 
 ## Points d'attention
 
@@ -131,4 +131,4 @@ Nouveaux :
 - Le critère du [jalon 6](006-bascule-de-l-api.md) compte les `401` inattendus sur un jeton `mpt_`. Il faut une métrique ou une ligne de journal qui distingue « jeton inconnu » de « jeton absent », sans écrire le jeton. Les lignes `[api-auth] jeton absent` et `jeton invalide` y suffisent.
 - Les routes des développeurs arrivent d'Internet par la box (port 443, [2.3](002-03-box-dns-et-resolution-locale.md)). Une coupure de courant, de box ou d'accès donne aux clients du SDK des erreurs de connexion, jamais un `401` ni un `403` ([D4](001-01-decisions-architecture.md), [2.7](002-07-supervision-et-coupures.md)).
 - `last_used_at` est écrit hors de toute transaction de la requête. Un échec d'écriture est journalisé sans bloquer la requête, comme pour `relay_tokens` ([4.1](004-01-authentification-du-relais.md)).
-- La règle « le jeton suit son créateur » s'applique au moment du changement de droits ([005-06](005-06-organisations-domaines-et-membres.md), [005-07](005-07-equipes-listes-et-abonnements.md)), pas à chaque requête. Un jeton dont le créateur a perdu l'accès par une autre voie, une reprise de données par exemple, reste valide jusqu'au prochain appel de `delete_where_creator_lost_access/1`. [006-02](006-02-reprise-des-donnees.md) doit le lancer après l'import.
+- La règle « le jeton suit son créateur » s'applique au moment du changement de droits ([005-06](005-06-organisations-domaines-et-membres.md), [005-07](005-07-equipes-listes-et-abonnements.md), [005-11](005-11-utilisateurs-et-bannissements.md)), pas à chaque requête. Un jeton dont le créateur a perdu l'accès par une autre voie, une reprise de données par exemple, reste valide jusqu'au prochain appel de `delete_where_creator_lost_access/1`. [006-02](006-02-reprise-des-donnees.md) doit le lancer après l'import.

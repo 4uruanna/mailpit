@@ -51,13 +51,13 @@ Les 30 décisions (D1 à D30) sont détaillées, avec leurs alternatives écart�
 | Jalon | Livrable | Dépend de |
 |---|---|---|
 | [1 — Cadrage et fondations](milestones/001-cadrage-et-fondations.md) | Décisions D1 à D30 écrites et validées, essais E1 à E8, contrat `/v1` écrit et vérifié par une suite 100 % verte contre l'API PHP, corpus MIME de référence, socle Elixir en CI, règles de bascule chiffrées | — |
-| [2 — Machine à la maison](milestones/002-machine-a-la-maison.md) | Machine Debian 13 prête derrière la box : réception V1 dessus, ports et DNS, résolution locale, PostgreSQL avec toutes ses bases et tous ses rôles, sauvegardes hors de la maison restaurées deux fois sur une machine neuve, préproduction installée, comportement en coupure écrit | 1.1, 1.7 |
-| [3 — API Phoenix : socle et données](milestones/003-api-phoenix-socle-et-donnees.md) | Application Phoenix en préproduction sur la machine : schéma PostgreSQL, pièces jointes en base, règles transverses du contrat, rétention, release, proxy et TLS ; routes métier en `501` | 1.1, 1.2, 1.3, 1.6 ; 2.3 à 2.6 pour 3.8 et 3.9 |
-| [4 — API Phoenix : routes du relais et des développeurs](milestones/004-api-phoenix-routes.md) | Toutes les routes `/v1` du relais et des développeurs, vue des domaines acceptés lue par Postfix ; suite de contrat et tests du SDK verts contre Phoenix | 3.1 à 3.6 (3.9 pour 4.9 et 4.11), 1.3, 1.4, 1.6 |
+| [2 — Machine à la maison](milestones/002-machine-a-la-maison.md) | Machine Debian 13 prête derrière la box : réception V1 dessus, ports et DNS, résolution locale, PostgreSQL avec toutes ses bases et tous ses rôles, sauvegardes hors de la maison restaurées deux fois sur une machine neuve, préproduction installée, comportement en coupure écrit | 1.1, 1.7 ; 1.2 pour 2.4, 1.5 pour 2.6, 1.6 pour la CI |
+| [3 — API Phoenix : socle et données](milestones/003-api-phoenix-socle-et-donnees.md) | Application Phoenix en préproduction sur la machine : schéma PostgreSQL, pièces jointes en base, règles transverses du contrat, rétention, release, proxy et TLS ; routes métier en `501` | 1.1, 1.2, 1.3, 1.6 ; 2.3 à 2.6 pour 3.8 à 3.10 |
+| [4 — API Phoenix : routes du relais et des développeurs](milestones/004-api-phoenix-routes.md) | Toutes les routes `/v1` du relais et des développeurs, vue des domaines acceptés lue par Postfix ; suite de contrat et tests du SDK verts contre Phoenix | 3.1 à 3.7 (3.9 pour 4.9, 4.11 et les essais en préproduction), 1.2 à 1.6 ; 2.4 pour 4.10, 2.6 pour 4.11 |
 | [5 — Dashboard Phoenix](milestones/005-dashboard-phoenix.md) | Dashboard complet sous `/v1/app`, porté à parité de la V1, rendu serveur sans LiveView, sessions côté serveur, chaque test V1 porté en ExUnit | Jalon 3 ; 4.5, 4.6, 4.8 |
-| [6 — Bascule de l'API vers Phoenix](milestones/006-bascule-de-l-api.md) | `api.mondomaine.fr` servi par Phoenix depuis la machine ; données reprises, pièces en base, jetons `mpt_` et mots de passe valides ; Mailpit et relais PHP inchangés ; OVH Perso retiré après 7 jours d'observation | Jalons 2, 4 et 5 ; 3.8, 3.9 |
-| [7 — Relais Elixir](milestones/007-relais-elixir.md) | Release OTP du relais : serveur LMTP, file en PostgreSQL, worker vers `/v1`, archive et commandes, parité du corpus, tests de pannes ; développé en parallèle des jalons 3 à 6 | 1.2 à 1.6, 2.4 ; clos après 3.9, 4.11, 5.9 et 8.7 |
-| [8 — Postfix : réception et livraison au relais](milestones/008-postfix-reception-et-livraison-au-relais.md) | Postfix prêt sur le port d'essai : rien ne sort, domaines lus dans PostgreSQL, livraison LMTP au relais, TLS, limites, chaîne de préproduction, corpus, supervision, CI ; aucun trafic de production | Jalon 2 ; 1.2, 1.5 ; 4.10 pour 8.2 ; jalon 7 pour 8.3, 8.6 et 8.7 |
+| [6 — Bascule de l'API vers Phoenix](milestones/006-bascule-de-l-api.md) | `api.mondomaine.fr` servi par Phoenix depuis la machine ; données reprises, pièces en base, jetons `mpt_` et mots de passe valides ; Mailpit et relais PHP inchangés ; OVH Perso retiré après 7 jours d'observation | Jalons 2, 4 et 5 ; 3.8, 3.10 |
+| [7 — Relais Elixir](milestones/007-relais-elixir.md) | Release OTP du relais : serveur LMTP, file en PostgreSQL, worker vers `/v1`, archive et commandes, parité du corpus, tests de pannes ; développé en parallèle des jalons 3 à 6 | 1.2 à 1.6, 2.4 ; clos après 3.9, 4.11, 5.9 et 8.1 |
+| [8 — Postfix : réception et livraison au relais](milestones/008-postfix-reception-et-livraison-au-relais.md) | Postfix prêt sur le port d'essai : rien ne sort, domaines lus dans PostgreSQL, livraison LMTP au relais, TLS, limites, chaîne de préproduction, corpus, supervision, CI ; aucun trafic de production | Jalon 2 ; 1.2, 1.5 ; 4.10 pour le point 4 de 8.2 ; jalon 7 pour 8.3, 8.6, 8.7 et 8.9 |
 | [9 — Bascule de la réception](milestones/009-bascule-de-la-reception.md) | Postfix tient le port 25 et livre au relais Elixir ; Mailpit et le relais PHP vidés puis retirés après 7 jours d'observation ; documentation de la réception à jour | Jalon 6 clos ; jalons 7 et 8 |
 | [10 — Documentation, retrait de la V1 et clôture](milestones/010-documentation-retrait-v1-et-cloture.md) | V2 rangée à la racine du dépôt, code PHP sous l'étiquette `v1-final`, tutoriel d'installation vérifié à blanc, SDK 0.1.1, étiquette `v2.0.0`, bilan | Jalons 6 et 9 |
 | [11 — Revue de l'interface et du parcours utilisateur](milestones/011-revue-de-l-interface-et-du-parcours-utilisateur.md) | Parcours du Dashboard audités en production, améliorations validées puis mesurées, étiquette `v2.1.0` | Jalon 9 pour 11.1 ; jalon 10 |
@@ -67,11 +67,12 @@ Les dépendances fines (par étape) sont dans l'en-tête de chaque jalon. En ré
 ```
 J1 ─┬─► J2 ───────────────────────────────┬─► J6 ─┐
     ├─► J3 ─► J4 ─► J5 ───────────────────┘       │
-    ├─► J7  (en parallèle des jalons 3 à 6) ──────┼─► J9 ─► J10 ─► J11
+    ├─► J7  (en parallèle des jalons 3 à 6) ─┬────┼─► J9 ─► J10 ─► J11
+    │                                        ▼    │
     └─► J8  (après J2, en parallèle) ─────────────┘
 ```
 
-Le relais Elixir (jalon 7) se développe contre une fausse API, puis contre l'API Phoenix de préproduction. Il ne se clôt qu'une fois l'API Phoenix de préproduction ([3.9](milestones/003-09-release-proxy-tls-et-preproduction.md)), le job de contrat contre Phoenix ([4.11](milestones/004-11-compatibilite-sdk-et-parite.md)), la page Statut par relais ([5.9](milestones/005-09-utilisateurs-et-page-statut.md)) et le corpus à travers Postfix ([8.7](milestones/008-07-corpus-a-travers-postfix.md)) disponibles. Postfix (jalon 8) s'installe sur la machine dès le jalon 2 fini, sur le port d'essai `2525`, tant que Mailpit tient le port 25. La bascule de la réception (jalon 9) attend la clôture du jalon 6 : une seule fenêtre d'observation à la fois ([1.7](milestones/001-07-strategie-de-bascule-et-communication.md)).
+Le relais Elixir (jalon 7) se développe contre une fausse API, puis contre l'API Phoenix de préproduction. Son analyse MIME (7.4 et 7.5), premier risque du jalon, peut commencer dès que 1.5, 1.6 et l'essai E4 sont faits. Il ne se clôt qu'une fois l'API Phoenix de préproduction ([3.9](milestones/003-09-release-proxy-tls-et-preproduction.md)), le job de contrat contre Phoenix ([4.11](milestones/004-11-compatibilite-sdk-et-parite.md)), la page Statut par relais ([5.9](milestones/005-09-page-statut.md)) et le socle de Postfix ([8.1](milestones/008-01-installation-et-socle-sans-envoi.md)) disponibles. La flèche de J7 vers J8 rappelle que 8.3, 8.6, 8.7 et 8.9 attendent des étapes du jalon 7 : le relais du banc pour 8.3 et 8.9, le relais de préproduction pour 8.6 et 8.7. La parité du corpus à travers Postfix est un critère de [8.7](milestones/008-07-corpus-a-travers-postfix.md) seulement. Postfix (jalon 8) s'installe sur la machine dès le jalon 2 fini, sur le port d'essai `2525`, tant que Mailpit tient le port 25. La bascule de la réception (jalon 9) attend la clôture du jalon 6 : une seule fenêtre d'observation à la fois ([1.7](milestones/001-07-strategie-de-bascule-et-communication.md)).
 
 ## Étapes par jalon
 
@@ -111,13 +112,14 @@ Le relais Elixir (jalon 7) se développe contre une fausse API, puis contre l'AP
 | [3.6 — Rétention et maintenance](milestones/003-06-retention-et-maintenance.md) | M |
 | [3.7 — Commandes de release](milestones/003-07-commandes-de-release.md) | M |
 | [3.8 — Base de l'API : sauvegarde et restauration](milestones/003-08-base-de-l-api-sauvegarde-et-restauration.md) | M |
-| [3.9 — Release, proxy, TLS et préproduction](milestones/003-09-release-proxy-tls-et-preproduction.md) | L |
+| [3.9 — Release, proxy, TLS et préproduction](milestones/003-09-release-proxy-tls-et-preproduction.md) (à faire juste après 3.2) | L |
+| [3.10 — Déploiement et instance de production](milestones/003-10-deploiement-et-instance-de-production.md) | M |
 
 ### [Jalon 4 — API Phoenix : routes du relais et des développeurs](milestones/004-api-phoenix-routes.md)
 
 | Étape | Taille |
 |---|---|
-| [4.1 — Authentification du relais](milestones/004-01-authentification-du-relais.md) | M |
+| [4.1 — Authentification du relais](milestones/004-01-authentification-du-relais.md) | L |
 | [4.2 — Validation et limites de taille](milestones/004-02-validation-et-limites-de-taille.md) | L |
 | [4.3 — Enregistrement idempotent](milestones/004-03-enregistrement-idempotent.md) | L |
 | [4.4 — Réception des pièces](milestones/004-04-reception-des-pieces.md) | M |
@@ -141,8 +143,9 @@ Le relais Elixir (jalon 7) se développe contre une fausse API, puis contre l'AP
 | [5.6 — Organisations, domaines et membres](milestones/005-06-organisations-domaines-et-membres.md) | M |
 | [5.7 — Équipes, listes et abonnements](milestones/005-07-equipes-listes-et-abonnements.md) | L |
 | [5.8 — Jetons de liste](milestones/005-08-jetons-de-liste.md) | M |
-| [5.9 — Utilisateurs et page Statut](milestones/005-09-utilisateurs-et-page-statut.md) | L |
+| [5.9 — Page Statut](milestones/005-09-page-statut.md) | M |
 | [5.10 — Documentation intégrée](milestones/005-10-documentation-integree.md) | M |
+| [5.11 — Utilisateurs et bannissements](milestones/005-11-utilisateurs-et-bannissements.md) | M |
 
 ### [Jalon 6 — Bascule de l'API vers Phoenix](milestones/006-bascule-de-l-api.md)
 
@@ -160,7 +163,7 @@ Le relais Elixir (jalon 7) se développe contre une fausse API, puis contre l'AP
 
 | Étape | Taille |
 |---|---|
-| [7.1 — Application, configuration et déploiement](milestones/007-01-application-configuration-et-deploiement.md) | M |
+| [7.1 — Application, configuration et release](milestones/007-01-application-configuration-et-deploiement.md) | M |
 | [7.2 — Serveur LMTP](milestones/007-02-serveur-lmtp.md) | M |
 | [7.3 — File d'attente en PostgreSQL](milestones/007-03-file-d-attente-postgresql.md) | L |
 | [7.4 — En-têtes, adresses et encodages](milestones/007-04-en-tetes-adresses-et-encodages.md) | L |
@@ -170,6 +173,7 @@ Le relais Elixir (jalon 7) se développe contre une fausse API, puis contre l'AP
 | [7.8 — Refus, archive et commandes](milestones/007-08-refus-archive-et-commandes.md) | M |
 | [7.9 — Ping de santé](milestones/007-09-ping-de-sante.md) | M |
 | [7.10 — Tests et CI](milestones/007-10-tests-et-ci.md) | L |
+| [7.11 — Installation et mise en service](milestones/007-11-installation-et-mise-en-service.md) | M |
 
 ### [Jalon 8 — Postfix : réception et livraison au relais](milestones/008-postfix-reception-et-livraison-au-relais.md)
 
@@ -232,7 +236,9 @@ La revue de l'interface et du parcours utilisateur ([jalon 11](milestones/011-re
 L'utilisateur a tranché l'ordre des bascules ([D1](milestones/001-01-decisions-architecture.md)), l'hébergement sur une machine à la maison ([D4](milestones/001-01-decisions-architecture.md)) et le rôle de PostgreSQL, qui garde les mails, les pièces jointes et les domaines ([D5](milestones/001-01-decisions-architecture.md), [D7](milestones/001-01-decisions-architecture.md), [D20](milestones/001-01-decisions-architecture.md), [D24](milestones/001-01-decisions-architecture.md)). Il a aussi choisi de ne pas chiffrer le disque de la machine (D4). Il mène le projet seul ([R12](milestones/001-07-strategie-de-bascule-et-communication.md)) et fait les contrôles des fenêtres d'observation le soir, chez lui ([R4](milestones/001-07-strategie-de-bascule-et-communication.md)). Restent ouverts :
 
 - **Décisions suspendues à un essai** (D5, D6, D7, D8, D12, D14, D17, D20, D21, D24) : leurs modalités sont confirmées ou amendées par les essais E1 à E8 sur Debian 13 ([1.2](milestones/001-02-essais-de-faisabilite.md)).
-- **Faits de la machine**, relevés au début du jalon 2, avant tout déploiement : où tournent Mailpit et le relais PHP aujourd'hui ([2.1](milestones/002-01-etat-des-lieux-et-socle-du-serveur.md), déménagement éventuel en [2.2](milestones/002-02-reception-v1-sur-la-machine.md)), IP publique fixe et port 25 entrant ouvert chez le fournisseur d'accès ([2.3](milestones/002-03-box-dns-et-resolution-locale.md)), place disque pour PostgreSQL ([2.4](milestones/002-04-serveur-postgresql.md)), destination des sauvegardes hors de la maison ([2.5](milestones/002-05-sauvegardes-hors-de-la-maison.md)).
+- **Faits qui peuvent changer D4**, contrôlés en premier, avant toute autre étape ([1.1](milestones/001-01-decisions-architecture.md), point 2) : IP publique fixe, pas de NAT partagé, port 25 entrant ouvert chez le fournisseur d'accès, matériel, endroit où tournent Mailpit et le relais PHP aujourd'hui. [2.3](milestones/002-03-box-dns-et-resolution-locale.md) rejoue ces contrôles et configure la box.
+- **Autres faits de la machine**, relevés au début du jalon 2, avant tout déploiement : déménagement éventuel de Mailpit et du relais PHP ([2.2](milestones/002-02-reception-v1-sur-la-machine.md)), place disque pour PostgreSQL ([2.4](milestones/002-04-serveur-postgresql.md)), destination des sauvegardes hors de la maison ([2.5](milestones/002-05-sauvegardes-hors-de-la-maison.md)).
+- **Quatre comportements de Mailpit** (`Message-ID` absent, `Return-Path`, tags des adresses `nom+tag@…`, en-têtes illisibles) : valeurs de la V2 proposées en [1.1](milestones/001-01-decisions-architecture.md) (D12) et au registre de [1.3](milestones/001-03-specification-du-contrat-v1.md) (EC-34 à EC-37), à trancher une par une. L'en-tête `Bcc` que Mailpit ajoute (EC-20) se tranche avec eux.
 - **Améliorations de l'interface** : choisies avec l'utilisateur à partir de l'audit du [jalon 11](milestones/011-revue-de-l-interface-et-du-parcours-utilisateur.md).
 - **Faits marqués « (à vérifier) »** dans les étapes : versions des paquets de Debian 13, options exactes de Postfix, de PostgreSQL, de Podman et des bibliothèques Elixir. Chacun est rattaché à l'essai, au banc ou à la recette qui le confirme.
 
@@ -241,6 +247,6 @@ L'utilisateur a tranché l'ordre des bascules ([D1](milestones/001-01-decisions-
 - **Numérotation** : `NNN-….md` est un jalon, `NNN-SS-….md` une étape. Dans le texte, « 2.7 » désigne l'étape `002-07`.
 - **Gabarits** : un jalon donne son objectif, son contexte, son périmètre, ses étapes, ses critères de sortie, ses risques et ses décisions. Une étape donne son objectif, l'existant V1, le travail, les comportements à préserver, les tests, les critères d'acceptation et les points d'attention.
 - **Statut** : `à faire`, `en cours` ou `fait`, dans l'en-tête du sommaire et de chaque jalon. L'en-tête d'une étape donne son jalon, ses dépendances et sa taille. **Taille** : S, M ou L, une taille relative et non une durée. La roadmap ne donne pas de dates : l'ordre et les dépendances suffisent.
-- **Renvois** : `D7` renvoie aux décisions de [1.1](milestones/001-01-decisions-architecture.md), `E3` aux essais de [1.2](milestones/001-02-essais-de-faisabilite.md), `EC-08` au registre des écarts de [1.3](milestones/001-03-specification-du-contrat-v1.md) (EC-01 à EC-33), `R4` aux règles de bascule de [1.7](milestones/001-07-strategie-de-bascule-et-communication.md). Les identifiants comme `MSG-14`, `DAT-CNX-01` ou « inventaire 04 » renvoient à l'[inventaire de la V1](inventaire/README.md).
+- **Renvois** : `D7` renvoie aux décisions de [1.1](milestones/001-01-decisions-architecture.md), `E3` aux essais de [1.2](milestones/001-02-essais-de-faisabilite.md), `EC-08` au registre des écarts de [1.3](milestones/001-03-specification-du-contrat-v1.md) (EC-01 à EC-37), `R4` aux règles de bascule de [1.7](milestones/001-07-strategie-de-bascule-et-communication.md). Les identifiants comme `MSG-14`, `DAT-CNX-01` ou « inventaire 04 » renvoient à l'[inventaire de la V1](inventaire/README.md).
 - **Valeurs d'exemple** : `mondomaine.fr`, `test.mondomaine.fr`, `IP_DU_SERVEUR` (l'IP publique de la box), comme dans le [tutoriel V1](../../docs/mailpit.md). Aucun secret n'apparaît dans la roadmap.
 - **« (à vérifier) »** signale un fait technique qui n'a pas pu être confirmé en rédigeant. Il faut le confirmer avant de s'en servir.

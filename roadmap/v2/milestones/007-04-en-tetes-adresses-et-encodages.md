@@ -1,10 +1,10 @@
 # Étape 7.4 — En-têtes, adresses et encodages
 
-> **Jalon** : [Jalon 7 — Relais Elixir](007-relais-elixir.md) · **Dépend de** : [7.1](007-01-application-configuration-et-deploiement.md) ; [1.5 — Corpus MIME de référence](001-05-corpus-mime-de-reference.md), [1.2](001-02-essais-de-faisabilite.md) (E4) ; [8.7 — Corpus à travers Postfix](008-07-corpus-a-travers-postfix.md) pour la parité sur les octets livrés par Postfix · **Taille** : L
+> **Jalon** : [Jalon 7 — Relais Elixir](007-relais-elixir.md) · **Dépend de** : [1.6 — Socle Elixir et CI](001-06-socle-elixir-et-ci.md) ; [1.5 — Corpus MIME de référence](001-05-corpus-mime-de-reference.md), [1.2](001-02-essais-de-faisabilite.md) (E4) · **Taille** : L
 
 ## Objectif
 
-Des modules purs `AmnesicRelay.Mime.*` reçoivent le brut et l'enveloppe. Ils produisent les champs d'en-tête du JSON du contrat : `Headers`, `From`, `To`, `Cc`, `Bcc`, `ReplyTo`, `ReturnPath`, `Subject`, `Date`, `MessageID`, `Tags` et `Username`. Ils fournissent aussi les primitives de décodage (RFC 2047, RFC 2231, jeux de caractères) que [7.5](007-05-arbre-mime-pieces-et-apercu.md) réutilise. Pour le vérifier, on injecte en entrée `expected/postfix/delivered.eml` et `delivered-envelope.json` ([8.7](008-07-corpus-a-travers-postfix.md)), pour 100 % des cas du corpus. Ces champs doivent alors être égaux à ceux du JSON Mailpit de référence (`expected/v1/normalized.json`, [1.5](001-05-corpus-mime-de-reference.md)), ou l'écart doit porter un numéro du registre de [1.3](001-03-specification-du-contrat-v1.md). Les modules ne lèvent jamais d'exception, quels que soient les octets reçus.
+Des modules purs `AmnesicRelay.Mime.*` reçoivent le brut et l'enveloppe. Ils produisent les champs d'en-tête du JSON du contrat : `Headers`, `From`, `To`, `Cc`, `Bcc`, `ReplyTo`, `ReturnPath`, `Subject`, `Date`, `MessageID`, `Tags` et `Username`. Ils fournissent aussi les primitives de décodage (RFC 2047, RFC 2231, jeux de caractères) que [7.5](007-05-arbre-mime-pieces-et-apercu.md) réutilise. Pour le vérifier, on injecte en entrée `message.eml` et `envelope.json`, pour 100 % des cas du corpus. Ces champs doivent alors être égaux à ceux du JSON Mailpit de référence (`expected/v1/normalized.json`, [1.5](001-05-corpus-mime-de-reference.md)), ou l'écart doit porter un numéro du registre de [1.3](001-03-specification-du-contrat-v1.md). Les modules ne lèvent jamais d'exception, quels que soient les octets reçus.
 
 ## Existant V1
 
@@ -17,12 +17,12 @@ Des modules purs `AmnesicRelay.Mime.*` reçoivent le brut et l'enveloppe. Ils pr
   - un `422` est un refus définitif. Un champ mal formé fait donc passer le mail en `failed`.
 - **Valeurs absentes** : `null` vaut `''` pour les champs texte, donc `Username: null` passe. Coupes à l'écriture, sans refus : `Subject` et `MessageID` à 998 caractères, `ReturnPath` à 320 (MSG-14).
 - **Périmètre des jetons** : `To`, `Cc` et `Bcc`, trimés et en minuscules, alimentent la table des destinataires. Elle décide quel jeton de liste voit quel mail (MSG-15). Un destinataire d'enveloppe absent de `Bcc` serait invisible pour son jeton.
-- **Constats du corpus** ([1.5](001-05-corpus-mime-de-reference.md), `v2/contract/corpus/README.md`) : canonisation des noms d'en-têtes et décodage des valeurs, `MessageID` absent, `ReturnPath`, `Date` nulle, `Tags` issus de `X-Tags`, règle du `Bcc`.
-- **`Received`** : le JSON de référence vient de Mailpit, qui reçoit le mail sans Postfix devant. Il contient le `Received` que Mailpit ajoute (normalisé en `<RECEIVED-MAILPIT>`, [1.5](001-05-corpus-mime-de-reference.md)), compté dans son `Size`. Le brut que Postfix livre au relais en LMTP (`delivered.eml`, [8.7](008-07-corpus-a-travers-postfix.md)) porte au contraire le `Received` de Postfix et pas celui de Mailpit. Les autres écarts dus à Postfix sont mesurés en 8.7 :
+- **Constats du corpus** ([1.5](001-05-corpus-mime-de-reference.md), `v2/contract/corpus/README.md`) : canonisation des noms d'en-têtes et décodage des valeurs, `MessageID` absent, `ReturnPath`, `Date` absente, `Tags` issus de `X-Tags` et des adresses avec `+`, règle du `Bcc`.
+- **`Received`** : le JSON de référence vient de Mailpit, qui reçoit le mail sans Postfix devant. Il contient le `Received` que Mailpit ajoute (normalisé en `<RECEIVED-MAILPIT>`, [1.5](001-05-corpus-mime-de-reference.md)), compté dans son `Size`. Le brut que Postfix livre au relais en LMTP (`delivered.eml`, [8.7](008-07-corpus-a-travers-postfix.md)) porte au contraire le `Received` de Postfix et pas celui de Mailpit. Les écarts entre les deux bruts sont mesurés en 8.7 :
   - `Received` de Postfix (EC-12) ;
   - en-têtes retirés par `message_drop_headers = content-length, resent-bcc` ([8.3](008-03-transport-lmtp-et-file.md)), EC-15 ;
   - en-tête plus long que `header_size_limit` ([8.5](008-05-limites-et-protections.md)), EC-17 ;
-  - `Received` de Mailpit absent (EC-20).
+  - ajouts de Mailpit absents : `Received` et `Bcc` (EC-20), `Message-ID` généré (EC-34), `Return-Path` (EC-35).
 
 ## Travail à réaliser
 
@@ -61,21 +61,20 @@ Des modules purs `AmnesicRelay.Mime.*` reçoivent le brut et l'enveloppe. Ils pr
    | `From` | première adresse du premier `From` ; `null` si absent ou illisible |
    | `To`, `Cc`, `ReplyTo` | listes, `[]` si absentes ; plusieurs en-têtes du même nom concaténés (à confirmer par le corpus) |
    | `Bcc` | [D11](001-01-decisions-architecture.md) : adresses de l'en-tête `Bcc` s'il subsiste, puis destinataires d'enveloppe absents de `To` et `Cc`, comparés en minuscules, sans doublon. Enveloppe lue dans la file ([7.3](007-03-file-d-attente-postgresql.md)), octets non UTF-8 assainis par `Utf8.sanitize/1`. `Name` vide pour ceux de l'enveloppe, ordre selon le corpus |
-   | `ReturnPath` | `MAIL FROM` de l'enveloppe ; `<>` donne `""`. Le client LMTP de Postfix n'ajoute pas d'en-tête `Return-Path` |
+   | `ReturnPath` | `MAIL FROM` de l'enveloppe ; `<>` donne `""`, là où Mailpit rend l'adresse du `From` (valeur proposée, EC-35). Le client LMTP de Postfix n'ajoute pas d'en-tête `Return-Path` |
    | `Subject` | `Subject` déplié et décodé ; `""` si absent |
-   | `MessageID` | `Message-Id` sans chevrons ni blancs autour ; `""` si absent. Postfix n'en ajoute pas pour un client distant (`local_header_rewrite_clients =` vide, à vérifier en [8.7](008-07-corpus-a-travers-postfix.md)) |
-   | `Date` | RFC 5322 et formes obsolètes (jour absent, année sur 2 chiffres, secondes absentes, fuseaux nommés `UT`, `GMT`, `EST`… `PDT`, militaires, commentaire final), rendue en RFC 3339 avec le décalage d'origine (`2026-11-08T21:15:01+01:00`) ; `null` si absente ou illisible |
-   | `Tags` | valeurs de `X-Tags` séparées par des virgules, trimées, sans doublon, comme Mailpit ; `[]` sinon ([D12](001-01-decisions-architecture.md)). Casse, ordre et nettoyage des caractères suivent le corpus (à vérifier) |
+   | `MessageID` | `Message-Id` sans chevrons ni blancs autour ; `""` si absent, là où Mailpit en génère un (valeur proposée, EC-34). Postfix n'en ajoute pas pour un client distant (`local_header_rewrite_clients =` vide, à vérifier en [8.7](008-07-corpus-a-travers-postfix.md)) |
+   | `Date` | RFC 5322 et formes obsolètes (jour absent, année sur 2 chiffres, secondes absentes, fuseaux nommés `UT`, `GMT`, `EST`… `PDT`, militaires, commentaire final), rendue en RFC 3339 avec le décalage d'origine (`2026-11-08T21:15:01+01:00`) ; `null` si absente ou illisible, là où Mailpit rend l'heure de réception (valeur proposée) |
+   | `Tags` | comme Mailpit ([D12](001-01-decisions-architecture.md)) : les suffixes `+` des adresses de `To`, `Cc`, `Bcc` et `From` (`a+code+test@…` donne `code` et `test`), puis les valeurs de `X-Tags` séparées par des virgules ; `[]` sinon. Tout caractère hors `a-z`, `A-Z`, `0-9`, `-`, `_`, `.`, `@` et espace devient un espace, blancs réduits et trimés, casse gardée, sans doublon (casse ignorée), triés. Règles lues dans Mailpit v1.35.1, qui borne aussi à 100 tags de 100 caractères et garde `@`, à la différence de versions plus anciennes : le corpus tranche |
    | `Username` | `null` ([D12](001-01-decisions-architecture.md)) |
 
    La sortie de `Date` est toujours une date RFC 3339 valide ou `null`. Le relais n'envoie jamais une valeur que l'API refuserait par un `422`.
-7. **Classes d'équivalence du comparateur** : les valeurs que l'API enregistre de la même façon prennent, si le corpus les confirme, le numéro libre suivant du registre de [1.3](001-03-specification-du-contrat-v1.md) (EC-34 et au-delà) :
+7. **Classes d'équivalence du comparateur** : les valeurs que l'API enregistre de la même façon prennent, si le corpus les confirme, le numéro libre suivant du registre de [1.3](001-03-specification-du-contrat-v1.md) (EC-38 et au-delà) :
    - `Username` : `null` et `""` ;
-   - `Date` : `null` et la date zéro de Go, si le corpus la montre ;
    - ordre des clés de `Headers`.
 
-   Le comparateur de parité les accepte, et aucune autre différence. Pour la chaîne Postfix, il prend les options du comparateur de [1.5](001-05-corpus-mime-de-reference.md) que 8.7 utilise : `<RECEIVED-MAILPIT>` retiré des en-têtes attendus (EC-20), `Received` de Postfix attendu en plus (EC-12), `Size` attendu égal à la taille de `delivered.eml` ([7.5](007-05-arbre-mime-pieces-et-apercu.md)).
-8. **Parité** : le test `AmnesicRelay.Mime.ParityTest` lit les entrées de `v2/contract/corpus/cases/*/expected/postfix/` et les compare à `expected/v1/`, champ par champ, avec les options du point 7, hors `ID` (EC-09) et `Created` (EC-10). Les autres différences admises sont listées dans `v2/relay/test/parite/ecarts.exs` (cas, champ, numéro du registre : EC-15, EC-17…) ; toute autre fait échouer. Les gros cas, recréés par `tools/generate`, sont en `:lent`. Tant que 8.7 n'a pas produit `expected/postfix/`, le test tourne sur `message.eml` et `envelope.json` de chaque cas, avec l'option de 1.5 pour un cas reçu directement en LMTP : `<RECEIVED-MAILPIT>` retiré (EC-20), `Size` attendu égal à la taille de `message.eml`, aucun `Received` de Postfix attendu. Le rapport complet du relais (tous les champs) est produit en [7.10](007-10-tests-et-ci.md).
+   Le comparateur de parité les accepte, et aucune autre différence. Une `Date` absente ou illisible n'en fait pas partie : Mailpit rend l'heure de réception (`<DATE-MAILPIT>` dans la référence), le relais `null`. C'est un écart visible, au numéro libre suivant lui aussi, que l'utilisateur tranche. Pour la chaîne Postfix, le comparateur prend les options de [1.5](001-05-corpus-mime-de-reference.md) que 8.7 utilise : ajouts de Mailpit retirés des en-têtes attendus (EC-20, EC-34, EC-35), `Received` de Postfix attendu en plus (EC-12), `Size` attendu égal à la taille de `delivered.eml` ([7.5](007-05-arbre-mime-pieces-et-apercu.md)).
+8. **Parité** : le test `AmnesicRelay.Mime.ParityTest` lit `message.eml` et `envelope.json` de chaque cas de `v2/contract/corpus/cases/` et compare le résultat à `expected/v1/` (`expected/v2/` pour un cas que Mailpit refuse, EC-14 et EC-37), champ par champ, hors `ID` (EC-09) et `Created` (EC-10). Il prend l'option de 1.5 pour un cas reçu directement en LMTP : ajouts de Mailpit retirés (EC-20, EC-34, EC-35), `Size` attendu égal à la taille de `message.eml`, aucun `Received` de Postfix attendu. Les autres différences admises sont listées dans `v2/relay/test/parite/ecarts.exs` (cas, champ, numéro du registre) ; toute autre fait échouer. Les gros cas, recréés par `tools/generate`, sont en `:lent`. Dès que [8.7](008-07-corpus-a-travers-postfix.md) a produit `expected/postfix/`, le test tourne aussi sur ces octets, avec les options du point 7 et les écarts de Postfix (EC-15, EC-17…) ; cette parité est un critère de 8.7, pas de cette étape. Le rapport complet du relais (tous les champs) est produit en [7.10](007-10-tests-et-ci.md).
 
 ## Comportements à préserver
 
@@ -85,12 +84,15 @@ Des modules purs `AmnesicRelay.Mime.*` reçoivent le brut et l'enveloppe. Ils pr
 | `Headers` vide | `{}` | `{}` | préservé |
 | `From` absent | `null` | `null` | préservé |
 | Destinataires d'enveloppe hors `To`/`Cc` | dans `Bcc` (constat du corpus) | règle [D11](001-01-decisions-architecture.md) | préservé ; périmètre des jetons |
-| `ReturnPath` | expéditeur d'enveloppe ; `""` pour `<>` | `MAIL FROM` | préservé |
-| `Date` absente | `null` ou date zéro | `null` | équivalent (point 7) |
+| `ReturnPath` | expéditeur d'enveloppe ; adresse du `From` pour `<>` | `MAIL FROM` ; `""` pour `<>` | écart EC-35, proposé |
+| En-tête `Return-Path` | posé ou remplacé d'après l'enveloppe | laissé tel que reçu | écart EC-35, proposé |
+| `Message-ID` absent | généré (`…@mailpit`) | `""`, aucun en-tête ajouté | écart EC-34, proposé |
+| `Date` absente ou illisible | heure de réception, rendue par Mailpit | `null` | écart proposé, à numéroter (point 7) |
 | `Username` | `""` | `null` | équivalent (point 7) |
-| `Tags` | `X-Tags`, sinon `[]` | identique | préservé |
+| `Tags` | suffixe `+` des adresses `nom+tag@…` et `X-Tags`, sinon `[]` | identique | préservé, proposé (EC-36) |
+| En-têtes illisibles | mail refusé par Mailpit pendant la session | accepté | écart EC-37, proposé |
 | `Received` de Postfix, en-têtes retirés par `message_drop_headers`, en-tête trop long | absents (pas de Postfix en V1) | présents, ou retirés, ou coupés par Postfix | écarts EC-12, EC-15 et EC-17, visibles au jalon 9 |
-| `Received` ajouté par Mailpit | un de plus dans `Headers.Received`, compté dans `Size` | absent | écart EC-20 (point 7) |
+| `Received` et en-tête `Bcc` ajoutés par Mailpit | dans `Headers`, comptés dans `Size` | absents | écart EC-20 (point 7), proposé pour l'en-tête `Bcc` |
 | Jamais de champ refusé par un `422` | Mailpit produisait des valeurs valides | sorties toujours valides | préservé |
 
 ## Tests
@@ -102,6 +104,7 @@ Des modules purs `AmnesicRelay.Mime.*` reçoivent le brut et l'enveloppe. Ils pr
   - RFC 2047 (B, Q, mots adjacents, mot mal formé, jeu inconnu) et RFC 2231 (suites, segments mêlés) ;
   - adresses (groupes, commentaires, route obsolète, guillemets échappés, entrée illisible au milieu d'une liste) ;
   - `Bcc` (To A et RCPT B donnent B dans `Bcc` ; casse différente ; en-tête `Bcc` présent ; adresse d'enveloppe non UTF-8) ;
+  - `Tags` (`+` dans `To`, `Cc`, `Bcc` et `From`, deux suffixes, `X-Tags` en plus, doublon de casse différente, caractère interdit) ;
   - dates (toutes les formes du point 6, date impossible donnant `null`).
 - **Propriétés** (StreamData) : sur des octets aléatoires, aucune exception, sortie en UTF-8 valide, `Date` valide ou `null`. Décoder l'encodage RFC 2047 d'un texte UTF-8 redonne le texte.
 - **Parité** : `ParityTest` sur 100 % du corpus, en CI ; les gros cas en `:lent`.
@@ -109,7 +112,7 @@ Des modules purs `AmnesicRelay.Mime.*` reçoivent le brut et l'enveloppe. Ils pr
 ## Critères d'acceptation
 
 - [ ] Choix des bibliothèques consigné dans 001-01, avec le résultat de E4.
-- [ ] `ParityTest` vert sur 100 % des cas, sur les octets livrés par Postfix ([8.7](008-07-corpus-a-travers-postfix.md)) : chaque différence admise porte un numéro du registre de [1.3](001-03-specification-du-contrat-v1.md).
+- [ ] `ParityTest` vert sur 100 % des cas, sur `message.eml` et `envelope.json` : chaque différence admise porte un numéro du registre de [1.3](001-03-specification-du-contrat-v1.md). La parité sur les octets livrés par Postfix est un critère de [8.7](008-07-corpus-a-travers-postfix.md).
 - [ ] Le test de propriété tourne sur au moins 10 000 entrées sans exception.
 - [ ] Aucune sortie ne déclenche un `422` de la suite de contrat de [1.4](001-04-suite-de-contrat-executable.md) quand on l'envoie à la fausse API.
 - [ ] Le test « To A, RCPT B » donne B dans `Bcc`, en minuscules dans la table des destinataires de la fausse API.

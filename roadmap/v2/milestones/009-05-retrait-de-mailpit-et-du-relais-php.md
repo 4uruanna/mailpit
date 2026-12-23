@@ -25,7 +25,7 @@ Plus rien de Mailpit ni du relais PHP ne reste sur la machine, en production com
 1. **Préalables**, notés au journal (R11) :
    - la fenêtre de [9.4](009-04-observation-et-vidange.md) est close, `v2-jalon-9` posé ; la vidange est constatée ; `systemctl status mailpit-relay mailpit-relay-preprod` répond « unité introuvable » ;
    - les critères de sortie du jalon 9 sont cochés, sauf ceux que cette étape et la partie 2 de [9.6](009-06-documentation-de-la-reception.md) remplissent ;
-   - le retrait a été annoncé à J-7 (R9) et aucune fenêtre n'est ouverte ; la PR de la partie 2 de 9.6 est relue ; l'exploitant a pris la décision « go retrait » ;
+   - le retrait est annoncé depuis au moins 7 jours (message de fin du J0 de [9.3](009-03-bascule-de-production.md), R9), sa date a été confirmée ou reportée à la clôture de 9.4, et aucune fenêtre n'est ouverte ; la PR de la partie 2 de 9.6 est relue ; l'exploitant a pris la décision « go retrait » ;
    - `sudo grep MP_WEBHOOK_URL /etc/mailpit/mailpit.env /etc/mailpit/mailpit-preprod.env` noté au journal : seules `http://mailpit-relay:8080/hook` et `http://mailpit-relay-preprod:8080/hook` sont attendues. Toute autre URL (application tierce, WH-01) est signalée et reprise dans le message de fin de V2 ([10.3](010-03-sdk-et-utilisateurs.md), [10.1](010-01-tutoriel-d-installation-v2.md)).
 2. **Ce qui reste dans Mailpit** : relever le `total` de `curl -s -u admin 'http://127.0.0.1:8025/api/v1/messages?limit=1'` (même appel sur le port 8026). `curl` demande alors le mot de passe : il n'apparaît ni dans l'historique ni dans la liste des processus. Après 7 jours sans livraison, la purge `MP_MAX_AGE` doit l'avoir vidé (sa fréquence est à vérifier).
    - **`total` à 0** : attendu, noté au journal.
@@ -47,7 +47,7 @@ Plus rien de Mailpit ni du relais PHP ne reste sur la machine, en production com
    Les relais PHP ne sont plus dans `/etc/containers/systemd` : leurs fichiers sont dans le kit, détruit au point 6. Quadlet ne supprime ni le réseau ni le volume quand son fichier disparaît (à vérifier) : d'où les `rm` explicites. Si `podman auto-update --dry-run` ne liste plus rien, on lance `systemctl disable --now podman-auto-update.timer` (MAINT-02).
 6. **Fichiers et filets** :
    - `sudo rm -r /etc/mailpit` : fichiers d'environnement (`MP_UI_AUTH`, jetons `php-*`) et `certs/` (copie de la clé privée) ;
-   - `/opt/mailpit-src` est supprimé, sauf s'il sert au déploiement de `v2/*` ([7.1](007-01-application-configuration-et-deploiement.md)) ;
+   - `/opt/mailpit-src` est supprimé, sauf s'il sert au déploiement de `v2/*` ([7.11](007-11-installation-et-mise-en-service.md)) ;
    - le kit `/root/retour-jalon-9/` est détruit, avec les Quadlets des relais PHP et les fichiers `raisons*.txt` de 9.4 ;
    - [9.2](009-02-procedure-de-retour-arriere.md) est marquée « caduque » dans `v2/postfix/README.md` ; le contrôle hebdomadaire des dates du certificat quitte la maintenance.
 7. **Crochet Certbot** (TLS-03) :
@@ -66,7 +66,7 @@ Plus rien de Mailpit ni du relais PHP ne reste sur la machine, en production com
 8. **ufw** (NET-01) : `sudo ufw status numbered` est copié au journal avant et après.
    - **Supprimées** : les règles qui visent `10.89.25.0/24`, `10.89.25.1`, `10.89.26.0/24` et `10.89.26.1`, et `2525/tcp`. Comme en [Partie 7](../../../docs/mailpit/07-relay.md) : `sudo ufw delete <numéro>`, du plus grand numéro au plus petit, car la numérotation change à chaque suppression. On peut aussi redonner la règle : `sudo ufw route delete allow from 10.89.25.0/24`, `sudo ufw delete allow proto udp from 10.89.25.0/24 to 10.89.25.1 port 53`, `sudo ufw delete allow 2525/tcp`.
    - **Selon l'usage** : `ufw route allow from 10.88.0.0/16` ne part que si plus aucun conteneur n'utilise le réseau par défaut (`podman ps --format '{{.Names}} {{.Networks}}'`) et qu'aucune construction d'image n'en a besoin.
-   - **Gardées** : `25/tcp`, `443` et les règles du réseau du relais Elixir ([7.1](007-01-application-configuration-et-deploiement.md)).
+   - **Gardées** : `25/tcp`, `443` et les règles du réseau du relais Elixir ([7.11](007-11-installation-et-mise-en-service.md)).
    - Le script de pare-feu de [2.1](002-01-etat-des-lieux-et-socle-du-serveur.md) est aligné dans la même PR.
 9. **Box** ([2.3](002-03-box-dns-et-resolution-locale.md)) : la redirection TCP `2525` est retirée si elle reste ; seules restent `25` et `443`. Contrôle depuis l'extérieur : `swaks --server mail.mondomaine.fr --port 2525` ne joint rien.
 10. **Jetons et IP du relais PHP** (R8) :
@@ -80,7 +80,7 @@ Plus rien de Mailpit ni du relais PHP ne reste sur la machine, en production com
     - `v2/postfix/` perd `regex-mailpit.sh`, la branche Mailpit du crochet et le scénario `retour` de 9.2 ; S21 de [8.9](008-09-ci-de-la-configuration-postfix.md) ne teste plus `regex-mailpit.sh` ;
     - **restent jusqu'à [10.4](010-04-retrait-du-code-v1.md)** : le banc V1 de [1.5](001-05-corpus-mime-de-reference.md) avec son Mailpit épinglé, le corpus figé en fichiers, le code et la CI de `relay/`. Aucune étape du jalon 9 ne compte sur leur retrait.
 13. **Communication et clôture** :
-    - l'annonce de J-7, envoyée à la clôture de 9.4, dit : plus d'interface Mailpit ; la copie brute de 7 jours est l'archive du relais ([7.8](007-08-refus-archive-et-commandes.md)) ;
+    - l'annonce du retrait, envoyée dans le message de fin du J0 de 9.3 et reprise à la clôture de 9.4 avec la date retenue, dit : plus d'interface Mailpit ; la copie brute de 7 jours est l'archive du relais ([7.8](007-08-refus-archive-et-commandes.md)) ;
     - J0 : PR de la partie 2 de 9.6 fusionnée, puis message de fin aux publics A1 à A4 ;
     - journal signé : ce qui a été retiré, quand, sorties des contrôles, `total` de Mailpit relevé au point 2.
 
@@ -102,7 +102,7 @@ Le contrat `/v1` ne change pas ici : les changements visibles sont ceux de la li
 - **Après le retrait**, en préproduction puis en production :
   - aucun `mailpit` dans `systemctl list-units --all 'mailpit*'`, `podman ps -a`, `podman volume ls`, `podman network ls` ni `podman images` ;
   - `ss -ltnp | grep -E ':(1025|1026|2525|8025|8026) '` et `ufw status | grep -E '10\.89\.2[56]\.|2525'` ne renvoient rien ;
-  - `postfix check` reste muet ; `postconf -M | grep -E '^(mailpit|vidange|amnesic)'` ne montre que `amnesic` et `amnesic_preprod` ; `postconf -P | grep soft_bounce` ne cite que `amnesic/unix/soft_bounce` et `amnesic_preprod/unix/soft_bounce`, à `yes` ;
+  - `postfix check` n'écrit que l'avertissement admis en [8.3](008-03-transport-lmtp-et-file.md) sur les sous-dossiers de `private/` ; `postconf -M | grep -E '^(mailpit|vidange|amnesic)'` ne montre que `amnesic` et `amnesic_preprod` ; `postconf -P | grep soft_bounce` ne cite que `amnesic/unix/soft_bounce` et `amnesic_preprod/unix/soft_bounce`, à `yes` ;
   - un vrai mail depuis Internet ([Partie 3](../../../docs/mailpit/03-test.md)) arrive dans l'API en quelques secondes ; `swaks --to x@gmail.com --quit-after RCPT` reçoit `550` ; un mail vers `preprod.test.mondomaine.fr` arrive dans l'API de préproduction ;
   - TLS : `openssl s_client -starttls smtp -connect mail.mondomaine.fr:25` donne `Verify return code: 0 (ok)` après le lancement manuel du crochet ;
   - un `POST /v1/health` avec l'ancien jeton `php-prod` reçoit `401`. On efface ensuite la variable qui le contenait ;
@@ -112,7 +112,7 @@ Le contrat `/v1` ne change pas ici : les changements visibles sont ceux de la li
 
 ## Critères d'acceptation
 
-- [ ] Préalables et décision notés, retrait annoncé à J-7, aucune fenêtre ouverte.
+- [ ] Préalables et décision notés, retrait annoncé au moins 7 jours avant, aucune fenêtre ouverte.
 - [ ] Ni unité, ni conteneur, ni volume, ni image, ni réseau, ni port Mailpit, en production comme en préproduction. `/etc/mailpit` et le kit de 9.2 sont supprimés.
 - [ ] `postconf` ne cite plus `mailpit` ; `soft_bounce=yes` est sur chaque service `amnesic*`.
 - [ ] `amnesic-cert-deploy.sh` est déclaré et essayé, l'ancien crochet supprimé, le certificat présenté valide.

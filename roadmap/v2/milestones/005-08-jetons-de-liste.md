@@ -51,7 +51,7 @@ Les jetons créés par Phoenix et ceux repris de la V1 sont indiscernables pour 
 
 ## Travail à réaliser
 
-1. **`Amnesic.Tokens.create/3`** (`list`, `creator`, `name`). Si [4.6](004-06-jetons-et-portee.md) l'a déjà écrite pour ses tests, on la reprend.
+1. **`Amnesic.Tokens.create/3`** (`list`, `creator`, `name`), écrite en [4.6](004-06-jetons-et-portee.md) avec cette signature. Cette étape y ajoute la transaction et le contrôle d'accès, et vérifie le reste :
    - Jeton : `"mpt_" <> Base.encode16(:crypto.strong_rand_bytes(24), case: :lower)`.
    - Empreinte : `:crypto.hash(:sha256, jeton) |> Base.encode16(case: :lower)`.
    - Indice : `binary_part(jeton, 0, 12)`. `created_at` vient de `Amnesic.Clock`.
@@ -66,17 +66,16 @@ Les jetons créés par Phoenix et ceux repris de la V1 sont indiscernables pour 
 2. **Nom** : `Amnesic.Text.trim/1` de [5.6](005-06-organisations-domaines-et-membres.md) (les six caractères de `trim` PHP, sans mise en minuscules), longueur en points de code (`Amnesic.Text.length/1`), 1 à 255. `Amnesic.Text.strip_nul/1` retire les NUL internes, que PostgreSQL refuse. Une valeur qui n'est pas de l'UTF-8 valide (`String.valid?/1`) reçoit le même refus que le nom vide. Aucun autre nettoyage : un nom de jeton n'est pas un nom d'équipe.
 3. **Lectures** : `Amnesic.Tokens.for_list/1` (jointure sur `users.username`, `ORDER BY id DESC`), `get_for_list/2` (`id` et `list_id`), `delete/1`.
 4. **Contrôleur** `AmnesicWeb.Dashboard.ListController` :
-   - action `create_token` : liste chargée en `:view` ([5.3](005-03-droits-et-perimetre.md)), nom validé, création, journal, secret posé dans `dashboard_sessions.one_time` sous la forme `{"kind": "new_token", "list_id": id, "token": "mpt_…"}` ([5.2](005-02-sessions-csrf-et-flash.md)), flash de succès, `303` vers `?tab=tokens` ;
+   - action `create_token` : liste chargée en `:view` ([5.3](005-03-droits-et-perimetre.md)), nom validé, création, journal, secret posé par `put_one_time/2` ([5.2](005-02-sessions-csrf-et-flash.md)) sous la forme `{"kind": "new_token", "list_id": id, "token": "mpt_…"}`, flash de succès, `303` vers `?tab=tokens` ;
    - action `delete_token` : `tokenId` par `\A[0-9]{1,10}\z`, puis `get_for_list/2`, puis `creator == user or Amnesic.Access.can_manage_team?/2`.
 5. **Affichage unique** dans `show` :
-   - toute requête non automatique prend la valeur `one_time` si elle est de type `new_token`, sans toucher à un mot de passe provisoire en attente ([5.9](005-09-utilisateurs-et-page-statut.md)) ;
+   - toute requête non automatique appelle `take_one_time(session, "new_token")` ([5.2](005-02-sessions-csrf-et-flash.md)), qui ne touche pas à un mot de passe provisoire en attente ([5.11](005-11-utilisateurs-et-bannissements.md)) ;
    - l'affichage se fait seulement si `list_id` correspond. Le reste est perdu, comme en V1 ;
-   - fonction de lecture et d'effacement à aligner avec `take_one_time` de [5.2](005-02-sessions-csrf-et-flash.md) (paramètre `kind`) ;
    - les requêtes Ecto qui écrivent ou lisent `one_time` passent `log: false`. Le module des journaux de [3.1](003-01-projet-configuration-et-journal.md) ne reçoit jamais le clair.
 6. **Exemple `curl`** :
    - `AmnesicWeb.Https.origin/1` de [3.2](003-02-https-en-tetes-et-ip-cliente.md) + `base_path` + `/v1/messages?address=…&limit=5` ;
    - adresse d'exemple calculée dans le contrôleur, depuis les entrées triées octet par octet de [5.7](005-07-equipes-listes-et-abonnements.md) ;
-   - rendu dans un composant `<.copy_field>` créé ici, au HTML de la V1 (`.copy-field`, `data-copy-source`, bouton `data-copy` et icônes `copy` / `check` de [5.1](005-01-gabarit-design-system-et-securite.md)), réutilisé par [5.9](005-09-utilisateurs-et-page-statut.md). `dashboard.js` copie le `textContent`, donc le texte décodé.
+   - rendu dans un composant `<.copy_field>` créé ici, au HTML de la V1 (`.copy-field`, `data-copy-source`, bouton `data-copy` et icônes `copy` / `check` de [5.1](005-01-gabarit-design-system-et-securite.md)), réutilisé par [5.11](005-11-utilisateurs-et-bannissements.md). `dashboard.js` copie le `textContent`, donc le texte décodé.
 7. **Gabarit HEEx** de l'onglet `tokens` et de la carte : textes, colonnes, étiquette « vous », confirmation et indice `…` repris mot pour mot. Dates par `AmnesicWeb.Format.date/1` de [5.1](005-01-gabarit-design-system-et-securite.md) (fuseau `API_TIMEZONE`, `—` si `nil`).
 8. **Pages retirées** : aucune route `/v1/app/tokens*`. La route attrape-tout de [5.1](005-01-gabarit-design-system-et-securite.md) rend le `404` sans journal.
 
@@ -97,16 +96,19 @@ Les jetons créés par Phoenix et ceux repris de la V1 sont indiscernables pour 
 
 - **HTTP portés** :
   - `testTeamMemberCreatesATokenForAList` : formats `mpt_[0-9a-f]{48}`, indice, étiquette « vous », portée par l'API ([4.6](004-06-jetons-et-portee.md)), refus `403` à une autre membre, suppression par le créateur puis par le manager. L'hôte `api.test` est gardé ; textes et `curl` comparés après décodage des entités ;
-  - `testATokenFollowsItsCreator` : test transversal. Il passe par les actions de [5.6](005-06-organisations-domaines-et-membres.md), [5.7](005-07-equipes-listes-et-abonnements.md) et [5.9](005-09-utilisateurs-et-page-statut.md) ; il n'est vert qu'une fois ces trois étapes livrées ;
+  - `testATokenFollowsItsCreator` : test transversal. Il passe par les actions de [5.6](005-06-organisations-domaines-et-membres.md), [5.7](005-07-equipes-listes-et-abonnements.md) et [5.11](005-11-utilisateurs-et-bannissements.md) ; il n'est vert qu'une fois ces trois étapes livrées ;
   - `testTokenExampleIsInHttpsBehindTheOvhFrontEnd` devient `test exemple en https derrière le proxy de confiance` : connexion en clair depuis une IP de `API_TRUSTED_PROXIES` avec `X-Forwarded-Proto: https` → `https://api.test/v1/messages?address=qa-essai@acme.test.fr&amp;limit=5`, aucun `http://api.test`. Variante avec `API_BASE_PATH=/mail` → `https://api.test/mail/v1/messages…` ;
   - `testTokensPagesNoLongerExist`.
 - **Contexte porté** de `TokenRepositoryTest`, selon la table de [4.6](004-06-jetons-et-portee.md) (`DataCase`, horloge figée) :
-  - `testCreateStoresOnlyTheHash` et `testFindAndForList`, sur `create/3` dans sa forme finale : format, empreinte, indice, horloge ; `for_list/1` (ordre, créateur, nom de 300 `é` coupé à 255) ; `get_for_list/2` d'une autre liste → `nil` ;
-  - `testRemovedFromATeamLosesItsTokensForTheTeamLists` (par `remove_team_member/2` de [5.7](005-07-equipes-listes-et-abonnements.md)) et `testDemotedSuperAdministratorKeepsOnlyTheTokensOfTeamsItStillSees` (par `set_role/2` de [5.9](005-09-utilisateurs-et-page-statut.md)). Ils ne sont verts qu'une fois 5.7 et 5.9 livrées.
+  - `testCreateStoresOnlyTheHash` et `testFindAndForList`, sur `create/3` avec son contrôle d'accès : format, empreinte, indice, horloge ; `for_list/1` (ordre, créateur, nom de 300 `é` coupé à 255) ; `get_for_list/2` d'une autre liste → `nil` ;
+  - `testRemovedFromATeamLosesItsTokensForTheTeamLists` (par `remove_team_member/2` de [5.7](005-07-equipes-listes-et-abonnements.md)) et `testDemotedSuperAdministratorKeepsOnlyTheTokensOfTeamsItStillSees` (par `set_role/2` de [5.11](005-11-utilisateurs-et-bannissements.md)). Ils ne sont verts qu'une fois 5.7 et 5.11 livrées.
 - **Nouveaux** :
   - rechargement de `?tab=tokens` → plus de jeton ; requête `?auto=1` avant la première page → le jeton s'affiche ensuite ; jeton de la liste A, page de la liste B → absent puis perdu ;
   - le cookie déchiffré ne contient pas `mpt_` ; `capture_log` de tout le parcours ne contient pas le clair ; `one_time` est vide après l'affichage ;
   - un mot de passe provisoire en attente n'est pas consommé par la page de liste ;
+  - secret absent si le cookie d'avant est rejoué ([5.2](005-02-sessions-csrf-et-flash.md)) ;
+  - bouton Copier (JS-COPY) dans un navigateur : le jeton et l'exemple `curl` arrivent dans le presse-papiers, scénario ajouté au job `dashboard-a11y` de [5.5](005-05-accueil-et-mails.md) ;
+  - contrôle de [5.3](005-03-droits-et-perimetre.md) sur `/lists/{id}/tokens`, marqué « vert à partir de 5.8 » ;
   - noms : `"  Projet  "` → `Projet` ; 255 `é` acceptés, 256 refusés ; NUL interne retiré ; octet `0xFF` refusé ;
   - `tokenId` `12345678901` → `404` ; jeton d'une autre liste → `404` ;
   - `RealDbCase`, `:db_reel` : 50 fois de suite, création d'un jeton pendant le retrait de son créateur de l'équipe → à la fin, aucun jeton dont le créateur ne voit plus l'équipe.
@@ -117,6 +119,7 @@ Les jetons créés par Phoenix et ceux repris de la V1 sont indiscernables pour 
 - [ ] Un jeton créé par Phoenix est accepté par l'API Phoenix. Un jeton V1 repris par [6.2](006-02-reprise-des-donnees.md) l'est aussi, et son indice s'affiche à l'identique.
 - [ ] Le clair n'apparaît qu'une fois, jamais dans le cookie ni dans le journal (tests).
 - [ ] Le test de course passe 50 fois de suite en CI.
+- [ ] L'outil de comparaison de [5.1](005-01-gabarit-design-system-et-securite.md) a été passé sur les pages de l'étape : chaque différence avec la V1 est couverte par le registre de [1.3](001-03-specification-du-contrat-v1.md), ou corrigée.
 - [ ] Écarts inscrits au registre de [001-03](001-03-specification-du-contrat-v1.md) : EC-29 (nom : NUL, UTF-8), EC-28 (course fermée).
 
 ## Points d'attention
@@ -126,5 +129,5 @@ Les jetons créés par Phoenix et ceux repris de la V1 sont indiscernables pour 
 - **Ordre des verrous.** `FOR SHARE` sur `users`, `organization_members` et `team_members` est compatible avec l'ordre organisation → équipe → liste de [5.6](005-06-organisations-domaines-et-membres.md) et [5.7](005-07-equipes-listes-et-abonnements.md) : la création ne verrouille ni l'organisation ni la liste.
 - **Seau de requêtes.** Un nouveau jeton part avec un seau plein ([4.7](004-07-limite-de-requetes.md)). Recréer des jetons contourne donc la limite, comme en V1.
 - **« Dernière utilisation »** n'est écrite qu'une fois par minute au plus ([4.6](004-06-jetons-et-portee.md)) : la colonne peut retarder d'une minute.
-- **Super administrateur hors de l'équipe.** Son jeton vit tant qu'il reste super administrateur ; rétrogradé, il le perd ([5.9](005-09-utilisateurs-et-page-statut.md)).
+- **Super administrateur hors de l'équipe.** Son jeton vit tant qu'il reste super administrateur ; rétrogradé, il le perd ([5.11](005-11-utilisateurs-et-bannissements.md)).
 - **Échappement.** HEEx écrit `'` en `&#39;` (à vérifier), la V1 le laissait tel quel dans l'exemple. Les tests comparent après décodage. Le texte copié est identique.

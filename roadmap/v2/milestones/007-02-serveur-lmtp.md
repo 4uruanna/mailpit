@@ -11,7 +11,7 @@ Le relais reçoit les mails de Postfix en LMTP (RFC 2033) sur une socket Unix r�
 Il n'y a ni LMTP ni Postfix en V1 :
 - Mailpit reçoit directement en SMTP sur le port 25, derrière la box (C-SMTP) ;
 - il range un mail par transaction, quel que soit le nombre de destinataires, et ne rebondit jamais (C-SMTP) ;
-- aucune limite de taille n'est configurée ; la limite de destinataires propre à Mailpit (`MP_SMTP_MAX_RECIPIENTS`, 100 à notre connaissance) est à vérifier. En V2, Postfix limite à `smtpd_recipient_limit = 1000` destinataires et `message_size_limit = 52428800` octets ([8.5](008-05-limites-et-protections.md)), et la limite de destinataires du transport garde une transaction entière ([8.3](008-03-transport-lmtp-et-file.md)).
+- aucune limite n'est configurée, mais Mailpit a les siennes par défaut : 100 destinataires (`MP_SMTP_MAX_RECIPIENTS`), et 50 Mio par mail en v1.35.1 (relevées en [1.5](001-05-corpus-mime-de-reference.md)). En V2, Postfix limite à `smtpd_recipient_limit = 1000` destinataires et `message_size_limit = 52428800` octets ([8.5](008-05-limites-et-protections.md)), et la limite de destinataires du transport garde une transaction entière ([8.3](008-03-transport-lmtp-et-file.md)).
 
 Côté relais PHP, le seul point d'entrée est `POST /hook` ([`Receiver.php`](../../../relay/src/Receiver.php), [`public/index.php`](../../../relay/public/index.php)). C'est un signal sans contenu, non authentifié mais inoffensif, et non exposé (R-RCV-01, R-SEC-07). Le relais V2 reçoit au contraire le contenu complet : son entrée doit être fermée à tout autre processus que Postfix.
 
@@ -28,9 +28,10 @@ L'arrêt du relais PHP peut tomber au milieu d'un envoi sans perte ; au pire, un
    - au démarrage, si `RELAY_LMTP_SOCKET` existe et qu'une connexion y répond, le relais s'arrête (`un autre relais utilise déjà cette base : arrêt`, [7.1](007-01-application-configuration-et-deploiement.md)). Si elle ne répond pas, le fichier périmé est supprimé ;
    - la socket est créée en 0660 et son groupe passe à `postfix` par `File.chgrp/2`. Le relais est membre de ce groupe par `GroupAdd=`, ce qui suffit sans capacité (à vérifier, E2) ;
    - le dossier `/var/spool/postfix/private/amnesic-relay/` (`amnesic-relay-preprod/` pour la préproduction) est créé sur l'hôte : propriétaire l'UID fixe de l'image, groupe `postfix`, mode `2750`. Le bit setgid sert de filet si `File.chgrp/2` échoue. Le dossier est monté seul dans le conteneur, jamais tout `private/` ;
+   - quand la socket écoute, le relais écrit la ligne de démarrage composée en [7.1](007-01-application-configuration-et-deploiement.md), avec les compteurs de la file ;
    - on ne monte pas le fichier de la socket lui-même : il est recréé à chaque démarrage, et un montage de fichier ne suivrait pas le nouveau (à vérifier) ;
    - transport côté Postfix, posé en [8.3](008-03-transport-lmtp-et-file.md) : `amnesic:unix:private/amnesic-relay/lmtp` (`amnesic_preprod:unix:private/amnesic-relay-preprod/lmtp`), chemin relatif au dossier de file, valable avec ou sans chroot (à vérifier, E2).
-3. **Repli TCP**, seulement si E2 échoue ([D21](001-01-decisions-architecture.md)) :
+3. **Repli TCP**, seulement si E2 échoue ; si E2 réussit, ce point est retiré ([D21](001-01-decisions-architecture.md)) :
    - `RELAY_LMTP_TCP` est l'adresse d'écoute dans le conteneur (`0.0.0.0:2424`) ; le Quadlet ne publie que `PublishPort=127.0.0.1:2424:2424` ;
    - le relais annonce `AUTH PLAIN` et exige `RELAY_LMTP_PASSWORD` avant `MAIL` ;
    - côté Postfix, pour ce repli seulement ([8.3](008-03-transport-lmtp-et-file.md)) : `lmtp_sasl_auth_enable = yes`, `lmtp_sasl_password_maps`, `lmtp_sasl_mechanism_filter = plain` et `lmtp_sasl_security_options = noanonymous`. Le client SASL et le module PLAIN doivent être installés côté Postfix (paquet Debian à vérifier) ;
@@ -55,7 +56,7 @@ L'arrêt du relais PHP peut tomber au milieu d'un envoi sans perte ; au pire, un
    - plusieurs transactions peuvent se suivre sur une connexion (`RSET`, cache de connexions de Postfix, à vérifier).
 6. **`DATA`** :
    - corps lu en mode brut, sans découpe par ligne. Un petit automate reconnaît `CRLF.CRLF` et retire le point de bourrage en tête de ligne, même à cheval sur deux paquets. Les octets sont gardés tels quels (CRLF, 8 bits, longues lignes) ; c'est le « brut » de [D9](001-01-decisions-architecture.md), `Received` de Postfix compris ;
-   - le corps est gardé en mémoire comme une liste des morceaux reçus, sans copie en un seul binaire ; sa taille et son SHA-256 sont calculés au fil de l'eau. Rien n'est écrit sur disque ;
+   - le corps est gardé en mémoire comme une liste des morceaux reçus, sans copie en un seul binaire avant l'insertion en base (point 8) ; sa taille et son SHA-256 sont calculés au fil de l'eau. Rien n'est écrit sur disque ;
    - au-delà de `RELAY_LMTP_MAX_SIZE`, la lecture continue jusqu'à la fin sans rien garder. Chaque destinataire reçoit alors `451 4.3.0 message trop gros pour le relais`, et un ERROR est journalisé ;
    - `DATA` sans destinataire accepté (possible avec `PIPELINING`) reprend le code donné aux `RCPT` (`452 4.3.1` ou `451 4.3.0`), et non `554` ;
    - à la fin, `AmnesicRelay.Queue.commit/2` reçoit le corps et l'enveloppe (`MAIL FROM`, `RCPT TO` dans l'ordre, `XFORWARD`). La session attend sa réponse, la répète pour chaque destinataire accepté, puis lâche le corps :
@@ -72,7 +73,7 @@ L'arrêt du relais PHP peut tomber au milieu d'un envoi sans perte ; au pire, un
 8. **Délais et sessions**, compatibles avec le client LMTP de Postfix (`lmtp_data_done_timeout` à 600 s par défaut, les autres à 300 s ou moins, à vérifier) :
    - 300 s d'inactivité entre deux commandes, puis fermeture sans réponse ; 180 s sans octet pendant `DATA`, puis fermeture ;
    - délai de garde de 300 s sur `commit/2`, puis `451 4.3.0`. Si la transaction aboutit quand même, la livraison suivante est reconnue comme doublon ([7.3](007-03-file-d-attente-postgresql.md)) ;
-   - au plus 8 sessions simultanées (constante) : chaque corps reste en mémoire jusqu'à sa validation, soit au pire 8 × `RELAY_LMTP_MAX_SIZE` (environ 430 Mo), sous le seuil de 1 Gio de la BEAM (à confirmer par E3). Au-delà, `421 4.3.2 trop de connexions`. Les limites de concurrence de [8.3](008-03-transport-lmtp-et-file.md) (`amnesic_destination_concurrency_limit = 4`, `amnesic_preprod_destination_concurrency_limit = 2`) doivent rester en dessous de ces 8 sessions.
+   - au plus 8 sessions simultanées (constante) : chaque corps reste en mémoire jusqu'à sa validation, soit au pire 8 × `RELAY_LMTP_MAX_SIZE` (environ 430 Mo). S'y ajoute la copie en un seul binaire que Postgrex demande à l'insertion, une à la fois ([7.3](007-03-file-d-attente-postgresql.md), point 3) : environ 485 Mo au total, sous le seuil de 1 Gio de la BEAM (à confirmer par E3). Au-delà, `421 4.3.2 trop de connexions`. Les limites de concurrence de [8.3](008-03-transport-lmtp-et-file.md) (`amnesic_destination_concurrency_limit = 4`, `amnesic_preprod_destination_concurrency_limit = 2`) doivent rester en dessous de ces 8 sessions.
 9. **Arrêt propre** (`AmnesicRelay.Lmtp` est arrêté en premier, [7.1](007-01-application-configuration-et-deploiement.md)) :
    - l'écoute est fermée et le fichier de la socket supprimé ; Postfix reporte les nouveaux mails ;
    - une session entre deux commandes reçoit `421 4.3.2 arret du relais, nouvel essai plus tard` ;
@@ -87,9 +88,9 @@ L'arrêt du relais PHP peut tomber au milieu d'un envoi sans perte ; au pire, un
 | Mailpit ne rebondit jamais (C-SMTP) | aucune réponse `5xx` dans la session, même base indisponible ou pleine ([D8](001-01-decisions-architecture.md)) | préservé |
 | Toute partie locale d'un domaine accepté est reçue | toute adresse est acceptée ; le tri reste dans Postfix | préservé |
 | Un mail par transaction, quel que soit le nombre de destinataires | même réponse et même ID pour tous les destinataires | préservé |
-| Arrêt à tout moment sans perte, au pire un doublon (R-PROC-07) | `250` seulement après le `COMMIT` ; coupure avant la réponse, puis relivraison | préservé, sauf coupure entre deux réponses de destinataires : un mail de plus, avec un autre ID (EC-30 du registre de [1.3](001-03-specification-du-contrat-v1.md)) |
-| Point d'entrée non exposé (R-SEC-07) | socket Unix 0660, groupe `postfix` ; repli TCP sur `127.0.0.1` avec secret | adapté : l'entrée porte du contenu |
-| Aucune limite de taille configurée (C-SMTP) | `message_size_limit` de Postfix, 50 Mo ([8.5](008-05-limites-et-protections.md), [D29](001-01-decisions-architecture.md)) ; `RELAY_LMTP_MAX_SIZE` au-dessus, aucun `SIZE` annoncé | écart porté par Postfix (EC-16) |
+| Arrêt à tout moment sans perte, au pire un doublon (R-PROC-07) | `250` seulement après le `COMMIT` ; coupure avant la réponse, puis relivraison | préservé |
+| Point d'entrée non exposé (R-SEC-07) | socket Unix 0660, groupe `postfix` ; si E2 échoue, TCP sur `127.0.0.1` avec secret | adapté : l'entrée porte du contenu |
+| Aucune limite de taille configurée (C-SMTP) ; 50 Mio par défaut dans Mailpit v1.35.1 | `message_size_limit` de Postfix, 50 Mo aussi ([8.5](008-05-limites-et-protections.md), [D29](001-01-decisions-architecture.md)) ; `RELAY_LMTP_MAX_SIZE` au-dessus, aucun `SIZE` annoncé | même limite, portée par Postfix (EC-16) |
 
 ## Tests
 
@@ -109,12 +110,13 @@ L'arrêt du relais PHP peut tomber au milieu d'un envoi sans perte ; au pire, un
   - file pleine : `452 4.3.1` à chaque `RCPT` et à `DATA` ; base indisponible : `451 4.3.0` ; PostgreSQL sans place à la validation : `452 4.3.1` ;
   - message trop gros : `451 4.3.0` après la fin des données, corps lâché ;
   - `XFORWARD` rangé dans l'enveloppe ; doublon : `250` sans écriture ;
-  - coupure après la première de deux réponses `250`, puis relivraison au seul second destinataire : premier mail intact, un mail de plus avec un autre ID (EC-30, mesuré de bout en bout en [7.10](007-10-tests-et-ci.md)) ;
+  - coupure après la première de deux réponses `250`, puis relivraison au seul second destinataire : `250` avec le même ID, un seul mail dans la file (rejoué de bout en bout en [7.10](007-10-tests-et-ci.md)) ;
   - neuvième session : `421 4.3.2` ;
+  - ligne de démarrage écrite quand la socket écoute ;
   - socket périmée supprimée, second relais refusé, droits 0660 et groupe ;
   - arrêt : session inactive, puis `421 4.3.2` ; `DATA` en cours, puis fin normale ou coupure ;
-  - repli TCP : sans `AUTH` ou avec un mauvais secret, `421` et jamais `535`.
-- **Manuel** sur la machine : `swaks --protocol LMTP --socket …` et `--pipeline` contre l'instance de préproduction.
+  - repli TCP, seulement si E2 échoue : sans `AUTH` ou avec un mauvais secret, `421` et jamais `535`.
+- **Manuel** sur la machine, contre l'instance de préproduction : [7.11](007-11-installation-et-mise-en-service.md).
 - **Bout en bout avec Postfix**, journal `status=sent (250 2.0.0 <ID> …)`, et « relais forcé en erreur, zéro rebond » : [7.10](007-10-tests-et-ci.md).
 
 ## Critères d'acceptation
@@ -122,8 +124,8 @@ L'arrêt du relais PHP peut tomber au milieu d'un envoi sans perte ; au pire, un
 - [ ] Implémentation choisie et consignée dans 001-01, avec le résultat de E1.
 - [ ] Les cas portés de E1 passent en CI (`v2-relay`) ; le cas de 50 Mo passe en `:lent`.
 - [ ] Le test de propriété « jamais de `5xx` » tourne en CI avec au moins 1000 suites générées.
-- [ ] Mémoire mesurée avec E3 : 8 mails de 50 Mo reçus en même temps restent sous 1 Gio pour la BEAM, et aucun corps ne reste en mémoire après sa réponse.
-- [ ] Socket créée en 0660, groupe `postfix`, dans le dossier monté ; aucun port publié hors repli.
+- [ ] Mémoire mesurée avec E3 : 8 mails de 50 Mo reçus en même temps restent sous 1 Gio pour la BEAM, copie de l'insertion comprise, et aucun corps ne reste en mémoire après sa réponse.
+- [ ] Socket créée en 0660, groupe `postfix`, dans le dossier monté ; aucun port publié, sauf repli TCP si E2 échoue.
 - [ ] `SIGTERM` pendant une session inactive donne `421 4.3.2`, sans mail perdu ni accepté deux fois.
 
 ## Points d'attention

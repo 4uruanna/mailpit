@@ -1,6 +1,6 @@
 # Étape 6.2 — Reprise des données
 
-> **Jalon** : [Jalon 6 — Bascule de l'API vers Phoenix](006-bascule-de-l-api.md) · **Dépend de** : [6.1](006-01-preparation-de-la-v1.md), [2.4 — Serveur PostgreSQL](002-04-serveur-postgresql.md), [3.4 — Schéma PostgreSQL](003-04-schema-postgresql.md), [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md), [3.7 — Commandes de release](003-07-commandes-de-release.md), [3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md), [3.9](003-09-release-proxy-tls-et-preproduction.md), [4.6](004-06-jetons-et-portee.md), [5.4](005-04-connexion-inscription-et-mots-de-passe.md), essais E3, E5 et E6 de [1.2](001-02-essais-de-faisabilite.md) · **Taille** : L
+> **Jalon** : [Jalon 6 — Bascule de l'API vers Phoenix](006-bascule-de-l-api.md) · **Dépend de** : [6.1](006-01-preparation-de-la-v1.md), [2.4 — Serveur PostgreSQL](002-04-serveur-postgresql.md), [3.4 — Schéma PostgreSQL](003-04-schema-postgresql.md), [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md), [3.7 — Commandes de release](003-07-commandes-de-release.md), [3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md), [3.10](003-10-deploiement-et-instance-de-production.md), [4.6](004-06-jetons-et-portee.md), [5.4](005-04-connexion-inscription-et-mots-de-passe.md), essais E3, E5 et E6 de [1.2](001-02-essais-de-faisabilite.md) · **Taille** : L
 
 ## Objectif
 
@@ -21,16 +21,16 @@ Les identifiants sont conservés. Les jetons `mpt_…` et les mots de passe rest
   - tables renommées et table de correspondance publiée dans `v2/api` ([3.4](003-04-schema-postgresql.md)), où `storage_path` est remplacé par le contenu de `part_contents` ;
   - contenu des pièces en `bytea` dans `part_contents`, écrit et lu par le seul module `Amnesic.PartStore` ([3.5](003-05-pieces-jointes-en-postgresql.md)), sous la forme retenue par E3 (une ligne par pièce, ou blocs de 1 Mio) ;
   - `fix-sequences.sql` ([3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) ; rôles `amnesic_owner`, `amnesic_app` et leurs équivalents `amnesic_preprod_*` ([2.4](002-04-serveur-postgresql.md)) ;
-  - instance `amnesic-api` installée, base `amnesic` migrée, unité arrêtée ([3.9](003-09-release-proxy-tls-et-preproduction.md)).
+  - instance `amnesic-api` installée, base `amnesic` migrée, unité arrêtée ([3.10](003-10-deploiement-et-instance-de-production.md)).
 
 ## Travail à réaliser
 
 1. **Modules et commandes.**
    - `Amnesic.V1.Mapping` (la table de 3.4, sous forme de code) ; `Amnesic.V1.Reader` (lecture des `.jsonl` en flux, vérification des comptages et SHA-256 du manifeste, arrêt au premier écart) ; `Amnesic.V1.Check`, `Amnesic.V1.Import`, `Amnesic.V1.Verify`.
    - `check-v1 <dossier>`, `import-v1 <dossier> [--mails=copie|rejeu|aucun] [--reset]` et `verify-v1 <dossier>` s'ajoutent à `Amnesic.Release` ([3.7](003-07-commandes-de-release.md)).
-   - Lancement par `podman run --rm` de l'image, comme `migrate` ([3.9](003-09-release-proxy-tls-et-preproduction.md)) : rôle `*_owner` de la base visée, `/run/postgresql` monté, dossier d'export monté en lecture seule. L'unité de l'instance visée est arrêtée.
-   - `import-v1` rejoue d'abord les contrôles **B** du point 3 sur l'export reçu (sauf les hachés, coûteux) et s'arrête au premier. Il refuse une base qui contient déjà un mail ou un compte. `--reset` vide les tables et suit la liste blanche de `mix contract.seed` ([4.11](004-11-compatibilite-sdk-et-parite.md)) : `amnesic_contract` (CI et poste) et `amnesic_preprod`, jamais `amnesic`.
-2. **Zone de transit.** Chargement brut des `.jsonl` dans un schéma `v1_staging`, par `COPY … FROM STDIN` (à vérifier avec Postgrex dans une commande de release ; sinon `INSERT` par paquets de 1000). Les contrôles deviennent des requêtes SQL. Le schéma est recréé à chaque lancement et supprimé en fin d'import.
+   - Lancement par la commande `podman run` complète de [3.10](003-10-deploiement-et-instance-de-production.md) (point 3), telle quelle : fichier d'environnement et tous les secrets de l'instance visée, `DATABASE_URL` du rôle `*_owner`, `/run/postgresql` monté. S'y ajoute le dossier d'export, monté en lecture seule ; la commande voulue remplace `/app/bin/migrate`. L'unité de l'instance visée est arrêtée.
+   - `import-v1` rejoue d'abord les contrôles **B** du point 3 sur l'export reçu (sauf les hachés, coûteux) et s'arrête au premier. Il refuse une base qui contient déjà un mail ou un compte. `--reset` vide les tables et suit la liste blanche de `mix contract.seed` ([4.1](004-01-authentification-du-relais.md)) : `amnesic_contract` (CI et poste) et `amnesic_preprod`, jamais `amnesic`.
+2. **Zone de transit.** Chargement brut des `.jsonl` dans un schéma `v1_staging`, par `COPY … FROM STDIN` (à vérifier avec Postgrex dans une commande de release ; sinon `INSERT` par paquets de 1000). Les contrôles deviennent des requêtes SQL. Le schéma est recréé à chaque lancement. Chaque commande qui le charge le supprime à la fin, même en cas d'erreur : `check-v1`, lancé sans import, ne laisse donc aucune donnée de production dans la base (R1).
 3. **Contrôles (`check-v1`).** Rapport `rapport-check.md`. Code de sortie 1 s'il y a au moins un bloquant (**B**). Les points signalés (**S**) sont acceptés nommément au go/no-go de [6.4](006-04-recette-de-preproduction.md).
 
    | Contrôle | Gravité | Traitement |
@@ -47,21 +47,21 @@ Les identifiants sont conservés. Les jetons `mpt_…` et les mots de passe rest
    | Motifs à plusieurs jokers (PAT-07) | S | Importés tels quels, compris par 3.3 |
    | Préfixes qui se recouvrent ([5.7](005-07-equipes-listes-et-abonnements.md)), plus de 20 domaines, plus de 255 adresses par liste | S | Importés, signalés aux administrateurs |
    | Membre d'équipe hors de l'organisation ([5.3](005-03-droits-et-perimetre.md)) ; mail sans corps (ni texte ni HTML) | S | Compté ; importé |
-   | Haché différent de `^\$2y\$\d{2}\$[./A-Za-z0-9]{53}$` | S | Compte importé, connexion impossible : mot de passe provisoire donné après la bascule par un super administrateur ([5.9](005-09-utilisateurs-et-page-statut.md)), ou `create-admin` pour un super administrateur ([3.7](003-07-commandes-de-release.md)) ; propriétaire prévenu |
+   | Haché différent de `^\$2y\$\d{2}\$[./A-Za-z0-9]{53}$` | S | Compte importé, connexion impossible : mot de passe provisoire donné après la bascule par un super administrateur ([5.11](005-11-utilisateurs-et-bannissements.md)), ou `create-admin` pour un super administrateur ([3.7](003-07-commandes-de-release.md)) ; propriétaire prévenu |
    | Coût différent de 12 | S | Réhaché à la connexion |
    | Hachés réels ([D17](001-01-decisions-architecture.md)) : chaque haché conforme, réécrit en `$2b$`, passe `Amnesic.Accounts.Password.verify/2` avec un mot de passe faux (`false`, sans exception) ; sur l'export de la répétition de [6.4](006-04-recette-de-preproduction.md), le compte témoin créé en V1 avant l'export, comme pour E5, passe avec son vrai mot de passe, lu sur l'entrée standard | B | D17 à reprendre avant tout go : critère « hachés `$2y$` réels vérifiés » de [1.7](001-07-strategie-de-bascule-et-communication.md) |
    | Formats : ID Mailpit, PartID, `token_hash` (64 hexadécimaux), indice ; longueur au-delà d'un `varchar(n)` V2, en points de code | B | Correction en V1 |
-   | Pièce `stored` sans fichier dans le miroir, ou taille ou SHA-256 différents | S | Pièce importée en `pending`, mail incomplet, ID listé pour un rejeu ciblé |
+   | Pièce `stored` sans fichier dans le miroir, ou taille ou SHA-256 différents | S | Pièce importée en `pending`, mail incomplet, ID listé pour le rejeu ciblé (point 6 du J0 de [6.5](006-05-bascule-de-production.md)) |
    | `completed_at` incohérent avec l'état des pièces | S | Recalculé |
 
 4. **Import des lignes (`import-v1`)**, dans une seule transaction avec le contenu des pièces (point 5) :
    - ordre : `users`, `organizations`, `organization_domains`, `organization_members`, `teams`, `team_members`, `lists`, `list_addresses`, `list_subscribers`, `tokens`, `login_blocks`, `messages`, `message_recipients`, `parts`, puis `part_contents` ;
    - identifiants conservés : `OVERRIDING SYSTEM VALUE` si les colonnes sont `GENERATED ALWAYS` (à vérifier sur les migrations de 3.4) ;
-   - rétention appliquée avec les valeurs du manifeste (0 = sans limite, comme en V1), qui doivent être égales à `API_MAX_AGE_DAYS` et `API_MAX_MESSAGES` de l'instance visée, sinon arrêt. On garde les mails dont `created_at` ≥ maintenant − `max_age_days`, puis les `max_messages` plus récents par `id`, avec leurs enfants. Le premier passage de maintenance n'a alors presque rien à supprimer (MNT-09 évité) ;
+   - rétention appliquée avec les valeurs du manifeste (0 = sans limite, comme en V1), qui doivent être égales à `API_MAX_AGE_DAYS` et `API_MAX_MESSAGES` de l'instance visée, sinon arrêt. Une seule **date de coupure** sert à `import-v1` et à `verify-v1` : la date de l'export, lue dans le manifeste, jamais l'heure du lancement. On garde les mails dont `created_at` ≥ date de coupure − `max_age_days`, puis les `max_messages` plus récents par `id`, avec leurs enfants. Un mail qui atteint 7 jours entre l'export et la vérification ne crée ainsi aucun écart ; la maintenance le supprimera. Le premier passage de maintenance n'a alors presque rien à supprimer (MNT-09 évité) ;
    - conversions de [3.4](003-04-schema-postgresql.md) : `DATETIME(6)` → `timestamptz` UTC, `JSON` → `jsonb` après `strip_nul`, `TINYINT(1)` → `boolean` ; colonne V1 `storage_path` abandonnée ;
    - hachés copiés tels quels en `$2y$`. `Amnesic.Accounts.Password.verify/2` les réécrit avant vérification et les réhache en `$2b$` à la connexion ([5.4](005-04-connexion-inscription-et-mots-de-passe.md), [D17](001-01-decisions-architecture.md)). Le retour arrière en est plus simple ;
    - jetons : `token_hash`, indice, nom, créateur et `last_used_at` copiés ; `rate_remaining` à NULL ; `token_refill` vide, donc seaux pleins ([4.7](004-07-limite-de-requetes.md)) ;
-   - **non repris** : sessions ([D22](001-01-decisions-architecture.md)), donc tout le monde se reconnecte ; `login_attempts`, `health_pings`, `token_refill` ; blocages échus (les bannissements et les blocages en cours sont gardés) ;
+   - **non repris** : sessions ([D22](001-01-decisions-architecture.md)), donc tout le monde se reconnecte ; `login_attempts`, `health_pings`, `token_refill` ; blocages échus à la date de coupure (les bannissements et les blocages en cours sont gardés) ;
    - destinataires copiés tels quels, puis comparés à ceux que [4.3](004-03-enregistrement-idempotent.md) calcule depuis le JSON du mail (normalisation de [3.3](003-03-objets-valeur-et-parseurs.md)) ; chaque différence est comptée (S) ;
    - après la transaction : `fix-sequences.sql` ([3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) ; `Amnesic.Tokens.delete_where_creator_lost_access/1` pour chaque compte ([4.6](004-06-jetons-et-portee.md)), nombre rapporté (0 attendu) ; `ANALYZE`.
 5. **Pièces en base** (`--mails=copie`), dans la transaction du point 4 :
@@ -78,17 +78,21 @@ Les identifiants sont conservés. Les jetons `mpt_…` et les mots de passe rest
    | **C — aucun** | Rien des 7 derniers jours | Annonce spécifique | Dernier recours, décidé au go/no-go |
 
 7. **Vérification (`verify-v1`)** :
-   - par table, comptage V2 = comptage de l'export, moins les filtres documentés (rétention, enfants écartés, blocages échus) ;
+   - par table, comptage V2 = comptage de l'export, moins les filtres documentés (rétention et blocages échus à la date de coupure du point 4, enfants écartés) ;
    - sommes `md5(string_agg(… ORDER BY id))` sur les colonnes clés (`id`, `public_id`, `created_at` à la ms, `token_hash`, `password_hash`), calculées côté transit et côté tables finales ;
    - pour chaque pièce `stored`, SHA-256 recalculé dans PostgreSQL (`encode(sha256(…), 'hex')` sur le contenu de `part_contents`, réassemblé dans l'ordre si E3 a retenu les blocs) égal à `parts.sha256` ;
-   - `verify-v1 --http`, joué une fois l'unité démarrée (point 5 du J0 de [6.5](006-05-bascule-de-production.md)) : 20 mails tirés au hasard, la réponse de `GET /v1/messages/{id}` comparée aux colonnes de l'export, `parts` comprises (`part_id`, `kind`, `file_name`, `content_type`, `content_id`, `size`, `status`). Aucune route `/v1` ne sert le contenu d'une pièce ([3.5](003-05-pieces-jointes-en-postgresql.md), [4.8](004-08-routes-developpeurs.md)) : il est prouvé par la puce précédente, et une pièce est téléchargée depuis le Dashboard en [6.4](006-04-recette-de-preproduction.md) et au point 5 du J0 de 6.5 ;
+   - `verify-v1 --http`, joué une fois l'unité démarrée (point 5 du J0 de [6.5](006-05-bascule-de-production.md)) : 20 mails tirés au hasard parmi ceux de moins de 6 jours, que la maintenance de Phoenix, déjà en marche, ne supprime pas, et sans pièce importée en `pending` ; la réponse de `GET /v1/messages/{id}` comparée aux colonnes de l'export, `parts` comprises (`part_id`, `kind`, `file_name`, `content_type`, `content_id`, `size`, `status`). Aucune route `/v1` ne sert le contenu d'une pièce ([3.5](003-05-pieces-jointes-en-postgresql.md), [4.8](004-08-routes-developpeurs.md)) : il est prouvé par la puce précédente, et une pièce est téléchargée depuis le Dashboard en [6.4](006-04-recette-de-preproduction.md) et au point 5 du J0 de 6.5 ;
    - il est lancé comme au point 1, dossier d'export monté, mais par `podman run --rm --network mailpit --add-host api.mondomaine.fr:host-gateway` (repli : IP locale fixe de la machine, comme à J-1 en 6.5). Sur le réseau Podman par défaut, absent de `API_RELAY_ALLOWED_IPS` (`10.89.25.0/24`), le jeton recevrait `403` ([4.6](004-06-jetons-et-portee.md)) ; sans `--add-host`, `api.mondomaine.fr` mène encore à OVH, qui sert les `GET` en `read-only`. Jeton : `contrat`, passé par `--env CONTRACT_RELAY_TOKEN` (nom seul, valeur prise dans l'environnement). Le rapport note l'empreinte SHA-256 du certificat présenté, qui doit être celle de `/etc/letsencrypt/live/api.mondomaine.fr/cert.pem` ([3.9](003-09-release-proxy-tls-et-preproduction.md)) : sinon, le contrôle est nul ;
-   - rapport `rapport-reprise.md` : durée de chaque phase, comptages, place prise, liste des points S. Il est joint au journal de bascule (R11).
+   - rapport `rapport-reprise.md` : date de coupure, durée de chaque phase, comptages, place prise, liste des points S. Il est joint au journal de bascule (R11).
 8. **Mesure en préproduction**, sur un export réel de production (R1 : accès restreint, purge après [6.4](006-04-recette-de-preproduction.md)) :
    - l'unité `amnesic-api-preprod` reçoit, le temps de la mesure, `API_MAX_AGE_DAYS` et `API_MAX_MESSAGES` égaux au manifeste, sinon `import-v1` s'arrête ; elle revient ensuite à `API_MAX_MESSAGES=512` ([3.9](003-09-release-proxy-tls-et-preproduction.md)). La base `amnesic_preprod` est amorcée : l'import s'y fait avec `--reset` ;
-   - on chronomètre le delta `lftp`, puis `check-v1`, `import-v1`, `verify-v1` et le premier passage de maintenance ([3.6](003-06-retention-et-maintenance.md)) ; le gel annoncé vaut au moins 1,5 fois le total ;
+   - on chronomètre le delta `lftp`, puis `check-v1`, `import-v1`, `verify-v1` et le premier passage de maintenance ([3.6](003-06-retention-et-maintenance.md)) ; ces durées ne sont qu'une partie du gel, défini en [6.5](006-05-bascule-de-production.md) (point 4) et mesuré en entier en [6.4](006-04-recette-de-preproduction.md) ;
    - on mesure la place : export et miroir (`du -sh`), `pg_database_size('amnesic_preprod')` avant et après, WAL écrit (`pg_wal_lsn_diff` entre deux `pg_current_wal_lsn()`), et l'espace libre qui reste sur la machine ([2.1](002-01-etat-des-lieux-et-socle-du-serveur.md)).
-9. **Contrôle hebdomadaire**, dès que `check-v1` existe et jusqu'au go : `check-v1` sur un export frais, route d'export ouverte le temps de l'extraction ([6.1](006-01-preparation-de-la-v1.md)), export effacé après le contrôle (R1). Les points B sont corrigés en V1 par leurs propriétaires bien avant le go.
+9. **Trois passages de `check-v1` avant le go**, chacun sur un export frais, route d'export ouverte le temps de l'extraction ([6.1](006-01-preparation-de-la-v1.md)), export effacé après le contrôle (R1) :
+   - dès que `check-v1` existe, puis à J-14 : les seules tables de configuration (`pull-v1 tables --tables=config`), qui portent les doublons de noms à faire corriger. `check-v1` ne joue alors que les contrôles de ces tables ; `import-v1` refuse un tel export ;
+   - à J-2 : l'export complet.
+
+   Les points B sont corrigés en V1 par leurs propriétaires avant le go.
 
 ## Comportements à préserver
 
@@ -101,7 +105,7 @@ Les identifiants sont conservés. Les jetons `mpt_…` et les mots de passe rest
 | Mot de passe valide, réhachage à la connexion (DAT-USR-05) | `$2y$` accepté, `$2b$` après la connexion | Exploitation (README) : format stocké ([D17](001-01-decisions-architecture.md)) |
 | Sessions du Dashboard | Non reprises | EC-24 ([D22](001-01-decisions-architecture.md)) ; annoncé |
 | Mails supprimés restent supprimés (DAT-DEL) | Identique en voie A | Réapparition en voie B |
-| Rétention 7 jours / 4096 mails | Appliquée à l'import | — |
+| Rétention 7 jours / 4096 mails | Appliquée à l'import, à la date de l'export | — |
 | Bannissements et blocages en cours (DAT-LOGIN-03) | Gardés jusqu'à leur échéance | — |
 | Tentatives de connexion, pings des 48 h | Remis à zéro ; page Statut vide jusqu'au premier ping (30 s) | Mineur, annoncé |
 | Adresses comparées sans accents (DAT-VIS-04) | Comparées exactement ([D6](001-01-decisions-architecture.md)) | EC-05 ; listes concernées signalées |
@@ -112,7 +116,9 @@ Les identifiants sont conservés. Les jetons `mpt_…` et les mots de passe rest
 - **CI de `v2/api`** (ExUnit, PostgreSQL 17) :
   - `Amnesic.V1.MappingTest` lit [`schema.sql`](../../../api/sql/schema.sql) : chaque colonne V1 est reprise ou ignorée explicitement ; toute dérive de la V1 casse le test ;
   - export miniature dans `test/fixtures/v1-export/`, miroir de pièces compris, avec un cas par contrôle (`Dev` / `dév`, NUL, JSON invalide, haché `$2x$`, orphelin, domaine `a_b.fr`, préfixes qui se recouvrent, `cafe` / `café`, fichier manquant, SHA-256 faux) : gravité attendue ;
-  - import : mail âgé de 7 jours et 1 seconde écarté ; prochain `id` = maximum + 1 ; `rate_remaining` NULL ; haché `$2y$` de la fixture de 5.4 accepté à la connexion, puis `$2b$` en base ; contenu lu par `Amnesic.PartStore` identique, octet pour octet, au fichier de la fixture ; pièce au SHA-256 faux importée en `pending` ; import interrompu (erreur injectée sur la dernière pièce) : base vide ;
+  - rétention à la limite d'âge, avec une horloge injectée : à la date du manifeste, un mail de 7 jours exactement est gardé, un mail de 7 jours et 1 seconde est écarté ; horloge avancée d'un jour entre `import-v1` et `verify-v1`, comptages et sommes restent identiques ;
+  - `check-v1` : schéma `v1_staging` absent après un passage réussi et après un passage interrompu par une erreur injectée ; export des seules tables de configuration contrôlé, mais refusé par `import-v1` ;
+  - import : prochain `id` = maximum + 1 ; `rate_remaining` NULL ; haché `$2y$` de la fixture de 5.4 accepté à la connexion, puis `$2b$` en base ; contenu lu par `Amnesic.PartStore` identique, octet pour octet, au fichier de la fixture ; pièce au SHA-256 faux importée en `pending` ; import interrompu (erreur injectée sur la dernière pièce) : base vide ;
   - `--reset` refusé sur `amnesic` et sur tout nom hors de la liste blanche.
 - **Job `reprise`** du workflow `v2.yml` :
   1. service MySQL 8.4 avec le `schema.sql` V1, jeu de données de `CONTRACT_SEED=php` ([1.4](001-04-suite-de-contrat-executable.md)) et ses pièces ;
@@ -126,15 +132,15 @@ Les identifiants sont conservés. Les jetons `mpt_…` et les mots de passe rest
 - [ ] `verify-v1` : comptages, sommes et SHA-256 des pièces identiques, rapport produit.
 - [ ] Le job `reprise` est vert : 100 % des cas `rapide` après l'aller-retour.
 - [ ] En préproduction, un jeton `mpt_` réel de la V1 lit ses mails par le SDK (pièces décrites avec `status` `stored` et la `size` de l'export) ; une pièce d'un de ces mails est téléchargée depuis le Dashboard de préproduction (`/v1/app/messages/{id}/parts/{partId}`, [5.5](005-05-accueil-et-mails.md)) et a le SHA-256 du fichier du miroir. Un compte de test temporaire, créé en V1 avant l'export comme pour E5, se connecte, et son haché devient `$2b$`.
-- [ ] La durée totale, la place prise et le WAL écrit sont notés. Le gel annoncé vaut au moins 1,5 fois cette durée, et l'espace libre de la machine couvre la reprise de production avec une marge écrite.
-- [ ] Deux imports du même export donnent les mêmes sommes.
+- [ ] La durée de la reprise, la place prise et le WAL écrit sont notés. La durée est reprise dans la mesure du gel de [6.4](006-04-recette-de-preproduction.md), et l'espace libre de la machine couvre la reprise de production avec une marge écrite.
+- [ ] Deux imports du même export donnent les mêmes sommes, quelle que soit l'heure du second.
 - [ ] Le choix A / B / C est écrit dans le rapport et repris dans le dossier de go.
 - [ ] Les données de production chargées en préproduction sont purgées après la répétition. La purge est notée (R1).
 
 ## Points d'attention
 
 - `jsonb` réordonne les clés et ne garde que la dernière clé en double. C'est sans effet sur le contrat ([D3](001-01-decisions-architecture.md)), mais à vérifier sur le corpus de [1.5](001-05-corpus-mime-de-reference.md) pour `headers` et `payload`.
-- Accès de `podman run --rm` aux secrets Podman de l'unité (à vérifier, [3.9](003-09-release-proxy-tls-et-preproduction.md)).
+- Accès de `podman run --rm` aux secrets Podman de l'unité (à vérifier, [3.10](003-10-deploiement-et-instance-de-production.md)).
 - > ⚠️ Une seule transaction porte toutes les pièces : son WAL a à peu près leur taille, et PostgreSQL ne le recycle qu'après le point de reprise suivant. Si la mesure du point 8 montre une durée ou une place inacceptables, repli : pièces écrites par paquets après les lignes, chacune passant de `pending` à `stored` dans la transaction qui écrit son contenu, comme en 3.5 ; l'import de production doit alors être rejouable sans `--reset` (à concevoir ici avant le go).
 - Les pièces en base ne sont jamais sauvegardées ([D26](001-01-decisions-architecture.md)) : le fragment de l'API ([3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) les exclut, et la sauvegarde lancée après l'import ne grossit pas.
 - Le premier passage de maintenance n'a presque rien à supprimer et n'a plus de fichiers à parcourir ([3.6](003-06-retention-et-maintenance.md)) : sa durée est mesurée en 6.4.

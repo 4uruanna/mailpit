@@ -116,7 +116,7 @@ Chaque jeton de liste `mpt_…` a, comme en V1, un seau de `API_TOKEN_RATE_LIMIT
   - ordre : seau vide et jeton inconnu → `401` ; seau vide et paramètre invalide (`?limit=0`) → `429`, pas `400` ; seau à 1 et `?limit=0` → `400`, puis `429` à la requête suivante ;
   - `wait=1` avec un seau à 2 → seau à 1 après la réponse ;
   - journal : la ligne « limité » contient le numéro du jeton et le chemin, mais ni `mpt_` ni `?address=` (capture du Logger).
-- **Suite de contrat** ([1.4](001-04-suite-de-contrat-executable.md)) : `developer/rate-limit.test.ts` (limite de 5 de `test-config.json`, `Retry-After` dans [1, 120], jamais une valeur exacte) et `rate-limit.slow.test.ts` (vraie recharge de 120 s). Lancées contre Phoenix en local ici, en CI en [4.11](004-11-compatibilite-sdk-et-parite.md), où le SDK rejoue aussi un `429`.
+- **Suite de contrat** ([1.4](001-04-suite-de-contrat-executable.md)) : `developer/rate-limit.test.ts` (limite de 120 de `test-config.json`, seau du jeton dédié vidé par 121 requêtes, `Retry-After` dans [1, 120], jamais une valeur exacte) et `rate-limit.slow.test.ts` (vraie recharge de 120 s). Une requête permise ne répond `200` qu'avec les routes de [4.8](004-08-routes-developpeurs.md) : c'est 4.8 qui ajoute le premier à la liste de `contract-phoenix` ([4.1](004-01-authentification-du-relais.md), point 12). Le second tourne en [4.11](004-11-compatibilite-sdk-et-parite.md), où le SDK rejoue aussi un `429`.
 
 ## Critères d'acceptation
 
@@ -124,7 +124,7 @@ Chaque jeton de liste `mpt_…` a, comme en V1, un seau de `API_TOKEN_RATE_LIMIT
 - [ ] Test de concurrence vert : jamais plus de `limit` requêtes permises entre deux recharges, une seule recharge par période.
 - [ ] Contrôle CI (`grep`) : aucun `now()`, `CURRENT_TIMESTAMP` ni `clock_timestamp()` dans `lib/amnesic/tokens`.
 - [ ] Avec `API_TOKEN_RATE_LIMIT=0`, aucune requête sur `tokens.rate_remaining` ni sur `token_refill` (compteur de requêtes Ecto en test).
-- [ ] `developer/rate-limit.test.ts` vert contre Phoenix ; texte du `429` identique au gabarit de `errors.json`.
+- [ ] Texte du `429` identique au gabarit de `errors.json` (`developer/rate-limit.test.ts` vert contre Phoenix en [4.8](004-08-routes-developpeurs.md)).
 - [ ] EC-11 du registre de 1.3 mentionne les seaux et `token_refill`.
 
 ## Points d'attention

@@ -545,7 +545,7 @@ Valeurs par défaut complètes ; toutes les valeurs (trim du jeton et des IP, `b
 - Plus de base Mailpit ni d'API Mailpit : les champs aujourd'hui **calculés par Mailpit** doivent l'être par le
   relais Elixir (ou par l'API à partir du MIME brut) : `ID` (stable et unique, valide pour la regex
   `^[A-Za-z0-9_-]{1,64}$` : ID de file Postfix, ULID, UUID…), `Created` (heure de réception SMTP),
-  `Snippet` (Mailpit : ≈ 250 caractères du texte), `Size`, `Attachments`, `Tags` (concept Mailpit, sans
+  `Snippet` (Mailpit : 200 octets du texte, puis `...`), `Size`, `Attachments`, `Tags` (concept Mailpit, sans
   équivalent), `Username` (SASL : `${sasl_username}` côté Postfix), `ReturnPath`, `MessageID`, `Date`,
   `Headers` (multivaleurs), `PartID` (numérotation MIME de Mailpit « 1.2 »).
 - `Mailpit-Label` / `MP_LABEL` → libellé d'instance du relais (renommer l'en-tête, garder la colonne).

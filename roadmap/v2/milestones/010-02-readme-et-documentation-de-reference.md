@@ -46,12 +46,12 @@ Les README de référence décrivent la V2 dans son état final, sans état de t
    - **retirer l'état de transition** : relais PHP, Mailpit, fenêtre de retour vers OVH Perso, « jusqu'au jalon 9 », renvois vers les bandeaux de la V1 ;
    - **Présentation** : schéma final `Postfix → relais → API ◄─ Dashboard, SDK`, tout sur une machine. Le parcours d'installation renvoie au tutoriel `docs/installation.md` ([10.1](010-01-tutoriel-d-installation-v2.md)), et ce qui appartient à la machine au README de `server/` ; le README garde la référence (variables, commandes, journal) ;
    - **titres repris à l'identique** : « Jetons développeurs », « Motifs : `monapp-*@mail.amnesic.dev` », « Attendre un mail : `wait` et `since` », « Organisations, équipes et listes », avec le même niveau de titre qu'en V1. Le titre « Motifs » garde `mail.amnesic.dev` même si les exemples du corps utilisent d'autres valeurs : c'est lui qui fait l'ancre ;
-   - **« Brancher un domaine »** : MX, puis ajout dans le Dashboard ; le domaine est accepté par Postfix dès la requête SMTP suivante ([D20](001-01-decisions-architecture.md), [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md)), sans demande à l'exploitant ;
+   - **« Brancher un domaine »** : MX, puis ajout dans le Dashboard ; le domaine est accepté par Postfix dès la connexion SMTP suivante ([D20](001-01-decisions-architecture.md), [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md)), sans demande à l'exploitant ;
    - **Dépannage final** : les lignes propres à la transition partent (relais PHP, reprise, retour vers OVH Perso) ; les autres restent ;
    - **« Pour les habitués de la V1 »** passe en annexe, à la fin. C'est l'aide-mémoire de correspondance de [6.6](006-06-documentation-de-l-api-phoenix.md), plus une phrase : « le code de la V1 reste lisible à l'étiquette `v1-final` » ;
    - les liens relatifs sont peu nombreux et vérifiés. Ils perdent un `../` en 10.4.
 4. **Requêtes d'exploitation** (section « Requêtes utiles », connexion en lecture seule de [6.6](006-06-documentation-de-l-api-phoenix.md)) :
-   - **gardées** de 6.6 : les onze questions de la V1, le trafic par heure et la place des pièces. « Derniers pings de santé » devient « dernier ping de chaque relais », regroupé par `coalesce(label, source_ip)` comme la page Statut ([5.9](005-09-utilisateurs-et-page-statut.md)). Lever un blocage ou un bannissement reste une commande (`amnesic-api unban`, `unblock`, [3.7](003-07-commandes-de-release.md)), jamais un `DELETE` ;
+   - **gardées** de 6.6 : les onze questions de la V1, le trafic par heure et la place des pièces. « Derniers pings de santé » devient « dernier ping de chaque relais », regroupé par `coalesce(label, source_ip)` comme la page Statut ([5.9](005-09-page-statut.md)). Lever un blocage ou un bannissement reste une commande (`amnesic-api unban`, `unblock`, [3.7](003-07-commandes-de-release.md)), jamais un `DELETE` ;
    - **nouvelles** (six) :
      - mails selon le libellé du relais sur 24 h ;
      - mails incomplets depuis plus de 15 minutes, avec le nombre de pièces encore `pending` ;
@@ -73,10 +73,10 @@ Les README de référence décrivent la V2 dans son état final, sans état de t
      FROM health_pings ORDER BY coalesce(label, source_ip), received_at DESC;
      ```
 
-   - **résultats figés** : la dernière comparaison avec MySQL tourne sur la PR. Le résultat de chaque bloc sur la base `amnesic_contract` amorcée par `mix contract.seed` ([4.11](004-11-compatibilite-sdk-et-parite.md)) est enregistré dans un fichier de résultat attendu, à côté des tests de l'API. Après 10.4, le test compare à ces fichiers, sans MySQL. Les requêtes nouvelles n'ont pas d'équivalent V1 : leur résultat est relu à la main une fois, puis figé.
+   - **résultats figés** : la dernière comparaison avec MySQL tourne sur la PR. Le résultat de chaque bloc sur la base `amnesic_contract` amorcée par `mix contract.seed` ([4.1](004-01-authentification-du-relais.md)) est enregistré dans un fichier de résultat attendu, à côté des tests de l'API. Après 10.4, le test compare à ces fichiers, sans MySQL. Les requêtes nouvelles n'ont pas d'équivalent V1 : leur résultat est relu à la main une fois, puis figé.
 5. **`v2/relay/README.md` finalisé** :
    - ce qui ne valait que pendant la bascule de la réception part : Mailpit gardé en lecture seule comme source de rejeu, vidange de l'ancienne chaîne, deux relais sur la page Statut ([9.4](009-04-observation-et-vidange.md)) ;
-   - l'en-tête de libellé est décrit tel qu'il est envoyé après le point 1 de [10.4](010-04-retrait-du-code-v1.md) : `Relay-Label` ;
+   - l'en-tête de libellé est décrit tel qu'il est envoyé : `Relay-Label` ;
    - « Pour les habitués de la V1 » passe en annexe, comme pour l'API ;
    - le texte de la suppression définitive (copie brute gardée au plus 7 jours après réception, [7.8](007-08-refus-archive-et-commandes.md)) reste aligné sur la formule figée en 9.6 : « Une copie brute reste au plus 7 jours sur le serveur de réception ».
 6. **`v2/postfix/README.md` et `v2/contract/README.md`** :

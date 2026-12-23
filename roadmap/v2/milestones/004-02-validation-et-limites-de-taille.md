@@ -139,7 +139,7 @@ Nouveaux :
 - **Emoji composés** : un `subject` de 998 emoji à plusieurs points de code est coupé à 998 points de code, jamais à 998 graphèmes.
 - **Vrai client** (`:lent`, serveur Bandit sur un port libre) : un client envoie 10 Mio sans `Expect` et lit bien `413` + `max_body_size` en JSON, pas une RST (à vérifier).
 - **`Content-Length` menteur** (`:lent`) : ce test fixe le comportement retenu au point 1, avec aucun `500` et la ligne `[messages]` attendue.
-- **Suite de contrat** : les tables `422` de `MessageTest` et `PartTest` déjà portées en [001-04](001-04-suite-de-contrat-executable.md) passent contre Phoenix.
+- **Suite de contrat** : les tables `422` de `MessageTest` et `PartTest` déjà portées en [001-04](001-04-suite-de-contrat-executable.md) passent contre Phoenix : `relay/validation.test.ts` entre dans la liste de `contract-phoenix` ([4.1](004-01-authentification-du-relais.md), point 12).
 
 ## Critères d'acceptation
 
@@ -159,6 +159,6 @@ Nouveaux :
   - `{}` est accepté comme liste vide dans `To`, `Cc`, `Bcc`, `ReplyTo`, `Tags`, `Parts` et les valeurs de `Headers` ;
   - à l'inverse, une pièce `{}` donne `champ « Parts[i] » : objet attendu`, comme un corps `{}`.
 
-  Les cas fixés par `MessageTest` sont suivis tels quels. Un autre cas limite révélé par la suite de contrat est soit reproduit, soit inscrit au registre au numéro libre suivant (EC-34 et au-delà), jamais laissé implicite.
+  Les cas fixés par `MessageTest` sont suivis tels quels. Un autre cas limite révélé par la suite de contrat est soit reproduit, soit inscrit au registre au numéro libre suivant (EC-38 et au-delà), jamais laissé implicite.
 - La coupe vient après le nettoyage. Dans l'ordre inverse, les U+0000 retirés après la coupe rendraient une valeur plus courte que la limite, alors qu'elle aurait pu garder plus de texte.
 - Le `[messages]` du point 1 est une ligne nouvelle : elle est ajoutée au catalogue de `Amnesic.Log` ([3.1](003-01-projet-configuration-et-journal.md)).

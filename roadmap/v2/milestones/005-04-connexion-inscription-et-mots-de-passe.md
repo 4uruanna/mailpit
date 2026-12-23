@@ -41,8 +41,8 @@ Les pages publiques et « Mon compte » se comportent comme en V1 : mêmes codes
 - **Tests** :
   - dans [`DashboardTest`](../../../api/tests/Http/DashboardTest.php) : `testPagesRedirectToSignInWhenNotSignedIn`, `testSignInPage`, `testWrongPassword`, `testSignInWithoutAnyAdminSaysSo`, `testBlockedSignInMessages`, et le volet « aucune tentative comptée » de `testFormWithoutCsrfIsRefused` ;
   - [`LoginThrottleTest`](../../../api/tests/Integration/LoginThrottleTest.php) (17), [`LoginThrottleIpKeyTest`](../../../api/tests/Unit/Auth/LoginThrottleIpKeyTest.php) (8 cas), [`PasswordPolicyTest`](../../../api/tests/Unit/Auth/PasswordPolicyTest.php) (4, avec tables de cas) ;
-  - dans [`MembersTest`](../../../api/tests/Http/MembersTest.php) : `testSignUpValidation`, `testSignUpIsLimitedPerAddressAndByPendingAccounts`, `testSignUpWaitsForAnAdministrator` (partagé avec [5.9](005-09-utilisateurs-et-page-statut.md)) et `testChangingYourPasswordClosesYourOtherSessions` ;
-  - dans [`UserRepositoryTest`](../../../api/tests/Integration/UserRepositoryTest.php) : `testRegisterCreatesAPendingMember`, `testHasAdminNeedsAnActiveAdministrator`, `testRecentSignupsArePerAddressAndWindow`, `testChangePassword`. Les autres cas de ce fichier sont portés en [5.9](005-09-utilisateurs-et-page-statut.md).
+  - dans [`MembersTest`](../../../api/tests/Http/MembersTest.php) : `testSignUpValidation`, `testSignUpIsLimitedPerAddressAndByPendingAccounts`, `testSignUpWaitsForAnAdministrator` (partagé avec [5.11](005-11-utilisateurs-et-bannissements.md)) et `testChangingYourPasswordClosesYourOtherSessions` ;
+  - dans [`UserRepositoryTest`](../../../api/tests/Integration/UserRepositoryTest.php) : `testRegisterCreatesAPendingMember`, `testHasAdminNeedsAnActiveAdministrator`, `testRecentSignupsArePerAddressAndWindow`, `testChangePassword`. Les autres cas de ce fichier sont portés en [5.11](005-11-utilisateurs-et-bannissements.md).
 
 ## Travail à réaliser
 
@@ -79,7 +79,8 @@ Les pages publiques et « Mon compte » se comportent comme en V1 : mêmes codes
    - Texte SIGNIN-NOADMIN remplacé par : « Aucun administrateur n'existe encore : créez le premier compte avec « amnesic-api create-admin <identifiant> » sur le serveur (README de l'API). Les identifiants d'autres outils ne fonctionnent pas ici. » Le début de la phrase est celui de [3.7](003-07-commandes-de-release.md) ; la seconde phrase ne cite plus Mailpit ([D18](001-01-decisions-architecture.md)). C'est l'écart EC-19 du registre de [001-03](001-03-specification-du-contrat-v1.md). Ce texte ne sert qu'à une installation neuve (préproduction, tutoriel) : la production reprend les comptes de la V1 ([6.2](006-02-reprise-des-donnees.md)).
    - Compte actif : `open_session/1` ([5.2](005-02-sessions-csrf-et-flash.md)), puis `303` vers `/v1/app`, ou vers `/v1/app/account` avec le flash du mot de passe provisoire.
    - Compte en attente : `403` et ligne `[signin] « x » : inscription pas encore validée…`.
-6. **Déconnexion** : `close_session/1`, flash, `303`.
+   - `sign_in/1` de l'aide de test ([5.2](005-02-sessions-csrf-et-flash.md)) passe par ce formulaire à partir d'ici.
+6. **Déconnexion** : action livrée en [5.2](005-02-sessions-csrf-et-flash.md) ; son flash s'affiche ici, sur la page de connexion.
 7. **Inscription** : `SignUpController`, mêmes contrôles et même ordre.
    - `register/3` : `INSERT … ON CONFLICT DO NOTHING` sur l'unicité `ci_ai` de `users.username`. Aucune ligne insérée → `409`.
    - `recent_signups/2` et `count_pending/0` sur l'horloge de l'application.
@@ -116,7 +117,8 @@ Les pages publiques et « Mon compte » se comportent comme en V1 : mêmes codes
   - les 8 cas de `LoginThrottleIpKeyTest` ;
   - les tables de `PasswordPolicyTest` ;
   - les 4 cas de `UserRepositoryTest` cités plus haut, sur le contexte `Amnesic.Accounts` ;
-  - les tests de `DashboardTest` et `MembersTest` cités plus haut, textes compris.
+  - les tests de `DashboardTest` et `MembersTest` cités plus haut, textes compris ;
+  - les tests de [5.2](005-02-sessions-csrf-et-flash.md) marqués « vert à partir de 5.4 ».
 - **Nouveaux** :
   - haché `$2y$` de coût 12 d'un mot de passe de test, produit une fois avec PHP et versionné (ce n'est pas un haché de production, contrairement à E5) : connexion acceptée, haché devenu `$2b$`, deuxième connexion sans réhachage ;
   - mot de passe de 100 octets vérifié contre un haché V1 des 72 premiers octets : même résultat qu'en PHP (troncature de `bcrypt_elixir` à vérifier) ;
@@ -133,6 +135,7 @@ Les pages publiques et « Mon compte » se comportent comme en V1 : mêmes codes
 - [ ] L'essai E5 de [001-02](001-02-essais-de-faisabilite.md) est conclu et confirme [D17](001-01-decisions-architecture.md).
 - [ ] En préproduction, le 6e échec d'un même identifiant depuis une adresse donne `429` + `Retry-After` ; une adresse bannie l'est encore après redémarrage de l'API, puis débannie par `amnesic-api unban`.
 - [ ] Les gabarits et contrôleurs de connexion, d'inscription et de « Mon compte », ainsi que `LoginThrottle`, ne contiennent ni `create-admin.php`, ni `mailpit_login_blocks`, ni « Mailpit » (recherche en CI).
+- [ ] L'outil de comparaison de [5.1](005-01-gabarit-design-system-et-securite.md) a été passé sur les pages de l'étape : chaque différence avec la V1 est couverte par le registre de [1.3](001-03-specification-du-contrat-v1.md), ou corrigée.
 - [ ] EC-19 est vérifié contre le texte rendu, et l'accroche d'inscription est à jour sous EC-26, au registre de [001-03](001-03-specification-du-contrat-v1.md). La ligne de journal du bannissement va dans le README de l'API ([6.6](006-06-documentation-de-l-api-phoenix.md)), pas au registre.
 
 ## Points d'attention

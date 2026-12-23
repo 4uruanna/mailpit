@@ -1,6 +1,6 @@
 # Étape 6.6 — Documentation de l'API Phoenix
 
-> **Jalon** : [Jalon 6 — Bascule de l'API vers Phoenix](006-bascule-de-l-api.md) · **Dépend de** : [6.4](006-04-recette-de-preproduction.md) (valeurs vérifiées en recette), [3.7](003-07-commandes-de-release.md), [3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md), [3.9](003-09-release-proxy-tls-et-preproduction.md) ; PR relue au go/no-go et fusionnée au J0 de [6.5](006-05-bascule-de-production.md) · **Taille** : M
+> **Jalon** : [Jalon 6 — Bascule de l'API vers Phoenix](006-bascule-de-l-api.md) · **Dépend de** : [6.4](006-04-recette-de-preproduction.md) (valeurs vérifiées en recette), [3.7](003-07-commandes-de-release.md), [3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md), [3.9](003-09-release-proxy-tls-et-preproduction.md), [3.10](003-10-deploiement-et-instance-de-production.md) ; PR relue au go/no-go et fusionnée au J0 de [6.5](006-05-bascule-de-production.md) · **Taille** : M
 
 ## Objectif
 
@@ -21,26 +21,26 @@ Dès le J0, `v2/api/README.md` est la référence d'exploitation de l'API en pro
   - [Partie 8](../../../docs/mailpit/08-tests-relay-api.md) : phases 1 et 2 et contrôles ☁️ OVH ;
   - [`relay/README.md`](../../../relay/README.md) l.24, 53, 104, 119 et 138 : `webhook.token`, `webhook.max_body_size`, `mailpit_health_pings`.
 - **Préfixes du journal** cités par la documentation : catalogue de [3.1](003-01-projet-configuration-et-journal.md) (LOG-01). **Requêtes d'exploitation** : inventaire 04, section F.
-- **Fragments du README de `v2/api` déjà écrits** : commandes ([3.7](003-07-commandes-de-release.md)) ; sauvegarde et restauration de la base ([3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) ; « Héberger » et « Déployer » ([3.9](003-09-release-proxy-tls-et-preproduction.md)). Ce qui appartient à la machine (système, PostgreSQL, sauvegardes hors de la maison, supervision, box) est décrit dans `v2/server` ([D19](001-01-decisions-architecture.md), jalon 2).
+- **Fragments du README de `v2/api` déjà écrits** : commandes ([3.7](003-07-commandes-de-release.md)) ; sauvegarde et restauration de la base ([3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md)) ; « Héberger » ([3.9](003-09-release-proxy-tls-et-preproduction.md)) et « Déployer » ([3.10](003-10-deploiement-et-instance-de-production.md)). Ce qui appartient à la machine (système, PostgreSQL, sauvegardes hors de la maison, supervision, box) est décrit dans `v2/server` ([D19](001-01-decisions-architecture.md), jalon 2).
 
 ## Travail à réaliser
 
-1. **Plan de `v2/api/README.md`**, en français, dans le style de `api/README.md` (tableaux, `code`, encadrés `⚠️`, `💡` et `🔒`). Les fragments de 3.7 à 3.9 y sont rangés :
+1. **Plan de `v2/api/README.md`**, en français, dans le style de `api/README.md` (tableaux, `code`, encadrés `⚠️`, `💡` et `🔒`). Les fragments de 3.7 à 3.10 y sont rangés :
 
    | Section | Contenu | Source |
    |---|---|---|
    | Présentation | Schéma relais → API → Dashboard, état de transition (relais PHP et Mailpit jusqu'au jalon 9), quatre sortes d'accès | V1, intro ; [D23](001-01-decisions-architecture.md) |
    | Arborescence | `lib/`, `config/`, `priv/`, `rel/`, `deploy/`, `test/` | [1.6](001-06-socle-elixir-et-ci.md) |
    | Routes, Mails trop volumineux, Jetons développeurs, Dashboard, Page Statut | Repris de la V1. Seuls les écarts du registre de [1.3](001-03-specification-du-contrat-v1.md) changent, avec renvoi à `v2/contract`, qui fait foi. Dans « Attendre un mail », seule la promesse du serveur change : « dès la vérification suivante (une par seconde) » devient une réponse dès l'arrivée du mail (notification), avec une revérification de secours toutes les 5 s (EC-13, [D14](001-01-decisions-architecture.md), constante de [4.9](004-09-attente-wait-et-since.md)). Les conseils au client (pas plus d'une vérification par seconde, `pollInterval` de 1000 ms du SDK) restent | V1 |
-   | Héberger et installer | La machine à la maison ([D4](001-01-decisions-architecture.md)) : renvoi à `v2/server` pour la machine et PostgreSQL, puis secrets, Quadlet, nginx, certificat, résolution locale de `api.mondomaine.fr` (`AddHost=` du relais, `/etc/hosts`, pas de hairpin NAT). Premier super administrateur (`create-admin`) pour une installation neuve seulement, comme la préproduction : la production a repris les comptes de la V1 par `import-v1` ([6.2](006-02-reprise-des-donnees.md)) et n'en a créé aucun | 3.9 ; [2.3](002-03-box-dns-et-resolution-locale.md) |
+   | Héberger et installer | La machine à la maison ([D4](001-01-decisions-architecture.md)) : renvoi à `v2/server` pour la machine et PostgreSQL, puis secrets, Quadlet, nginx, certificat, résolution locale de `api.mondomaine.fr` (`AddHost=` du relais, `/etc/hosts`, pas de hairpin NAT). Premier super administrateur (`create-admin`) pour une installation neuve seulement, comme la préproduction : la production a repris les comptes de la V1 par `import-v1` ([6.2](006-02-reprise-des-donnees.md)) et n'en a créé aucun | 3.9, 3.10 ; [2.3](002-03-box-dns-et-resolution-locale.md) |
    | Configuration | Tableau `API_*` : défaut, règle, et clé `config.php` équivalente | [3.1](003-01-projet-configuration-et-journal.md) |
    | Tester | `curl` : `301` et `403` en clair (depuis la machine), HSTS, `401` + `WWW-Authenticate`, `wait=60` ; ping avec le jeton du relais lancé depuis un conteneur du réseau du relais (`podman run --rm --network mailpit --add-host api.mondomaine.fr:host-gateway …`, comme à J-1 de [6.5](006-05-bascule-de-production.md)) : depuis l'hôte, `API_RELAY_ALLOWED_IPS` répond `403` | V1, Tester |
-   | Exploiter | `amnesic-api migrate`, `create-admin`, `cleanup`, `unban`, `unblock` ; déployer et revenir en arrière ; sauvegarder et restaurer la base (fragment de 3.8 pour `amnesic-backup` de [2.5](002-05-sauvegardes-hors-de-la-maison.md) ; mails et pièces jamais sauvegardés) ; ICU ; faire tourner un jeton du relais | 3.7 à 3.9 |
+   | Exploiter | `amnesic-api migrate`, `create-admin`, `cleanup`, `unban`, `unblock` ; déployer et revenir en arrière ; sauvegarder et restaurer la base (fragment de 3.8 pour `amnesic-backup` de [2.5](002-05-sauvegardes-hors-de-la-maison.md) ; mails et pièces jamais sauvegardés) ; ICU ; faire tourner un jeton du relais | 3.7, 3.8, 3.10 |
    | Journal | `journalctl -u amnesic-api`, `-t amnesic-api` pour les lignes `[release]` ; catalogue des préfixes ; journal de nginx | 3.1, 3.9 |
    | Rétention | Règles V1, ordonnanceur de [3.6](003-06-retention-et-maintenance.md), indépendant du relais | V1, 3.6 |
    | HTTPS et proxy | Port 80 transmis à Phoenix et non redirigé par la box (EC-31), tailles, délais, aucun fichier servi | [3.2](003-02-https-en-tetes-et-ip-cliente.md), 3.9 |
    | Pièces jointes | Contenu en base (`part_contents`), lu et écrit par `Amnesic.PartStore` ; place occupée | [3.5](003-05-pieces-jointes-en-postgresql.md) |
-   | Tests automatisés | `mix test`, base de test, jobs `v2-api`, `v2-images`, `contract-v1`, `contract-phoenix` et `reprise`, tests du SDK | 1.4, 1.6, [4.11](004-11-compatibilite-sdk-et-parite.md), 6.2 |
+   | Tests automatisés | `mix test`, base de test, jobs `v2-api`, `v2-images`, `contract-v1`, `contract-phoenix`, `dashboard-a11y` et `reprise`, tests du SDK | 1.4, 1.6, [4.11](004-11-compatibilite-sdk-et-parite.md), [5.5](005-05-accueil-et-mails.md), 6.2 |
    | Dépannage | Point 4 | V1, Dépannage |
    | Requêtes utiles | Point 5 | V1, Requêtes utiles |
    | Pour les habitués de la V1 | Correspondance des noms : clés, commandes, fichiers, tables, journal | point 6 |
@@ -86,7 +86,7 @@ Dès le J0, `v2/api/README.md` est la référence d'exploitation de l'API en pro
    - sous les titres Installation, Tests automatisés, Dépannage, Requêtes utiles, Rétention, Logs et Derrière un proxy : une ligne `> ℹ️ V1 seulement : voir …`, vers la section du README de `v2/api` ;
    - tutoriel et relais : une ligne de renvoi par passage de l'Existant V1, sans réécriture. La réécriture vient en [9.6](009-06-documentation-de-la-reception.md) et [10.1](010-01-tutoriel-d-installation-v2.md). Contenu des renvois : `docs/mailpit.md` l.26 et l'encadré de la Partie 6 V1 (webhook) l.15, où l'API devient Phoenix avec PostgreSQL sur la machine ; Partie 5 (rétention et journal de l'API) ; Partie 7 (jeton dans `API_RELAY_TOKENS`, journal par `journalctl -u amnesic-api`, rotation du point 2, `API_MAX_MESSAGES`) ; Partie 8 (bandeau sur les phases 1 et 2 et les contrôles ☁️) ; `relay/README.md` (`API_RELAY_TOKENS`, `API_MAX_BODY_SIZE`, table `health_pings`). Les consignes sur Mailpit et le relais PHP restent justes jusqu'au jalon 9 et ne sont pas touchées.
 8. **Contrôles en CI** (job `v2-api`, ou `contract-v1` pour la comparaison avec la V1) :
-   - extraire les blocs `sql` du README et les exécuter chacun dans une transaction en lecture seule, sur la base `amnesic_contract` amorcée par `mix contract.seed` ([4.11](004-11-compatibilite-sdk-et-parite.md)) ;
+   - extraire les blocs `sql` du README et les exécuter chacun dans une transaction en lecture seule, sur la base `amnesic_contract` amorcée par `mix contract.seed` ([4.1](004-01-authentification-du-relais.md)) ;
    - comparer chaque requête à son équivalent V1, joué sur MySQL avec les fixtures du même jeu de données : mêmes ensembles de lignes, dates normalisées. L'ordre n'est comparé que si la clé de tri est un nombre ou une date : les collations diffèrent ([D6](001-01-decisions-architecture.md)). La requête de place, sans équivalent V1, est seulement exécutée ;
    - comparer les préfixes de `Amnesic.Log` au catalogue du README ;
    - vérifier les liens relatifs et les ancres de `v2/api/README.md`, `api/README.md`, `relay/README.md` et `docs/` (vérificateur hors ligne, choisi ici) ;

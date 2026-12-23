@@ -1,6 +1,6 @@
 # Étape 6.3 — Procédure de retour arrière
 
-> **Jalon** : [Jalon 6 — Bascule de l'API vers Phoenix](006-bascule-de-l-api.md) · **Dépend de** : [6.1](006-01-preparation-de-la-v1.md), [6.2](006-02-reprise-des-donnees.md), [2.6 — Préproduction sur la machine](002-06-preproduction-sur-la-machine.md), [3.9](003-09-release-proxy-tls-et-preproduction.md) · **Taille** : M
+> **Jalon** : [Jalon 6 — Bascule de l'API vers Phoenix](006-bascule-de-l-api.md) · **Dépend de** : [6.1](006-01-preparation-de-la-v1.md), [6.2](006-02-reprise-des-donnees.md), [2.6 — Préproduction sur la machine](002-06-preproduction-sur-la-machine.md), [3.10](003-10-deploiement-et-instance-de-production.md) · **Taille** : M
 
 ## Objectif
 
@@ -27,7 +27,7 @@ Son coût est annoncé d'avance : reconnexion obligatoire, `received_at` des mai
 
 1. **Déclenchement.** Critères de [1.7](001-07-strategie-de-bascule-et-communication.md) : un mail relayé absent de l'API ; un jeton `mpt_` antérieur à la bascule refusé ; la suite de contrat rouge ; des comptages différents ; un `5xx` applicatif sans cause comprise. Une coupure de courant ou de box n'en est pas un si tout repart seul ([2.7](002-07-supervision-et-coupures.md)). Le décideur, nommé dans le journal de 6.5, écrit sa décision au journal (R11) avant toute action. Après 6.7, aucun retour n'est possible (R9).
 2. **Commande `export-v1`** (`Amnesic.V1.Export`, l'inverse de `Amnesic.V1.Mapping` de [6.2](006-02-reprise-des-donnees.md)). Elle produit un fichier SQL pour MySQL 8.4 :
-   - en-tête `SET NAMES utf8mb4; SET time_zone = '+00:00'; START TRANSACTION;`, et `COMMIT;` en dernière ligne : un import interrompu n'applique rien ;
+   - en-tête `SET NAMES utf8mb4; SET time_zone = '+00:00'; START TRANSACTION;`, et `COMMIT;` en dernière ligne. Un import interrompu n'applique rien, à condition que phpMyAdmin le joue en une seule requête : son option qui autorise l'interruption de l'import le reprendrait hors de la transaction. Elle est décochée à l'étape 5 de la procédure ;
    - tables : `mailpit_users`, `_organizations`, `_organization_domains`, `_organization_members`, `_teams`, `_team_members`, `_lists`, `_list_addresses`, `_list_subscribers`, `_tokens`, et `_login_blocks` en cours ;
    - `DELETE` des enfants vers les parents, puis `INSERT` des parents vers les enfants, identifiants conservés ; ni cascade, ni `FOREIGN_KEY_CHECKS` à 0 ;
    - hachés `$2b$` réécrits en `$2y$` : même algorithme pour un mot de passe de 72 octets au plus (PWD-POLICY). Le retour ne dépend donc pas de E5 ;
@@ -47,11 +47,11 @@ Son coût est annoncé d'avance : reconnexion obligatoire, `received_at` des mai
    - cette procédure et le modèle de journal.
 6. **Procédure.** Chaque ligne est horodatée dans le journal R11.
    1. Décision écrite ; message « retour arrière en cours » ([1.7](001-07-strategie-de-bascule-et-communication.md)).
-   2. Arrêt du relais PHP, puis `sudo systemctl stop amnesic-api`, section `[Install]` retirée du Quadlet `amnesic-api` ([3.9](003-09-release-proxy-tls-et-preproduction.md), point 3) et `sudo systemctl daemon-reload`, comme au seuil d'abandon de 6.5 ; contrôle : `systemctl show -p WantedBy --value amnesic-api` ne cite plus `multi-user.target` (`is-enabled` répond `generated` pour une unité de Quadlet, avec ou sans section, à vérifier). nginx répond alors `503` + `Retry-After: 5` ([3.9](003-09-release-proxy-tls-et-preproduction.md)). Heure notée T.
+   2. Arrêt du relais PHP, puis `sudo systemctl stop amnesic-api`, section `[Install]` retirée du Quadlet `amnesic-api` ([3.10](003-10-deploiement-et-instance-de-production.md), point 1) et `sudo systemctl daemon-reload`, comme pour l'abandon de 6.5 ; contrôle : `systemctl show -p WantedBy --value amnesic-api` ne cite plus `multi-user.target` (`is-enabled` répond `generated` pour une unité de Quadlet, avec ou sans section, à vérifier). nginx répond alors `503` + `Retry-After: 5` ([3.9](003-09-release-proxy-tls-et-preproduction.md)). Heure notée T.
    3. `export-v1 --base <export final> > retour.sql`, dans un conteneur jetable.
    4. Essai à blanc (point 3). Une collision bloquante renvoie à la décision.
-   5. Import de `retour.sql` dans phpMyAdmin, puis comptages `SELECT COUNT(*)` comparés au rapport d'`export-v1`.
-   6. `config.php` en mode `normal`, envoyé par FTP. Le code d'OVH n'est pas redéployé : c'est toujours celui de 6.1.
+   5. Import de `retour.sql` dans phpMyAdmin, après avoir décoché l'option qui autorise l'interruption de l'import (cochée par défaut dans phpMyAdmin 5.2 ; réglage d'OVH à vérifier au point 8), puis comptages `SELECT COUNT(*)` comparés au rapport d'`export-v1`. On ne passe à l'étape 6, qui ouvre la V1, que si tous sont égaux ; sinon, le fichier entier est rejoué depuis le début.
+   6. `config.php` en mode `normal`, envoyé par FTP ; tâche planifiée `cleanup.php` remise si 6.5 l'a désactivée à J-2. Le code d'OVH n'est pas redéployé : c'est toujours celui de 6.1.
    7. DNS d'`api` remis vers OVH. Le certificat d'OVH est toujours valide (à vérifier : renouvellement sans DNS pendant la fenêtre).
    8. Relais remis en V1 : drop-in `AddHost=` retiré, ligne de `api.mondomaine.fr` retirée de `/etc/hosts`, `relay.env` V1 remis, `systemctl daemon-reload`, relais démarré. Il envoie à OVH les mails gardés par Mailpit depuis T. Tant que le résolveur de la machine garde l'ancienne réponse (300 s au plus), ses requêtes peuvent encore arriver à nginx, qui répond `503` : il réessaie.
    9. **Rejeu ciblé** : `psql` en lecture sur la base `amnesic`, `SELECT public_id FROM messages WHERE received_at >= <début du gel> OR completed_at >= <début du gel>` (la seconde condition couvre les mails importés incomplets et complétés dans Phoenix), puis `… | sudo podman exec -i mailpit-relay php /app/bin/replay.php --ids-from-stdin`. Seuls les mails encore présents dans Phoenix reviennent : les suppressions faites pendant la fenêtre sont respectées. Si PostgreSQL est illisible, `replay.php --since <début du gel>` sert de secours ; les mails supprimés réapparaissent alors (écart annoncé).
@@ -62,7 +62,7 @@ Son coût est annoncé d'avance : reconnexion obligatoire, `received_at` des mai
        - connexion d'un compte de test ; un jeton créé dans Phoenix pendant la fenêtre accepté par la V1.
    11. Message de fin : reconnexion, IP revenue à OVH. Phoenix et sa base restent arrêtés, sans section `[Install]` et sans suppression, jusqu'à ce que la cause soit comprise ; `amnesic-backup` continue de sauvegarder la machine ([2.5](002-05-sauvegardes-hors-de-la-maison.md)). L'étiquette `v2-jalon-6` n'est pas posée.
 7. **Écarté** : un Dashboard Phoenix en lecture seule pendant toute l'observation. Ce serait un second gel de 7 jours (plus de `DELETE`, plus d'administration), alors que l'export inverse couvre la configuration.
-8. **Chronométrage** en [6.4](006-04-recette-de-preproduction.md), avec l'instance V1 de répétition dans le rôle d'OVH et le relais de préproduction. L'import phpMyAdmin est chronométré sur OVH avec un fichier inoffensif de même taille, qui crée puis supprime une table `amnesic_retour_essai`.
+8. **Chronométrage** en [6.4](006-04-recette-de-preproduction.md), avec l'instance V1 de répétition dans le rôle d'OVH et le relais de préproduction. L'import phpMyAdmin est chronométré sur OVH avec un fichier inoffensif de même taille, qui crée puis supprime une table `amnesic_retour_essai`, option d'interruption décochée comme à l'étape 5.
 
 ## Comportements à préserver
 
@@ -102,7 +102,7 @@ Son coût est annoncé d'avance : reconnexion obligatoire, `received_at` des mai
 
 ## Points d'attention
 
-- Limites de phpMyAdmin d'OVH (taille du fichier, délai d'exécution, `.sql.gz` accepté) : à vérifier en 6.4. Les tables de configuration restent petites, mais il faut le mesurer.
+- Limites de phpMyAdmin d'OVH (taille du fichier, délai d'exécution, `.sql.gz` accepté, option d'interruption de l'import) : à vérifier en 6.4. Les tables de configuration restent petites, mais il faut le mesurer.
 - Mailpit ne garde que 7 jours (Q-05). Un retour décidé en fin de fenêtre peut trouver des mails expirés : `replay.php` les compte « introuvables », et le journal les note.
 - Un retour change de nouveau l'IP de l'API pour les développeurs qui filtrent les IP.
 - La résolution locale est la seule chose qui lie le relais à Phoenix : la retirer, sans remettre `relay.env` V1, enverrait le jeton `php-prod` à OVH, qui le refuserait (`401`, mails gardés par Mailpit). La ligne 8 de la procédure change donc tout avant de redémarrer le relais.

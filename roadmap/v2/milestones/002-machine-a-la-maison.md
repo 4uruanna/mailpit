@@ -1,6 +1,6 @@
 # Jalon 2 — Machine à la maison
 
-> **Statut** : à faire · **Dépend de** : [Jalon 1 — Cadrage et fondations](001-cadrage-et-fondations.md) (étapes [1.1](001-01-decisions-architecture.md) et [1.7](001-07-strategie-de-bascule-et-communication.md)) · **Taille** : L
+> **Statut** : à faire · **Dépend de** : [Jalon 1 — Cadrage et fondations](001-cadrage-et-fondations.md) (étapes [1.1](001-01-decisions-architecture.md) et [1.7](001-07-strategie-de-bascule-et-communication.md) ; [1.2](001-02-essais-de-faisabilite.md) pour 2.4, [1.5](001-05-corpus-mime-de-reference.md) pour 2.6, [1.6](001-06-socle-elixir-et-ci.md) pour le job `v2-server`) · **Taille** : L
 
 [← Sommaire de la V2](../roadmap.md)
 
@@ -20,7 +20,7 @@ Internet ─25─► box ─NAT─► machine : Mailpit ─webhook─► relais 
                           machine : PostgreSQL (4 bases vides, rôles), sauvegardes, sondes, préproduction V1 installée
 ```
 
-Ce jalon ne bascule rien et n'ouvre aucune fenêtre d'observation. Le seul changement visible possible est le déménagement de Mailpit et du relais PHP sur la machine ([2.2](002-02-reception-v1-sur-la-machine.md)), sans changer de logiciel : il suit [R2](001-07-strategie-de-bascule-et-communication.md), [R3](001-07-strategie-de-bascule-et-communication.md) et [R11](001-07-strategie-de-bascule-et-communication.md) de 1.7. Ensuite, le [jalon 3](003-api-phoenix-socle-et-donnees.md) migre les bases de l'API et déploie sa préproduction ([3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md), [3.9](003-09-release-proxy-tls-et-preproduction.md)), le [jalon 7](007-relais-elixir.md) celles du relais ([7.1](007-01-application-configuration-et-deploiement.md)), le [jalon 8](008-postfix-reception-et-livraison-au-relais.md) installe Postfix.
+Ce jalon ne bascule rien et n'ouvre aucune fenêtre d'observation. Le seul changement visible possible est le déménagement de Mailpit et du relais PHP sur la machine ([2.2](002-02-reception-v1-sur-la-machine.md)), sans changer de logiciel : il suit [R2](001-07-strategie-de-bascule-et-communication.md), [R3](001-07-strategie-de-bascule-et-communication.md) et [R11](001-07-strategie-de-bascule-et-communication.md) de 1.7. Ensuite, le [jalon 3](003-api-phoenix-socle-et-donnees.md) migre les bases de l'API et déploie sa préproduction ([3.7](003-07-commandes-de-release.md), [3.9](003-09-release-proxy-tls-et-preproduction.md), [3.10](003-10-deploiement-et-instance-de-production.md)), le [jalon 7](007-relais-elixir.md) celles du relais ([7.11](007-11-installation-et-mise-en-service.md)), le [jalon 8](008-postfix-reception-et-livraison-au-relais.md) installe Postfix.
 
 ## Périmètre
 
@@ -36,9 +36,9 @@ Ce jalon ne bascule rien et n'ouvre aucune fenêtre d'observation. Le seul chang
 
 **Exclu** (et où c'est traité) :
 
-- l'API sur la machine (Quadlets, nginx, certificat de l'API, démarrage du relais PHP de préproduction) : [3.9](003-09-release-proxy-tls-et-preproduction.md) ;
+- l'API sur la machine (Quadlets, nginx, certificat de l'API, démarrage du relais PHP de préproduction) : [3.9](003-09-release-proxy-tls-et-preproduction.md), puis [3.10](003-10-deploiement-et-instance-de-production.md) pour l'instance de production ;
 - le contenu de la base de l'API et son fragment de sauvegarde : [3.8](003-08-base-de-l-api-sauvegarde-et-restauration.md) ;
-- les instances du relais Elixir et leur fragment : [7.1](007-01-application-configuration-et-deploiement.md) ;
+- les instances du relais Elixir et leur fragment : [7.11](007-11-installation-et-mise-en-service.md) ;
 - Postfix, son fragment et le port d'essai `2525` : [jalon 8](008-postfix-reception-et-livraison-au-relais.md) ([8.1](008-01-installation-et-socle-sans-envoi.md), [8.6](008-06-chaine-de-preproduction.md)) ;
 - la vue `postfix_accepted_domains` : [4.10](004-10-vue-des-domaines-acceptes.md) ;
 - le passage de `api.mondomaine.fr` sur la machine : [6.5](006-05-bascule-de-production.md) ; le retrait d'OVH Perso : [6.7](006-07-retrait-d-ovh.md) ;
@@ -48,15 +48,15 @@ Ce jalon ne bascule rien et n'ouvre aucune fenêtre d'observation. Le seul chang
 
 | Étape | Livrable | Dépend de |
 |---|---|---|
-| [2.1 — État des lieux et socle du serveur](002-01-etat-des-lieux-et-socle-du-serveur.md) | état des lieux écrit ; Debian 13 à jour, `unattended-upgrades`, `ufw`, SSH par clé, `chrony` en UTC, journald persistant, veille désactivée ; disques répartis ; arborescence `v2/server` ([D19](001-01-decisions-architecture.md)) | 1.1, 1.7 |
+| [2.1 — État des lieux et socle du serveur](002-01-etat-des-lieux-et-socle-du-serveur.md) | état des lieux écrit ; Debian 13 à jour, `unattended-upgrades`, `ufw`, SSH par clé, `chrony` en UTC, journald persistant, veille désactivée ; disques répartis ; arborescence `v2/server` ([D19](001-01-decisions-architecture.md)) | 1.1, 1.7 ; 1.6 pour le job `v2-server` |
 | [2.2 — Réception V1 sur la machine](002-02-reception-v1-sur-la-machine.md) | Mailpit et relais PHP sur la machine, inchangés ; ancien hôte vidé puis arrêté ; ou « sans objet » consigné | 2.1 ; 2.3 (bail fixe, redirection 25) |
-| [2.3 — Box, DNS et résolution locale](002-03-box-dns-et-resolution-locale.md) | IP publique fixe et port 25 entrant vérifiés ; redirections 25 et 443 ; `api-preprod` dans la zone ; résolution locale écrite et essayée | 2.1 |
+| [2.3 — Box, DNS et résolution locale](002-03-box-dns-et-resolution-locale.md) | IP publique fixe et port 25 entrant vérifiés de nouveau ; redirections 25 et 443 ; `api-preprod` dans la zone ; résolution locale écrite et essayée | 2.1 |
 | [2.4 — Serveur PostgreSQL](002-04-serveur-postgresql.md) | cluster réglé ; `amnesic`, `amnesic_preprod`, `amnesic_relay`, `amnesic_relay_preprod` et leurs rôles ; rôle `postfix` ; budget disque ; procédures ICU et montée de version ; `amnesic-db-check` | 2.1 ; E3 et E6 de [1.2](001-02-essais-de-faisabilite.md) pour les valeurs |
 | [2.5 — Sauvegardes hors de la maison](002-05-sauvegardes-hors-de-la-maison.md) | `amnesic-backup`, format des fragments, fragments de la machine et de PostgreSQL ; envoi chiffré quotidien ; restauration complète répétée et chronométrée | 2.1, 2.4 ; 2.2 s'il a lieu |
 | [2.6 — Préproduction sur la machine](002-06-preproduction-sur-la-machine.md) | noms de toutes les instances ; Mailpit de préproduction sur `127.0.0.1:1026` ; relais PHP de préproduction installé, arrêté ; ressources bornées | 2.1, 2.4 ; 2.2 ; image épinglée de [1.5](001-05-corpus-mime-de-reference.md) |
 | [2.7 — Supervision et coupures](002-07-supervision-et-coupures.md) | conduite en coupure écrite ; reprise automatique essayée ; sonde extérieure, canal d'alerte, santé des disques ; message type pour les utilisateurs ; calendrier d'exploitation | 2.1, 2.3, 2.4, 2.5 |
 
-Ordre conseillé : 2.1 ; puis 2.3 ; puis 2.2 s'il a lieu ; 2.4 en parallèle de 2.2 ; puis 2.5 et 2.6 ; enfin 2.7, qui s'appuie sur les sondes et les témoins des étapes précédentes. Le [jalon 3](003-api-phoenix-socle-et-donnees.md) peut commencer son code dès 1.6 : seules 3.8 et 3.9 attendent le jalon 2, 3.8 les étapes 2.4 et 2.5, 3.9 les étapes 2.3 et 2.6 (et 3.8). Le [jalon 7](007-relais-elixir.md) attend 2.4.
+Ordre conseillé : 2.1 ; puis 2.3 ; puis 2.2 s'il a lieu ; 2.4 en parallèle de 2.2 ; puis 2.5 et 2.6 ; enfin 2.7, qui s'appuie sur les sondes et les témoins des étapes précédentes. Le [jalon 3](003-api-phoenix-socle-et-donnees.md) peut commencer son code dès 1.6 : seules 3.8, 3.9 et 3.10 attendent le jalon 2, 3.9 les étapes 2.3, 2.4 et 2.6, 3.8 les étapes 2.4 et 2.5, 3.10 l'étape 2.5 (et 3.8 et 3.9) ; le test des rôles réels de 3.7 attend 2.4. Le [jalon 7](007-relais-elixir.md) attend 2.4.
 
 ## Critères de sortie
 
@@ -75,7 +75,7 @@ Ordre conseillé : 2.1 ; puis 2.3 ; puis 2.2 s'il a lieu ; 2.4 en parallèle de 
 
 | Risque | Parade |
 |---|---|
-| IP publique non fixe, port 25 entrant bloqué, double NAT chez le fournisseur d'accès | Vérifié en [2.3](002-03-box-dns-et-resolution-locale.md) avant tout déploiement ; sinon D4 revue avec l'utilisateur |
+| IP publique non fixe, port 25 entrant bloqué, double NAT chez le fournisseur d'accès | Contrôlé en [1.1](001-01-decisions-architecture.md) avant toute autre étape, rejoué en [2.3](002-03-box-dns-et-resolution-locale.md) ; sinon D4 revue avec l'utilisateur |
 | Mail perdu pendant le déménagement de la réception V1 | Ancien hôte gardé jusqu'à sa vidange ; TTL abaissé avant ; retour arrière par l'enregistrement A ([2.2](002-02-reception-v1-sur-la-machine.md)) |
 | Disque plein : PostgreSQL s'arrête, l'API et la réception aussi | Système de fichiers à part pour PostgreSQL ([2.1](002-01-etat-des-lieux-et-socle-du-serveur.md)), budget et seuil de 20 % libres surveillés ([2.4](002-04-serveur-postgresql.md)) |
 | Perte, vol ou incendie de la machine | Sauvegardes chiffrées hors de la maison, restauration répétée sur une machine neuve ([2.5](002-05-sauvegardes-hors-de-la-maison.md)) |
@@ -90,7 +90,7 @@ Ordre conseillé : 2.1 ; puis 2.3 ; puis 2.2 s'il a lieu ; 2.4 en parallèle de 
 
 Le jalon applique [D4](001-01-decisions-architecture.md), [D5](001-01-decisions-architecture.md), [D19](001-01-decisions-architecture.md), [D20](001-01-decisions-architecture.md), [D26](001-01-decisions-architecture.md), [D27](001-01-decisions-architecture.md) et [D28](001-01-decisions-architecture.md), sans les redéfinir. De D4 vient le port 80 jamais redirigé par la box : une URL `http://` venue d'Internet n'aboutit plus après [6.5](006-05-bascule-de-production.md), écart EC-31 du registre de [1.3](001-03-specification-du-contrat-v1.md), annoncé au jalon 6 ([1.7](001-07-strategie-de-bascule-et-communication.md)) et vérifié par le balayage de [2.3](002-03-box-dns-et-resolution-locale.md). Le jalon tranche :
 
-- lieu actuel de la réception V1 et déménagement : [2.1](002-01-etat-des-lieux-et-socle-du-serveur.md), [2.2](002-02-reception-v1-sur-la-machine.md) ;
+- lieu actuel de la réception V1 (relevé en [1.1](001-01-decisions-architecture.md)) et déménagement : [2.1](002-01-etat-des-lieux-et-socle-du-serveur.md), [2.2](002-02-reception-v1-sur-la-machine.md) ;
 - résolution locale : `/etc/hosts` de l'hôte et `AddHost=…:host-gateway` dans les Quadlets, vers l'IP locale fixe de la machine ([2.3](002-03-box-dns-et-resolution-locale.md)) ;
 - droit de lecture du rôle `postfix` : accordé sans condition par la migration de [4.10](004-10-vue-des-domaines-acceptes.md) qui crée la vue (elle échoue si le rôle manque) ; rôle créé par `init-db` avant toute migration, vérifié par [2.4](002-04-serveur-postgresql.md) ;
 - format des fragments de sauvegarde et chemin du témoin : [2.5](002-05-sauvegardes-hors-de-la-maison.md) ;

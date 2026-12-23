@@ -4,7 +4,7 @@
 
 ## Objectif
 
-Le modèle de droits de la V1 est porté avant toute page métier : quatre rôles, rôles relus à chaque requête, périmètre des mails d'un compte, `404` pour une ressource invisible et `403` pour un rôle insuffisant, interdictions sur soi-même. Les pages des étapes 5.5 à 5.9 n'ont plus qu'à appeler ces fonctions. La barre latérale affiche les organisations et les équipes du compte, et la section Administration aux super administrateurs.
+Le modèle de droits de la V1 est porté avant toute page métier : quatre rôles, rôles relus à chaque requête, périmètre des mails d'un compte, `404` pour une ressource invisible et `403` pour un rôle insuffisant, interdictions sur soi-même. Les pages des étapes 5.5 à 5.11 n'ont plus qu'à appeler ces fonctions. La barre latérale affiche les organisations et les équipes du compte, et la section Administration aux super administrateurs.
 
 ## Existant V1
 
@@ -38,7 +38,7 @@ Le modèle de droits de la V1 est porté avant toute page métier : quatre rôle
 4. **`Amnesic.Access`** :
    - `super_admin?/1` ; `can_view_organization?/2`, `can_manage_organization?/2`, `can_view_team?/2`, `can_manage_team?/2` ;
    - chaque fonction relit la base, sans mémoïsation entre requêtes ni dans le cookie. Une requête peut garder ses résultats dans `conn.assigns`, jamais au-delà ;
-   - règles ACL-SELF en fonctions nommées (`may_change_own_org_role?/2`, `may_leave_organization?/2`, `may_act_on_account?/2`), appelées par [5.6](005-06-organisations-domaines-et-membres.md) et [5.9](005-09-utilisateurs-et-page-statut.md).
+   - règles ACL-SELF en fonctions nommées (`may_change_own_org_role?/2`, `may_leave_organization?/2`, `may_act_on_account?/2`), appelées par [5.6](005-06-organisations-domaines-et-membres.md) et [5.11](005-11-utilisateurs-et-bannissements.md).
 5. **Chargement des ressources** (`AmnesicWeb.Dashboard.Load`) : `organization(conn, id, :view | :manage | :super)`, `team(conn, id, :view | :manage)`, `list(conn, id, :view | :manage)`, `user(conn, id)`.
    - Un ID qui ne respecte pas `\A[0-9]{1,10}\z` est traité comme inconnu. Les clés sont des `bigint` ([3.4](003-04-schema-postgresql.md)) : 10 chiffres tiennent toujours.
    - L'ordre V1 est gardé : `404` d'abord (inconnu ou invisible), puis `403`, avec les textes exacts de l'inventaire.
@@ -74,14 +74,14 @@ Le modèle de droits de la V1 est porté avant toute page métier : quatre rôle
 - **Portés** (ExUnit ; `ScopeResolverTest` sur base réelle `:db_reel`, [001-06](001-06-socle-elixir-et-ci.md)) :
   - les 7 cas de `ScopeResolverTest`, dont « un abonnement ne compte que tant que l'on est dans l'équipe » et « des rôles dans plusieurs organisations s'additionnent » ;
   - les 3 cas de `MailScopeTest`, partagés avec [4.6](004-06-jetons-et-portee.md) ;
-  - `testSidebarShowsTheAccountsOrganizationsAndTeams`, `testSidebarFollowsTheAccountsTeams` ;
-  - `testErrorPagesRecheckTheSessionBeforeShowingOrganizations` : un compte retiré d'une organisation ne la voit plus dans la barre d'une page `404` ;
-  - `testMemberCannotOpenAdministratorPages` : `403` sur `/organizations`, `/users`, `/status` ;
-  - `testDemotedAdministratorLosesAccessImmediately` ;
+  - `testSidebarShowsTheAccountsOrganizationsAndTeams`, `testSidebarFollowsTheAccountsTeams`, ici sur la page `/v1/app` de [5.2](005-02-sessions-csrf-et-flash.md). Le premier visite aussi des pages d'organisation, d'équipe, de liste, de mail et d'utilisateurs : il est vert en entier à partir de [5.11](005-11-utilisateurs-et-bannissements.md), 5.5 à 5.7 livrées ;
+  - `testErrorPagesRecheckTheSessionBeforeShowingOrganizations` : un compte retiré d'une organisation ne la voit plus dans la barre d'une page `404`. Ses contrôles sur `/lists/{id}/tokens` et `/users` sont verts à partir de [5.8](005-08-jetons-de-liste.md) et [5.11](005-11-utilisateurs-et-bannissements.md) ;
+  - `testMemberCannotOpenAdministratorPages` : `403` sur `/organizations`, `/users`, `/status`. Ici, `:require_admin` est testé sur une route de test, déclarée dans un routeur de `test/support/`. Le test V1 est vert à partir de [5.11](005-11-utilisateurs-et-bannissements.md), [5.6](005-06-organisations-domaines-et-membres.md) et [5.9](005-09-page-statut.md) livrées ;
+  - `testDemotedAdministratorLosesAccessImmediately`, ici sur la même route de test, rôle changé en base ; vert sur les vraies pages à partir de [5.11](005-11-utilisateurs-et-bannissements.md) ;
   - `testWithinRestrictsTheMailsOfAPageToItsAddressesAndPatterns` de `MessageRepositoryTest`, sur `Messages.list/2` et `find/2` avec l'option `within:` (`DataCase`).
 - **Nouveaux** :
-  - matrice rôle × ressource × action (voir, gérer, super) : pour chaque case, `200`, `403` ou `404` attendu, avec le texte ;
-  - organisation demandée avec un ID absent, l'ID d'une organisation dont le compte n'est pas membre, `00000000001` et `99999999999` : même `404` « Organisation inconnue. » ; avec `abc` : `404` générique du routeur ([5.1](005-01-gabarit-design-system-et-securite.md)) ;
+  - matrice rôle × ressource × action (voir, gérer, super) : pour chaque case, `200`, `403` ou `404` attendu, avec le texte. Elle est jouée ici sur `Amnesic.Access` et sur `Load`, par des routes de test ;
+  - organisation demandée avec un ID absent, l'ID d'une organisation dont le compte n'est pas membre, `00000000001` et `99999999999` : même `404` « Organisation inconnue. », ici par `Load` ; avec `abc` : `404` générique du routeur ([5.1](005-01-gabarit-design-system-et-securite.md)). Vert sur la page d'une organisation à partir de [5.6](005-06-organisations-domaines-et-membres.md) ;
   - pour un jeton de liste ([4.6](004-06-jetons-et-portee.md)) et pour un membre abonné à cette liste, le même jeu de mails est visible (test croisé API / Dashboard) ;
   - adresse de liste `café@…` : un mail à `cafe@…` n'est pas visible ;
   - barre latérale avec une base qui lève une exception pendant `sections/1` : page servie, ligne de journal présente ;
@@ -90,14 +90,13 @@ Le modèle de droits de la V1 est porté avant toute page métier : quatre rôle
 ## Critères d'acceptation
 
 - [ ] Les tests portés et la matrice passent en CI.
-- [ ] Aucune page ni action des étapes 5.5 à 5.9 ne fait de contrôle de droit hors de `Amnesic.Access` et `AmnesicWeb.Dashboard.Load`. Vérification par relecture et par un test qui appelle chaque route `POST` avec un compte sans droit.
 - [ ] Le test croisé API / Dashboard passe : un seul module de périmètre est utilisé.
-- [ ] En préproduction, un administrateur d'organisation rétrogradé par un super administrateur perd l'accès aux Paramètres à sa requête suivante.
+- [ ] En préproduction, un administrateur d'organisation rétrogradé par un super administrateur perd l'accès aux Paramètres à sa requête suivante (vérifiable à partir de [5.6](005-06-organisations-domaines-et-membres.md)).
 - [ ] Au registre de [001-03](001-03-specification-du-contrat-v1.md), EC-05 cite le test de la liste `café@…` et EC-25 l'ordre de la barre latérale.
 
 ## Points d'attention
 
 - L'ordre `ORDER BY name` sur une colonne `ci_ai` suit ICU niveau 1 ; MySQL suivait `utf8mb4_0900_ai_ci`. Les deux appliquent l'UCA, mais l'ordre de deux noms qui ne diffèrent que par la casse ou les accents peut changer (à vérifier) : le second critère `id` rend l'ordre stable.
 - La relecture des rôles coûte quelques requêtes par page. Elles restent courtes (index sur `user_id` des tables de membres) et sont mesurées avec les pages de [5.5](005-05-accueil-et-mails.md).
-- Les formulaires V1 empêchent qu'un membre d'équipe ne soit pas membre de l'organisation (à vérifier dans [`TeamsController.php`](../../../api/src/Action/Dashboard/TeamsController.php)). Le périmètre ne le contrôle pas : la reprise ([6.2](006-02-reprise-des-donnees.md)) compte ces cas.
+- La V1 contrôle qu'un compte est membre de l'organisation avant de l'ajouter à une équipe ([`TeamsController.php`](../../../api/src/Action/Dashboard/TeamsController.php)), mais sans verrou : un retrait simultané peut laisser un membre d'équipe hors de l'organisation. [5.7](005-07-equipes-listes-et-abonnements.md) ferme cette course (EC-28). Le périmètre ne le contrôle pas : la reprise ([6.2](006-02-reprise-des-donnees.md)) compte ces cas.
 - La V1 confondait `cafe` et `café` dans les adresses des listes. Les contrôles d'avant import de la reprise signalent les listes qui comptaient sur cette confusion ([006-02](006-02-reprise-des-donnees.md)), et la liste est remise à la communication.

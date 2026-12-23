@@ -1,6 +1,6 @@
 # Étape 4.4 — Réception des pièces
 
-> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [4.1 — Authentification du relais](004-01-authentification-du-relais.md), [4.3 — Enregistrement idempotent](004-03-enregistrement-idempotent.md), [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md) · **Taille** : M
+> **Jalon** : [Jalon 4 — API Phoenix : routes du relais et des développeurs](004-api-phoenix-routes.md) · **Dépend de** : [4.1 — Authentification du relais](004-01-authentification-du-relais.md), [4.3 — Enregistrement idempotent](004-03-enregistrement-idempotent.md), [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md) ; [3.9](003-09-release-proxy-tls-et-preproduction.md) pour les essais en préproduction · **Taille** : M
 
 ## Objectif
 
@@ -95,8 +95,8 @@ Nouveaux :
 
 ## Critères d'acceptation
 
-- [ ] Les cas portés de `RelayRoutesTest` et les cas de pièces de la suite de contrat passent contre Phoenix.
-- [ ] Une pièce juste sous `API_MAX_ATTACHMENT_SIZE` de la préproduction passe par le proxy : `GET /v1/messages/{id}` ([4.8](004-08-routes-developpeurs.md)) la montre `stored` avec sa taille, et `sha256(data)`, calculé par PostgreSQL sur `part_contents`, égale le `sha256sum` de l'original.
+- [ ] Les cas portés de `RelayRoutesTest` sont verts ; `relay/parts.test.ts` de la suite de contrat passe contre Phoenix et entre dans la liste de `contract-phoenix` ([4.1](004-01-authentification-du-relais.md), point 12).
+- [ ] Une pièce juste sous `API_MAX_ATTACHMENT_SIZE` de la préproduction passe par le proxy : lue par `psql`, sa ligne de `parts` est `stored` avec sa taille, et `sha256(data)`, calculé par PostgreSQL sur `part_contents`, égale le `sha256sum` de l'original (lecture par `GET /v1/messages/{id}` vérifiée en [4.8](004-08-routes-developpeurs.md)).
 - [ ] Après chaque test du module, aucune ligne de `part_contents` n'existe sans pièce `stored`, et chaque `parts.sha256` égale l'empreinte de son contenu.
 - [ ] Le test de suppression concurrente est vert sur 50 exécutions consécutives.
 - [ ] Aucune écriture de fichier par cette route (contrôle de [3.5](003-05-pieces-jointes-en-postgresql.md)).

@@ -111,7 +111,7 @@ Le renouvellement réellement forcé et les vérifications depuis Internet (`ope
 
 ## Points d'attention
 
-- Un `postfix reload` ne coupe aucune session : chaque processus `smtpd` déjà lancé garde l'ancien certificat jusqu'à sa fin (`max_idle`, 100 s par défaut). Le contrôle après un renouvellement se fait donc après ce délai.
+- Un `postfix reload` ne coupe aucune session : une session ouverte garde l'ancien certificat jusqu'à sa fin. Chaque connexion a son propre processus `smtpd` (`max_use=1`, [8.1](008-01-installation-et-socle-sans-envoi.md)) : le contrôle après un renouvellement se fait sur une connexion neuve.
 - Si Postfix ne peut pas lire la clé, il risque de continuer sans TLS au lieu de refuser (à vérifier). La seule trace est un avertissement dans le journal : [8.8](008-08-supervision-de-la-file.md) peut le chercher.
 - `set -e` : si la copie pour Mailpit échoue, Postfix n'est pas rechargé et Certbot journalise l'échec du crochet. Le certificat renouvelé n'est alors déployé nulle part avant la relance à la main, et Certbot ne relance le crochet qu'au renouvellement suivant, environ deux mois plus tard (à vérifier). Il faut donc surveiller la date d'expiration présentée sur le port d'essai, puis sur le port 25 (`openssl s_client … | openssl x509 -noout -enddate`, [Partie 5](../../../docs/mailpit/05-maintenance.md), « Certificat TLS »).
 - Le jeton OVH donne la main sur la zone DNS (TLS-04) : il ne change pas, et n'est jamais copié dans `v2/postfix/`.

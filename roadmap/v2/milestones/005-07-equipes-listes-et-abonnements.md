@@ -8,7 +8,7 @@ Le Dashboard Phoenix porte les équipes et leurs listes avec leurs règles V1 :
 - équipes : création avec un préfixe réservé et définitif, renommage, suppression, membres et managers ;
 - listes : création, suppression, adresses et motifs pris dans l'espace de l'équipe, abonnements.
 
-URL, codes, redirections `303`, textes et journaux restent ceux de la V1. Les courses que la V1 laissait ouvertes sont fermées : deux préfixes qui se recouvrent (verrou sur l'organisation), plus de 255 adresses dans une liste (verrou sur la liste). L'invariant « une adresse appartient à une seule équipe » tient donc sous la concurrence de la BEAM. L'onglet Jetons d'une liste est traité en [5.8](005-08-jetons-de-liste.md).
+URL, codes, redirections `303`, textes et journaux restent ceux de la V1. Les courses que la V1 laissait ouvertes sont fermées : deux préfixes qui se recouvrent (verrou sur l'organisation), plus de 255 adresses dans une liste (verrou sur la liste), une adresse ou un membre d'équipe ajouté pendant le retrait de son domaine ou de son appartenance à l'organisation (verrou partagé sur l'organisation). L'invariant « une adresse appartient à une seule équipe » tient donc sous la concurrence de la BEAM. L'onglet Jetons d'une liste est traité en [5.8](005-08-jetons-de-liste.md).
 
 ## Existant V1
 
@@ -80,14 +80,19 @@ URL, codes, redirections `303`, textes et journaux restent ceux de la V1. Les co
      4. insertion. Les index uniques (nom, préfixe) restent un filet : leur violation est convertie en `:name` ou `:prefix` par `unique_constraint/3`, et la transaction s'arrête là ;
    - `rename_team/2` : `:unchanged` si `nouveau == ancien` (comparaison Elixir, stricte) ; violation d'unicité → `:name` ; `:renamed`. Ni préfixe, ni membres, ni listes, ni jetons ne changent ;
    - `delete_team/1` : cascades de [3.4](003-04-schema-postgresql.md) ;
-   - `add_team_member/3` (`ON CONFLICT DO NOTHING`) et `set_team_role/3`, sans purge de jetons ;
+   - `add_team_member/3`, en transaction :
+     1. `SELECT … FROM organizations WHERE id = $1 FOR SHARE` ;
+     2. ligne `organization_members` du compte relue sous ce verrou : absente → `:not_member`, rendu par le message « pas dans l'organisation » de la V1 ;
+     3. `INSERT … ON CONFLICT DO NOTHING` ;
+   - `set_team_role/3`, sans purge de jetons, comme `add_team_member/3` ;
    - `remove_team_member/2` (`Ecto.Multi`) : désabonnements des listes de l'équipe, retrait, puis `Amnesic.Tokens.delete_where_creator_lost_access/1` ([4.6](004-06-jetons-et-portee.md)) dans la même transaction ;
    - `create_list/2` (unicité `(team_id, name)` en `ci_ai`) et `delete_list/1` ;
    - `add_list_address/2`, en transaction :
-     1. `SELECT … FROM lists WHERE id = $1 FOR UPDATE` ;
-     2. entrée déjà présente (égalité exacte, colonne en `C`) → `:exists` ;
-     3. 255 entrées ou plus → `:limit` ;
-     4. `INSERT … ON CONFLICT (list_id, address) DO NOTHING` ;
+     1. `SELECT … FROM organizations WHERE id = $1 FOR SHARE`, puis `SELECT … FROM lists WHERE id = $2 FOR UPDATE` ;
+     2. domaines de l'organisation relus sous ce verrou, puis `Amnesic.Mail.Prefix.covers?/3` : hors de l'espace de l'équipe → `:outside`, rendu par le refus de la V1 ;
+     3. entrée déjà présente (égalité exacte, colonne en `C`) → `:exists` ;
+     4. 255 entrées ou plus → `:limit` ;
+     5. `INSERT … ON CONFLICT (list_id, address) DO NOTHING` ;
    - `remove_list_address/2` ;
    - `subscribe/2` et `unsubscribe/2`, qui renvoient un booléen comme la V1 ;
    - lectures : `team_members/1` (managers d'abord, puis identifiant), `lists_for_team/2` (nombres d'adresses et d'abonnés, `subscribed`, tri par nom), `subscribers/1`, `list_entries/1`.
@@ -122,6 +127,7 @@ URL, codes, redirections `303`, textes et journaux restent ceux de la V1. Les co
 | « Nom inchangé. » seulement si le nom est strictement identique | `==` en Elixir | — |
 | 255 entrées par liste, dépassables par des ajouts simultanés ; `exists` avant `limit` | 255 garanti sous verrou ; même ordre | EC-28 (course fermée) |
 | `café@x` et `cafe@x` : même entrée (`ai_ci`) | Deux entrées distinctes (colonne en `C`) | EC-05 ([D6](001-01-decisions-architecture.md)) |
+| Adresse prise dans un domaine de l'organisation, membre d'équipe pris parmi ses membres : contrôle hors transaction, dépassable par un retrait simultané | Contrôle refait sous le verrou de l'organisation | EC-28 (course fermée) |
 | Motifs à plusieurs jokers anciens : lisibles, retirables, plus ajoutables | Identique | — |
 | Abonnement réservé aux membres de l'équipe, refus par flash | Identique | — |
 | Retrait d'un membre : désabonnements et purge des jetons dans la même transaction | Identique | — |
@@ -143,7 +149,8 @@ Tous en CI (`v2-api`, [001-06](001-06-socle-elixir-et-ci.md)).
 - **Nouveaux**, `RealDbCase`, `:db_reel` :
   - deux créations simultanées de `qa-` et `qa-web-` dans la même organisation → une seule équipe, l'autre `:prefix` ;
   - liste à 250 entrées, 10 ajouts simultanés d'adresses différentes → exactement 255, cinq `:limit` ;
-  - ajout d'adresse pendant le retrait du domaine correspondant ([5.6](005-06-organisations-domaines-et-membres.md)) → pas d'interblocage, état final cohérent.
+  - 50 fois de suite, ajout d'une adresse pendant le retrait de son domaine ([5.6](005-06-organisations-domaines-et-membres.md)) : pas d'interblocage ; à la fin, aucune adresse de liste hors des domaines de son organisation ;
+  - 50 fois de suite, ajout d'un compte à une équipe pendant son retrait de l'organisation ([5.6](005-06-organisations-domaines-et-membres.md)) : pas d'interblocage ; à la fin, aucun membre d'équipe hors de son organisation.
 - **Nouveaux**, unitaires et HTTP :
   - renommer `Dev` en `dev` → `:renamed` ; en `Dév` alors qu'une autre équipe s'appelle `dev` → refus ;
   - `café@acme…` puis `cafe@acme…` → deux entrées (EC-05) ;
@@ -155,15 +162,16 @@ Tous en CI (`v2-api`, [001-06](001-06-socle-elixir-et-ci.md)).
 ## Critères d'acceptation
 
 - [ ] Création, renommage, suppression d'équipe ; membres et rôles ; listes, adresses, motifs, abonnements : tests portés verts, textes V1 identiques.
-- [ ] Les tests concurrents sur les préfixes et la limite de 255 passent dix fois de suite en CI.
+- [ ] Les tests concurrents sur les préfixes, la limite de 255 et les ajouts pendant un retrait passent dix fois de suite en CI.
 - [ ] La page de liste utilise la même fonction de comptage que `GET /v1/addresses` (un seul module, vérifié en revue).
 - [ ] Un membre retiré de l'équipe perd ses abonnements et, dans la même transaction, les jetons des listes qu'il ne voit plus.
+- [ ] L'outil de comparaison de [5.1](005-01-gabarit-design-system-et-securite.md) a été passé sur les pages de l'étape : chaque différence avec la V1 est couverte par le registre de [1.3](001-03-specification-du-contrat-v1.md), ou corrigée.
 - [ ] Écarts à jour au registre de [001-03](001-03-specification-du-contrat-v1.md) : EC-25 (collation des noms), EC-26 (texte neutre), EC-28 (courses fermées), EC-29 (ordre nom puis préfixe) ; adresses exactes sous EC-05.
 
 ## Points d'attention
 
-- **Verrou de création d'équipe.** Il couvre aussi les retraits de domaine de [5.6](005-06-organisations-domaines-et-membres.md) (même ligne). Une action qui verrouillerait une liste avant son organisation risquerait un interblocage : la règle d'ordre est écrite dans le module.
-- **Contrôle des recouvrements.** `Prefix.overlaps?/2` compare en Elixir. Aucune contrainte SQL ne l'exprime : une insertion par une autre voie (`mix contract.seed` de [4.11](004-11-compatibilite-sdk-et-parite.md), qui écrit par les contextes) doit passer par `create_team/3`. La reprise de [006-02](006-02-reprise-des-donnees.md) fait exception : elle importe tels quels les recouvrements hérités de la V1 et les signale aux administrateurs. Une équipe créée ensuite est contrôlée contre toutes les autres, recouvrements hérités compris.
+- **Verrou de création d'équipe.** Il couvre aussi les retraits de domaine et de membre de [5.6](005-06-organisations-domaines-et-membres.md) (même ligne). Les ajouts d'adresse et de membre d'équipe prennent cette ligne en `FOR SHARE` : ils attendent un retrait en cours, mais ne s'attendent pas entre eux. Une action qui verrouillerait une liste avant son organisation risquerait un interblocage : la règle d'ordre est écrite dans le module.
+- **Contrôle des recouvrements.** `Prefix.overlaps?/2` compare en Elixir. Aucune contrainte SQL ne l'exprime : une insertion par une autre voie (`mix contract.seed` de [4.1](004-01-authentification-du-relais.md), qui écrit par les contextes) doit passer par `create_team/3` : la tâche, écrite avant cette fonction, est modifiée ici pour l'appeler. La reprise de [006-02](006-02-reprise-des-donnees.md) fait exception : elle importe tels quels les recouvrements hérités de la V1 et les signale aux administrateurs. Une équipe créée ensuite est contrôlée contre toutes les autres, recouvrements hérités compris.
 - **Adresses exactes.** Une liste V1 qui contenait `cafe@x` voyait `café@x`. Avec D6, elle ne le voit plus : changement visible à annoncer (plan de communication de [001-07](001-07-strategie-de-bascule-et-communication.md)).
 - **Couverture et domaines.** `Prefix.covers?/3` dépend des domaines de l'organisation au moment de l'ajout. Un domaine retiré vide les listes ([5.6](005-06-organisations-domaines-et-membres.md)) ; un domaine ajouté n'y ajoute rien.
 - **Actualisation automatique.** La page de liste est rechargée avec `?auto=1` sur l'onglet `mails` : ce rechargement ne doit pas consommer le jeton affiché une seule fois ([5.8](005-08-jetons-de-liste.md), règle de [5.2](005-02-sessions-csrf-et-flash.md)).

@@ -154,6 +154,7 @@ Nouveaux :
 - **Pas de purge par l'âge** (intention de `MaintenanceRoutesTest`, renvoyée ici par [3.6](003-06-retention-et-maintenance.md)) : Scheduler désactivé, mails de plus de 7 jours présents, `API_MAX_MESSAGES` assez grand. Un `POST /v1/messages` ne supprime aucun mail : une requête du relais ne purge que selon `max_messages`, jamais selon l'âge.
 - **Limite des pièces changée** : une pièce `too_large` redevient `pending` quand un renvoi arrive avec une limite relevée, et une pièce `pending` passe `too_large` avec une limite abaissée. Une pièce `stored` ne bouge pas.
 - **Relais en clair** (test de [3.2](003-02-https-en-tetes-et-ip-cliente.md) renforcé) : `POST http://…/v1/messages` donne `403` et la table `messages` reste vide.
+- **Suite de contrat** : `relay/messages.test.ts` passe contre Phoenix et entre dans la liste de `contract-phoenix` ([4.1](004-01-authentification-du-relais.md), point 12).
 
 ## Critères d'acceptation
 

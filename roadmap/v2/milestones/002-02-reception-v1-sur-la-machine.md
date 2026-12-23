@@ -77,7 +77,7 @@ Sur la machine et depuis l'extérieur, notés au journal :
 ## Points d'attention
 
 - Oublier `webhook.allowed_ips` donne des `403` au relais : les mails restent dans Mailpit, sans perte, mais rien n'arrive. Le premier ping de santé le montre.
-- Un fournisseur d'accès qui bloque le port 25 entrant ou une IP non fixe arrête l'étape avant le point 5 : [2.3](002-03-box-dns-et-resolution-locale.md) le vérifie d'abord.
+- Un fournisseur d'accès qui bloque le port 25 entrant ou une IP non fixe arrête l'étape avant le point 5 : [1.1](001-01-decisions-architecture.md) le contrôle avant toute autre étape, et [2.3](002-03-box-dns-et-resolution-locale.md) de nouveau.
 - Une option « SMTP » ou de protection de la box peut masquer STARTTLS : le contrôle `openssl s_client` se fait depuis l'extérieur, pas seulement en local ([2.3](002-03-box-dns-et-resolution-locale.md)).
 - Les expéditeurs qui filtrent par IP le serveur de réception sont rares pour des mails de test ; un changement d'IP est tout de même annoncé aux administrateurs d'organisations par le canal de [1.7](001-07-strategie-de-bascule-et-communication.md).
 - La sauvegarde V1 de la Partie 5 cesse d'être la référence : la configuration de la réception V1 entre dans le mécanisme de [2.5](002-05-sauvegardes-hors-de-la-maison.md).

@@ -58,7 +58,7 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
    - `<.icon name="trash" />` : une clause par icône, SVG repris de `Icons.php` ; un nom inconnu lève une erreur ;
    - `favicon_uri/0` ;
    - `<.avatar user={…} class="me" />` : teinte `rem(:erlang.crc32(String.downcase(clé)), 6)` ;
-   - `<.post_form action={…} confirm={…}>` : vrai `<form method="post">` avec le champ CSRF de [5.2](005-02-sessions-csrf-et-flash.md) et `data-confirm` (JS-CONFIRM) ;
+   - `<.post_form action={…} confirm={…}>` : vrai `<form method="post">` avec le champ CSRF de [5.2](005-02-sessions-csrf-et-flash.md) et `data-confirm` (JS-CONFIRM). Avec un `id` et `csrf={false}`, le champ est posé à part par `<.csrf_field form="<id>" />` (attribut HTML `form`), pour un formulaire placé dans une zone actualisée ([5.5](005-05-accueil-et-mails.md)) ;
    - `AmnesicWeb.Format` : `date/1` sur `Amnesic.Time.local/2` ([3.4](003-04-schema-postgresql.md)), `bytes/1` avec les seuils et la virgule V1 ;
    - `AmnesicWeb.Dashboard.url/1`, équivalent de `$url()`, sur le mécanisme `script_name` de [3.1](003-01-projet-configuration-et-journal.md).
 7. **Bannière.** Variable facultative `API_DASHBOARD_BANNER` (texte brut, 300 caractères au plus, déjà au tableau de [3.1](003-01-projet-configuration-et-journal.md)). Si elle est posée, chaque page, invité compris, affiche `<div class="flash warn" role="status">` en tête du contenu, texte échappé. Elle sert aux annonces des bascules, jalons 6 et 9, et des changements d'interface du jalon 11 ([1.7](001-07-strategie-de-bascule-et-communication.md)). Poser, changer ou retirer le texte demande un redémarrage : [6.4](006-04-recette-de-preproduction.md) l'affiche puis la retire, [6.5](006-05-bascule-de-production.md) la pose pour la bascule de l'API et la retire à la clôture ; au jalon 9, elle annonce la bascule de la réception ([9.3](009-03-bascule-de-production.md)). Plus de 300 caractères : configuration invalide, la release ne démarre pas (EC-18).
@@ -79,8 +79,13 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
     - il échoue sur : `<script>` sans `src`, `<style>`, attribut `style`, attribut `on*`, URL `javascript:`, attributs `phx-*`, `data-method` ou `data-csrf` (dépendance à `phoenix_html.js`), script ou feuille externe ;
     - il vérifie les cinq en-têtes exacts sur chaque réponse, sauf `/html` et `/parts`, vérifiés en [5.5](005-05-accueil-et-mails.md).
 
-    Bibliothèque d'analyse HTML : `LazyHTML`, fournie avec les tests de Phoenix 1.8, ou `Floki` (à vérifier). Les étapes 5.2 à 5.10 complètent la table et le jeu de données au fil des pages.
+    Bibliothèque d'analyse HTML : `LazyHTML`, fournie avec les tests de Phoenix 1.8, ou `Floki` (à vérifier). Les étapes 5.2 à 5.11 complètent la table et le jeu de données au fil des pages ; les quatre profils connectés s'ajoutent avec les sessions de [5.2](005-02-sessions-csrf-et-flash.md) et les droits de [5.3](005-03-droits-et-perimetre.md).
 11. **Liste des points d'interface.** Fichier `v2/api/docs/points-d-interface.md` (nom proposé), créé ici et complété par chaque étape du jalon 5. Une ligne par constat : page, ce qui gêne (parcours long, texte obscur, contraste, focus, libellé de formulaire, état vide peu clair), où on l'a vu (test, recette, relecture). Rien n'y est corrigé pendant le portage. Elle est remise à [11.1](011-01-audit-des-parcours.md) comme point de départ de l'audit.
+12. **Outil de comparaison avec la V1.** Script `v2/contract/pages/compare-pages` (nom proposé), lancé à la main sur le poste. Il ne tourne pas en CI et ne bloque rien.
+    - Il ouvre les mêmes URL sur l'API PHP et sur Phoenix : celles de la table du test de parcours, sous les cinq profils. Il se connecte de chaque côté par le formulaire de connexion, donc à partir de [5.4](005-04-connexion-inscription-et-mots-de-passe.md).
+    - Les deux API ont le même jeu de données : celui de la suite de contrat ([1.4](001-04-suite-de-contrat-executable.md)), chargé par ses adaptateurs `php` et `phoenix` et complété des comptes et des mails que demandent ces pages.
+    - Il normalise les blancs, les entités, les ID, les dates, `?v=` et le jeton CSRF, puis affiche les différences page par page.
+    - Elles sont relues à la fin de chaque étape de 5.4 à 5.11. Une différence voulue est couverte par le registre de [1.3](001-03-specification-du-contrat-v1.md) ; toute autre est corrigée.
 
 ## Comportements à préserver
 
@@ -106,7 +111,7 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
 - **Portés** (ExUnit, CI) :
   - `testStaticAssetsAreVersionedAndOpenNoSession` : aucun `Set-Cookie`, `?v=0000000000` → `private, max-age=300`, `inconnu.css`, `inter-LICENSE.txt` et `..%2Fsignin.php` → `404`. Assertion adaptée : la V1 attend dans la CSS l'URL absolue `url("/v1/app/assets/inter-latin.woff2?v=…")`, la V2 l'URL relative `url("inter-latin.woff2?v=…")`, que le test résout depuis le dossier des assets avant de la suivre ;
   - `testUnknownDashboardUrlWithoutSession` : `/v1/app/inconnue`, `/v1/app/messages/m1/autre` et `/v1/app/` → `404` « Page introuvable » en gabarit invité, sans « Déconnexion » ni `_csrf` ; aucun `Set-Cookie` (pas de session pour un robot) et rien au journal ;
-  - `testWrongMethodShowsAnHtmlErrorPage` : `DELETE /v1/app/messages` → `405`, `Allow: GET` ; `OPTIONS` → `405` ;
+  - `testWrongMethodShowsAnHtmlErrorPage` : `DELETE /v1/app/messages` → `405`, `Allow: GET` ; `OPTIONS` → `405`. Ici sur `/v1/app/assets/dashboard.css`, vert sur `/v1/app/messages` à partir de [5.5](005-05-accueil-et-mails.md) ;
   - `ErrorPageTest` : chemins pris en charge (avec `base_path`), table titre/message, gabarit sans session, page minimale ;
   - `IconsTest` : SVG décoratif, icône inconnue refusée, favicon `data:`, avatar échappé à teinte stable.
 - **Nouveaux** :
@@ -126,7 +131,8 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
 - [ ] En préproduction, `curl -I "https://api-preprod.mondomaine.fr/v1/app/assets/dashboard.css?v=<version>"` donne `public, max-age=31536000, immutable`, `text/css; charset=utf-8`, les cinq en-têtes et aucun `Set-Cookie`.
 - [ ] Le test de parcours passe et couvre toutes les routes `GET` déclarées.
 - [ ] Les pages `404`, `405` et `500` de la préproduction ont le gabarit V1 et aucun détail avec `API_DEBUG=false`.
-- [ ] Recette manuelle dans Firefox et Chromium, thèmes clair et sombre, largeurs 1240, 960, 760 et 560 px : aucune violation CSP dans la console, rendu identique à celui de la V1.
+- [ ] Recette manuelle des pages d'erreur, les seules qui existent ici, dans Firefox et Chromium, thèmes clair et sombre, largeurs 1240, 960, 760 et 560 px : aucune violation CSP dans la console, rendu identique à celui de la V1. Les autres pages sont recettées de la même façon avant la sortie du [jalon](005-dashboard-phoenix.md).
+- [ ] L'outil de comparaison existe et affiche les différences de la page `404` hors session.
 - [ ] La liste des points d'interface existe dans le dépôt, avec ce que la recette manuelle a relevé.
 - [ ] EC-26 (bannière) et EC-29 (empreinte des assets, `5xx` en gabarit invité) sont à jour au registre de [1.3](001-03-specification-du-contrat-v1.md).
 
@@ -138,4 +144,4 @@ Cette étape ne crée ni session ni droit. Le gabarit reçoit le compte, les sec
 - Les attributs `style` produits par une valeur dynamique n'apparaissent que si la page est visitée dans cet état : le jeu de données du test de parcours doit couvrir les états vides, le flash, la bannière et le mail tronqué.
 - `String.downcase/1` et `mb_strtolower` peuvent différer sur quelques caractères (à vérifier par la table de teintes). Un écart ne change qu'une couleur.
 - Bandit peut ajouter un en-tête `server` ou `date` (à vérifier) : seuls les en-têtes V1 sont exigés, et la règle « pas d'en-tête qui annonce le serveur » de [3.2](003-02-https-en-tetes-et-ip-cliente.md) vaut aussi ici.
-- Sans `script_name` fiable ([3.1](003-01-projet-configuration-et-journal.md)), les liens du gabarit doivent passer par `AmnesicWeb.Dashboard.url/1`. Le test `API_BASE_PATH=/api` de 3.1 est rejoué sur une page connectée.
+- Sans `script_name` fiable ([3.1](003-01-projet-configuration-et-journal.md)), les liens du gabarit doivent passer par `AmnesicWeb.Dashboard.url/1`. Le test `API_BASE_PATH=/api` de 3.1 est rejoué sur une page connectée, à partir de [5.2](005-02-sessions-csrf-et-flash.md).

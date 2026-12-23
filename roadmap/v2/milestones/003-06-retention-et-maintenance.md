@@ -1,6 +1,6 @@
 # Étape 3.6 — Rétention et maintenance
 
-> **Jalon** : [Jalon 3 — API Phoenix : socle et données](003-api-phoenix-socle-et-donnees.md) · **Dépend de** : [3.4 — Schéma PostgreSQL](003-04-schema-postgresql.md), [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md) · **Taille** : M
+> **Jalon** : [Jalon 3 — API Phoenix : socle et données](003-api-phoenix-socle-et-donnees.md) · **Dépend de** : [3.4 — Schéma PostgreSQL](003-04-schema-postgresql.md), [3.5 — Pièces jointes en PostgreSQL](003-05-pieces-jointes-en-postgresql.md) ; [3.9](003-09-release-proxy-tls-et-preproduction.md) pour les essais en préproduction · **Taille** : M
 
 ## Objectif
 
@@ -127,7 +127,7 @@ Nouveaux tests, hors bac à sable (`TEST_DB_SANDBOX=false mix test --only db_ree
 ## Critères d'acceptation
 
 - [ ] Les tests ci-dessus passent en CI, y compris ceux du verrou.
-- [ ] En préproduction, avec `API_MAX_AGE_DAYS=1`, des mails datés de deux jours, avec des pièces, disparaissent en moins de 16 min sans requête du relais, contenus compris. Ils sont créés par un script de recette joué par `psql` sur `amnesic_preprod` (contenus par `decode(…, 'hex')`) : la tâche `mix contract.seed` de [001-04](001-04-suite-de-contrat-executable.md) n'existe qu'en [004-11](004-11-compatibilite-sdk-et-parite.md). Une ligne `[maintenance] mails supprimés : …` est dans journald.
+- [ ] En préproduction, une fois `amnesic_preprod` migrée ([3.7](003-07-commandes-de-release.md)), avec `API_MAX_AGE_DAYS=1`, des mails datés de deux jours, avec des pièces, disparaissent en moins de 16 min sans requête du relais, contenus compris. Ils sont créés par un script de recette joué par `psql` sur `amnesic_preprod` (contenus par `decode(…, 'hex')`) : la tâche `mix contract.seed` de [001-04](001-04-suite-de-contrat-executable.md) n'existe qu'en [004-01](004-01-authentification-du-relais.md). Une ligne `[maintenance] mails supprimés : …` est dans journald.
 - [ ] La durée d'un paquet de 200 mails portant chacun une pièce de 8 Mio est mesurée en préproduction et notée au README.
 - [ ] `grep` : `lib/amnesic_web/` n'appelle jamais `Amnesic.Maintenance`.
 - [ ] Le README de `v2/api` décrit la rétention, ses variables, le nouveau résumé et la commande manuelle de [3.7](003-07-commandes-de-release.md).
@@ -138,6 +138,6 @@ Nouveaux tests, hors bac à sable (`TEST_DB_SANDBOX=false mix test --only db_ree
 - Un pooler en mode transaction (PgBouncer) casserait ce verrou. Aucun n'est prévu ([2.4](002-04-serveur-postgresql.md)).
 - Les paquets restent courts, une transaction chacun, pour ne pas retarder l'upsert de [004-03](004-03-enregistrement-idempotent.md) ni l'écriture d'une pièce ([3.5](003-05-pieces-jointes-en-postgresql.md)), qui verrouillent la même ligne de mail.
 - Les 7 jours sont comptés depuis `Amnesic.Clock` et non avec `now()` de PostgreSQL. Si l'heure de la machine dérive, les mails partent trop tôt ou trop tard : `chrony` est réglé en [2.1](002-01-etat-des-lieux-et-socle-du-serveur.md).
-- Un ping peut vivre jusqu'à 48 h et 15 min, sans effet sur la page Statut qui en montre 24 h ([005-09](005-09-utilisateurs-et-page-statut.md)).
+- Un ping peut vivre jusqu'à 48 h et 15 min, sans effet sur la page Statut qui en montre 24 h ([005-09](005-09-page-statut.md)).
 - Le résumé parle toujours de `max_messages`, alors que la variable s'appelle `API_MAX_MESSAGES`. Le texte est gardé tel quel, et le README fait le lien.
 - Une base presque pleine ne se libère pas par la rétention seule : la place reste dans les fichiers de PostgreSQL. La sonde de [2.4](002-04-serveur-postgresql.md) alerte avant ; la parade est le budget, pas un `VACUUM FULL` pendant le service.

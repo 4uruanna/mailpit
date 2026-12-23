@@ -1,10 +1,10 @@
 # Étape 3.8 — Base de l'API : sauvegarde et restauration
 
-> **Jalon** : [Jalon 3 — API Phoenix : socle et données](003-api-phoenix-socle-et-donnees.md) · **Dépend de** : [2.4 — Serveur PostgreSQL](002-04-serveur-postgresql.md), [2.5 — Sauvegardes hors de la maison](002-05-sauvegardes-hors-de-la-maison.md), [3.4 — Schéma PostgreSQL](003-04-schema-postgresql.md), [3.7 — Commandes de release](003-07-commandes-de-release.md) · **Taille** : M
+> **Jalon** : [Jalon 3 — API Phoenix : socle et données](003-api-phoenix-socle-et-donnees.md) · **Dépend de** : [2.4 — Serveur PostgreSQL](002-04-serveur-postgresql.md), [2.5 — Sauvegardes hors de la maison](002-05-sauvegardes-hors-de-la-maison.md), [3.4 — Schéma PostgreSQL](003-04-schema-postgresql.md), [3.7 — Commandes de release](003-07-commandes-de-release.md) ; [3.9](003-09-release-proxy-tls-et-preproduction.md) pour les essais en préproduction · **Taille** : M
 
 ## Objectif
 
-Les bases de l'API, `amnesic` et `amnesic_preprod`, créées en [2.4](002-04-serveur-postgresql.md), sont migrées et contrôlées. La partie de l'API entre dans le mécanisme unique de sauvegarde de la machine ([2.5](002-05-sauvegardes-hors-de-la-maison.md), [D26](001-01-decisions-architecture.md)) par un fragment :
+Les bases de l'API, `amnesic` et `amnesic_preprod`, créées en [2.4](002-04-serveur-postgresql.md), ont leurs contrôles écrits ; celle de préproduction est migrée depuis [3.7](003-07-commandes-de-release.md), celle de production l'est en [3.10](003-10-deploiement-et-instance-de-production.md). La partie de l'API entre dans le mécanisme unique de sauvegarde de la machine ([2.5](002-05-sauvegardes-hors-de-la-maison.md), [D26](001-01-decisions-architecture.md)) par un fragment :
 - jeu « configuration » : la base `amnesic` sans aucune donnée de mail, et les fichiers non secrets de l'API ;
 - jeu « secrets » : les secrets Podman des deux instances de l'API ;
 - les mails, les pièces et leurs contenus ne sont **jamais** sauvegardés.
@@ -24,15 +24,15 @@ La restauration de la base de l'API est écrite, testée en CI, chronométrée e
 Les fichiers propres à l'API vont dans `v2/api/deploy/backup/` ([D19](001-01-decisions-architecture.md)) ; la procédure est écrite dans le README de `v2/api`, section « Sauvegarder et restaurer ».
 
 1. **Bases de l'API.** `amnesic` et `amnesic_preprod`, leurs rôles `amnesic_owner`, `amnesic_app`, `amnesic_preprod_owner` et `amnesic_preprod_app`, la locale `C.UTF-8`, `timezone` à `UTC` et les privilèges par défaut sont posés en [2.4](002-04-serveur-postgresql.md). Ici :
-   - première `amnesic-api migrate` ([3.7](003-07-commandes-de-release.md)) par le rôle `*_owner`, qui seul crée les tables ;
+   - première `amnesic-api migrate` ([3.7](003-07-commandes-de-release.md)) par le rôle `*_owner`, qui seul crée les tables : `amnesic_preprod` dès 3.7, `amnesic` en [3.10](003-10-deploiement-et-instance-de-production.md), avec les réglages et les secrets de l'instance de production ;
    - contrôles écrits dans `deploy/backup/check-api-db.sql` : `datlocale` (ou `datcollate`) vaut `C.UTF-8`, `SHOW timezone` vaut `UTC` pour `*_app`, chaque table appartient au `*_owner` de sa base, `*_app` y a `SELECT`, `INSERT`, `UPDATE` et `DELETE` mais ni `CREATE` ni `TRUNCATE`, un rôle de production ne se connecte pas à `amnesic_preprod` ni l'inverse ;
-   - en préproduction seulement, `*_owner` joue aussi par `psql` le SQL produit par `mix contract.seed --sql` de [004-11](004-11-compatibilite-sdk-et-parite.md) (la release ne contient pas Mix).
+   - en préproduction seulement, `*_owner` joue aussi par `psql` le SQL produit par `mix contract.seed --sql` à partir de [004-11](004-11-compatibilite-sdk-et-parite.md) (la release ne contient pas Mix).
 2. **Fragment de l'API** pour `amnesic-backup` : `/etc/amnesic/backup.d/api.conf` (nom proposé ; format défini en [2.5](002-05-sauvegardes-hors-de-la-maison.md)). Il déclare :
    - le dump de la base `amnesic` : `pg_dump -Fc` joué par `postgres`, avec `--exclude-table-data` sur `public.messages`, `public.parts`, `public.part_contents`, `public.message_recipients`, `public.health_pings`, `public.login_attempts` et `public.dashboard_sessions` (une restauration ne doit pas ranimer une session fermée depuis) ;
    - ce qui est donc gardé : schéma complet, `schema_migrations`, comptes, organisations, domaines, équipes, listes, jetons (empreintes), `token_refill`, bannissements (`login_blocks`), `relay_tokens` ;
    - le contrôle de l'archive par `pg_restore --list`, puis un fichier de comptages par table joint à l'archive ;
-   - les fichiers non secrets de l'API, et d'elle seule : Quadlets `amnesic-api*` (les deux instances), `/etc/amnesic/api*.env`, configuration nginx de l'API, `/usr/local/bin/amnesic-api`, `deploy-api`, `amnesic-api-cert-deploy.sh` (crochet de [3.9](003-09-release-proxy-tls-et-preproduction.md)). Ni PostgreSQL, ni nginx en général, ni Certbot : ils sont dans le fragment de la machine ([2.5](002-05-sauvegardes-hors-de-la-maison.md)) ;
-   - pour le jeu « secrets » : la liste des secrets Podman de l'API (point 4).
+   - les fichiers non secrets de l'API, et d'elle seule : Quadlets `amnesic-api*` (les deux instances), `/etc/amnesic/api*.env`, configuration nginx de l'API, `/usr/local/bin/amnesic-api`, `deploy-api` ([3.10](003-10-deploiement-et-instance-de-production.md)), `amnesic-api-cert-deploy.sh` (crochet de [3.9](003-09-release-proxy-tls-et-preproduction.md)). Ni PostgreSQL, ni nginx en général, ni Certbot : ils sont dans le fragment de la machine ([2.5](002-05-sauvegardes-hors-de-la-maison.md)) ;
+   - pour le jeu « secrets » : la liste des secrets Podman de l'API (point 4). Ce qui n'arrive qu'en [3.10](003-10-deploiement-et-instance-de-production.md) (`deploy-api`, secrets créés pour la production) est déclaré facultatif (`?`) jusque-là.
 
    `amnesic_preprod` n'est pas sauvegardée : elle se reconstruit par les migrations, `create-admin` ou un rafraîchissement (point 7).
 3. **Mails : aucune sauvegarde** ([D26](001-01-decisions-architecture.md)). Les données de `messages`, `parts`, `part_contents` et `message_recipients` ne sont copiées nulle part.
@@ -71,21 +71,21 @@ Les fichiers propres à l'API vont dans `v2/api/deploy/backup/` ([D19](001-01-de
 ## Tests
 
 - **CI** (job `v2-api`, [001-06](001-06-socle-elixir-et-ci.md)), sur une base vide :
-  - migrer, puis remplir chaque table par les fonctions d'aide aux tests de [3.4](003-04-schema-postgresql.md) et de [3.5](003-05-pieces-jointes-en-postgresql.md), et les données de test de la rétention ([3.6](003-06-retention-et-maintenance.md)). La tâche `mix contract.seed` de [001-04](001-04-suite-de-contrat-executable.md) n'existe qu'en [004-11](004-11-compatibilite-sdk-et-parite.md) ; elle pourra remplacer ce remplissage ensuite ;
+  - migrer, puis remplir chaque table par les fonctions d'aide aux tests de [3.4](003-04-schema-postgresql.md) et de [3.5](003-05-pieces-jointes-en-postgresql.md), et les données de test de la rétention ([3.6](003-06-retention-et-maintenance.md)). La tâche `mix contract.seed` de [001-04](001-04-suite-de-contrat-executable.md) n'existe qu'en [004-01](004-01-authentification-du-relais.md) ; elle pourra remplacer ce remplissage ensuite ;
   - lancer `amnesic-backup` de [2.5](002-05-sauvegardes-hors-de-la-maison.md) en mode local (sans envoi, clé `age` de test) avec le seul fragment de l'API, puis `restore-config` dans une seconde base ;
   - attendus : comptages identiques hors tables exclues, les sept tables exclues vides, bannissement présent, une insertion par table sans conflit de clé (séquences justes) ;
   - `restore-config --instance preprod` dans une troisième base, avec des rôles de préproduction d'essai : `migrate` passe par le rôle `*_owner` et `check-api-db.sql` passe, droits de `*_app` compris ;
   - listes des deux archives (`tar -t`) comparées à une liste attendue : aucun fichier hors de l'API, aucune valeur de secret hors de l'archive des secrets ; `pg_restore --list` ne montre aucune donnée (`TABLE DATA`) pour les sept tables exclues.
 - **Scripts** : `shellcheck` sur `restore-config` et les scripts de `deploy/backup/`.
-- **Préproduction** : sauvegarde réelle envoyée hors de la maison, téléchargée, puis restaurée par un rafraîchissement de `amnesic_preprod` ; durée notée au journal de bascule de [001-07](001-07-strategie-de-bascule-et-communication.md).
+- **Préproduction**, après la migration d'`amnesic` en [3.10](003-10-deploiement-et-instance-de-production.md) (avant, l'archive ne contient aucune table) : sauvegarde réelle envoyée hors de la maison, téléchargée, puis restaurée par un rafraîchissement de `amnesic_preprod` ; durée notée au journal de bascule de [001-07](001-07-strategie-de-bascule-et-communication.md).
 
 ## Critères d'acceptation
 
-- [ ] `check-api-db.sql` passe sur `amnesic` et `amnesic_preprod` migrées.
+- [ ] `check-api-db.sql` passe sur `amnesic_preprod` migrée (sur `amnesic`, en [3.10](003-10-deploiement-et-instance-de-production.md)).
 - [ ] Deux jours successifs de sauvegarde sont hors de la maison avec la partie de l'API dans les deux jeux. Une fois déchiffrée, aucune archive ne contient de ligne de `messages`, `parts`, `part_contents` ni `message_recipients`.
 - [ ] Le test de restauration est vert en CI.
-- [ ] Une restauration complète de la base de l'API (configuration et secrets) a été faite en préproduction sur une base vide, avec des comptages identiques ; l'archive des secrets, déchiffrée, contient chaque secret de l'inventaire.
-- [ ] Un rafraîchissement de la préproduction a été joué une fois, avec sa durée notée ; ensuite `amnesic-api migrate` et `check-api-db.sql` passent sur `amnesic_preprod`.
+- [ ] Après 3.10, une restauration complète de la base de l'API (configuration et secrets) a été faite en préproduction sur une base vide, avec des comptages identiques ; l'archive des secrets, déchiffrée, contient chaque secret de l'inventaire.
+- [ ] Après 3.10, un rafraîchissement de la préproduction a été joué une fois, avec sa durée notée ; ensuite `amnesic-api migrate` et `check-api-db.sql` passent sur `amnesic_preprod`.
 - [ ] L'inventaire des secrets de l'API est écrit dans le README de `v2/api`.
 
 ## Points d'attention

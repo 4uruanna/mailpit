@@ -103,7 +103,7 @@ Le registre est vivant : l'étape qui porte un écart le met à jour, sous le m�
 
 - La suite de [001-04](001-04-suite-de-contrat-executable.md) traduit chaque cas ; contre l'API PHP, tous les cas « V1 et V2 » et « V1 seulement » sont verts.
 - Script de contrôle, joué dans le job de contrat : chaque gabarit de `errors.json` est retrouvé dans `api/src` (ou dans `v2/api` quand le cas est « V2 seulement »).
-- Relecture par une seconde personne : 10 textes et 5 ordres de contrôles tirés au hasard, comparés au PHP.
+- Lecture à froid ([R12](001-07-strategie-de-bascule-et-communication.md)) : 10 textes et 5 ordres de contrôles tirés au hasard, comparés au PHP.
 
 ## Critères d'acceptation
 

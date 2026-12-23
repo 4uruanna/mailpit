@@ -26,9 +26,9 @@ L'état à retrouver est celui des Parties 1, 4 et 7, tel que [6.5](006-05-bascu
    - sortie de `sudo ufw status numbered` avant la bascule ;
    - empreintes des images de Mailpit ([D27](001-01-decisions-architecture.md)) et `localhost/mailpit-relay:latest`.
 
-   Une seconde personne vérifie le kit avant le go. [9.4](009-04-observation-et-vidange.md) y range les Quadlets des relais PHP qu'elle arrête. Le kit est détruit en [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md).
+   Au J-1, avant le go, un script `verifie-kit.sh` (nom proposé), rangé avec `retour-arriere.md`, vérifie le kit : empreintes SHA-256 des copies égales à celles des fichiers en place, sortie d'ufw présente, images présentes (`podman image exists`). Sa sortie est jointe au journal ([R12](001-07-strategie-de-bascule-et-communication.md)). [9.4](009-04-observation-et-vidange.md) y range les Quadlets des relais PHP qu'elle arrête. Le kit est détruit en [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md).
 3. **Préalables vérifiés chaque semaine jusqu'à 9.5** (contrôle écrit dans `v2/postfix/README.md` par [9.6](009-06-documentation-de-la-reception.md)) : la date de fin de `/etc/mailpit/certs/fullchain.pem` (`openssl x509 -noout -enddate -in …`) est égale à celle de `/etc/letsencrypt/live/mail.mondomaine.fr/fullchain.pem` ; les images du kit sont présentes (`podman image exists`) ; `php-prod` figure dans la ligne `[auth] jetons du relais acceptés`.
-4. **Déclencheurs**, ceux du jalon 9 dans [1.7](001-07-strategie-de-bascule-et-communication.md) : un mail accepté par Postfix absent de l'API après 15 minutes ; une ligne `status=bounced` hors `relay=none` ; une livraison hors des transports internes ; un test anti-relais rouge ; un écart de parité ou un refusé inexpliqués ; des `452` répétés ; un mail `deferred` depuis plus d'1 h sans cause comprise. La décision revient au décideur nommé dans le dossier de go ; elle est notée au journal avec l'heure.
+4. **Déclencheurs**, ceux du jalon 9 dans [1.7](001-07-strategie-de-bascule-et-communication.md) : un mail accepté par Postfix absent de l'API après 15 minutes ; une ligne `status=bounced` hors `relay=none` ; une livraison hors des transports internes ; un test anti-relais rouge ; un écart de parité ou un refusé inexpliqués ; des `452` répétés ; un mail `deferred` depuis plus d'1 h sans cause comprise. La décision revient à l'exploitant (R2) ; elle est notée au journal avec l'heure.
 5. **Procédure**. Chaque étape a son contrôle ; on ne passe à la suivante qu'avec le résultat attendu.
 
    | # | Commande | Attendu |
@@ -84,10 +84,10 @@ L'état à retrouver est celui des Parties 1, 4 et 7, tel que [6.5](006-05-bascu
 
 ## Critères d'acceptation
 
-- [ ] `v2/postfix/retour-arriere.md` existe, relu par une seconde personne.
-- [ ] Répétition sur VM faite : 20 mails injectés, 20 arrivés, dans les deux variantes ; durée notée au dossier de go.
+- [ ] `v2/postfix/retour-arriere.md` existe.
+- [ ] Répétition sur VM faite en suivant seulement ce fichier ([R12](001-07-strategie-de-bascule-et-communication.md)) : 20 mails injectés, 20 arrivés, dans les deux variantes ; durée notée au dossier de go.
 - [ ] Le scénario `retour` est vert en CI.
-- [ ] Kit présent et vérifié sur la machine avant le J0 de 9.3.
+- [ ] Kit présent sur la machine et `verifie-kit.sh` vert avant le J0 de 9.3.
 - [ ] Le relais Elixir démarre même quand Postfix est arrêté (`ExecStartPost=-`), et Mailpit démarre sans Postfix.
 - [ ] Contrôle hebdomadaire du certificat copié écrit dans `v2/postfix/README.md`.
 

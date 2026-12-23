@@ -124,7 +124,7 @@ Avant la bascule, on recette sur la machine la chaîne de production complète :
 - [ ] Relais de production en service, `elixir-prod` « Connecté », `amnesic-relay status` à 0/0.
 - [ ] Concurrence LMTP de [8.3](008-03-transport-lmtp-et-file.md) confirmée ou corrigée d'après la rafale et le gros mail ; coût de `postqueue -j` mesuré et noté.
 - [ ] Mails de recette supprimés ; perte de la base de préproduction mesurée et notée.
-- [ ] Dossier de go/no-go complet et transmis au décideur nommé.
+- [ ] Dossier de go/no-go complet, décision de l'exploitant écrite (R2).
 
 ## Points d'attention
 

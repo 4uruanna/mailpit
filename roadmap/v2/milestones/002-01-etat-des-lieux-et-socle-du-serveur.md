@@ -47,6 +47,7 @@ On sait où tourne aujourd'hui la réception V1, sur quel matériel et derrière
 9. **Disques** :
    - `/var/lib/postgresql` sur son propre système de fichiers (volume logique LVM de préférence), pour qu'un disque plein de PostgreSQL ne bloque ni le système ni journald, et l'inverse ;
    - place libre laissée dans le groupe de volumes pour agrandir ; taille de départ tirée du budget de [2.4](002-04-serveur-postgresql.md) ;
+   - pas de chiffrement du disque ([D4](001-01-decisions-architecture.md)) ;
    - deux disques : miroir RAID 1 conseillé, à décider selon le matériel ;
    - machine déjà installée sans place libre : PostgreSQL reste sur `/`, et le seuil de 20 % libres de [2.4](002-04-serveur-postgresql.md) vaut pour le système entier (noté au README).
 10. **CI** : job `v2-server` (nom proposé) dans le workflow `Tests V2` de [1.6](001-06-socle-elixir-et-ci.md), sans filtre de chemins : `shellcheck` sur les scripts de `v2/server`. [2.4](002-04-serveur-postgresql.md) et [2.5](002-05-sauvegardes-hors-de-la-maison.md) y ajoutent leurs essais.
@@ -88,7 +89,7 @@ Sur la machine, notés au README :
 ## Points d'attention
 
 - Activer ufw sur une machine qui reçoit déjà des mails est le piège principal : poser d'abord les règles de la Partie 7, puis activer, puis envoyer un mail de l'extérieur.
-- Administration hors de la maison : aucun port SSH n'est ouvert sur Internet. Si l'exploitant doit intervenir à distance, un VPN est à ajouter plus tard ; il n'est pas dans ce jalon. Sans lui, une panne vue de loin attend le retour à la maison ([2.7](002-07-supervision-et-coupures.md)).
+- Administration hors de la maison : aucun port SSH n'est ouvert sur Internet. Si l'exploitant doit intervenir à distance, un VPN est à ajouter plus tard ; il n'est pas dans ce jalon. Sans lui, une panne vue de loin attend le retour à la maison ([2.7](002-07-supervision-et-coupures.md)), y compris pendant les fenêtres d'observation, dont les contrôles se font le soir, sur place ([R4](001-07-strategie-de-bascule-et-communication.md)).
 - Durée du journal : 14 jours proposés. Les lignes de Postfix contiennent des adresses de destinataires : plus long irait contre la promesse « amnesic », plus court gênerait le bilan des fenêtres d'observation. À confirmer avec l'utilisateur.
 - Machine en Debian 12 : la montée en Debian 13 précède tout le reste ; le venv de Certbot est recréé ensuite ([Partie 5](../../../docs/mailpit/05-maintenance.md)).
 - Une machine trop juste en mémoire ou en disque pour PostgreSQL, l'API, le relais et la préproduction se voit ici, pas au jalon 6 : chiffres comparés au budget de [2.4](002-04-serveur-postgresql.md) et à celui d'E3 ([1.2](001-02-essais-de-faisabilite.md)).

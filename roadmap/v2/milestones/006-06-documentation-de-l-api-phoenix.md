@@ -91,7 +91,7 @@ Dès le J0, `v2/api/README.md` est la référence d'exploitation de l'API en pro
    - comparer les préfixes de `Amnesic.Log` au catalogue du README ;
    - vérifier les liens relatifs et les ancres de `v2/api/README.md`, `api/README.md`, `relay/README.md` et `docs/` (vérificateur hors ligne, choisi ici) ;
    - comparer la liste des ancres de `api/README.md` avant et après la PR : elle doit être identique.
-9. **Lecture à froid** en préproduction : une personne qui n'a pas écrit le README fait tourner un jeton du relais, déploie et revient en arrière, restaure la base depuis une sauvegarde et lève un bannissement, en suivant **seulement** le README (et `v2/server` quand il y renvoie). Chaque manque trouvé est corrigé avant la fusion.
+9. **Lecture à froid** ([R12](001-07-strategie-de-bascule-et-communication.md)) en préproduction : au moins 7 jours après l'écriture du README, l'exploitant fait tourner un jeton du relais, déploie et revient en arrière, restaure la base depuis une sauvegarde et lève un bannissement, en suivant **seulement** le README (et `v2/server` quand il y renvoie). Chaque manque trouvé est corrigé avant la fusion.
 
 ## Comportements à préserver
 

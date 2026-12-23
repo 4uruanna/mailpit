@@ -146,7 +146,7 @@
 - [ ] `v2-api` et `v2-relay` tournent chacun contre un service PostgreSQL ; leurs tests `:db_reel` passent en CI (deux connexions, `TRUNCATE`, garde du nom de base).
 - [ ] Chaque contrôle de qualité a échoué au moins une fois sur un défaut volontaire (preuve dans la PR).
 - [ ] Images de l'API et du relais construites en CI sur Debian 13, utilisateur non root.
-- [ ] Une personne nouvelle sur le projet lance `mix ci` et les tests en local en suivant seulement `v2/README.md`.
+- [ ] Sur un clone neuf, dans un environnement vierge (conteneur ou VM), `mix ci` et les tests passent en suivant seulement `v2/README.md` ([R12](001-07-strategie-de-bascule-et-communication.md)).
 
 ## Points d'attention
 

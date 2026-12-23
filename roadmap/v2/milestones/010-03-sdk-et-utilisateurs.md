@@ -115,7 +115,7 @@ Aucun écart du contrat `/v1` : rien à inscrire au registre de [1.3](001-03-spe
 - [ ] Le README, la description, les mots-clés, le JSDoc et l'en-tête de `fake-api.ts` ne citent plus Mailpit, PHP ni MySQL, hors URL du dépôt.
 - [ ] Le script de liens est requis dans le job `sdk` et vérifie le README et `docs/liens-publics.txt`.
 - [ ] `npm view amnesic-mail-sdk version` donne `0.1.1` ; liens de la page npm ouverts à la main ; étiquette `sdk-v0.1.1` posée.
-- [ ] Message de fin de V2 envoyé à A1–A4, relu par le décideur nommé.
+- [ ] Message de fin de V2 envoyé à A1–A4, relu avant l'envoi.
 
 ## Points d'attention
 

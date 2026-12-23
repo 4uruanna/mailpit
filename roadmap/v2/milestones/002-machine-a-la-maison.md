@@ -79,6 +79,7 @@ Ordre conseillé : 2.1 ; puis 2.3 ; puis 2.2 s'il a lieu ; 2.4 en parallèle de 
 | Mail perdu pendant le déménagement de la réception V1 | Ancien hôte gardé jusqu'à sa vidange ; TTL abaissé avant ; retour arrière par l'enregistrement A ([2.2](002-02-reception-v1-sur-la-machine.md)) |
 | Disque plein : PostgreSQL s'arrête, l'API et la réception aussi | Système de fichiers à part pour PostgreSQL ([2.1](002-01-etat-des-lieux-et-socle-du-serveur.md)), budget et seuil de 20 % libres surveillés ([2.4](002-04-serveur-postgresql.md)) |
 | Perte, vol ou incendie de la machine | Sauvegardes chiffrées hors de la maison, restauration répétée sur une machine neuve ([2.5](002-05-sauvegardes-hors-de-la-maison.md)) |
+| Machine volée : disque non chiffré, données et secrets lisibles | Risque accepté ([D4](001-01-decisions-architecture.md)) ; secrets révoqués dans l'ordre écrit en [2.5](002-05-sauvegardes-hors-de-la-maison.md) (point 10) |
 | Sauvegarde qui échoue sans bruit | Témoin daté, sonde horaire, alerte au-delà de 26 h ([2.4](002-04-serveur-postgresql.md), [2.7](002-07-supervision-et-coupures.md)) |
 | La préproduction affame la production | Ressources bornées, limites de connexions par rôle ([2.6](002-06-preproduction-sur-la-machine.md), [2.4](002-04-serveur-postgresql.md)) |
 | Coupure de courant ou de box non vue | Sonde extérieure hors de la maison, reprise automatique essayée ([2.7](002-07-supervision-et-coupures.md)) |

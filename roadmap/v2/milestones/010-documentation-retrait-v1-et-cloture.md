@@ -55,7 +55,7 @@ Ce jalon ne change pas le contrat `/v1` ([D2](001-01-decisions-architecture.md),
 
 ## Critères de sortie
 
-- [ ] Installation à blanc ([10.1](010-01-tutoriel-d-installation-v2.md)) faite par une personne qui n'a pas écrit le tutoriel, sur une machine Debian 13 neuve : Parties 1 à 8 suivies telles quelles, recette de la Partie 8 verte (redémarrage de la machine compris), sauvegarde hors de la maison et restauration de la Partie 9 jouées, balayage des ports depuis l'extérieur conforme à [D4](001-01-decisions-architecture.md), durée notée, écarts corrigés.
+- [ ] Installation à blanc ([10.1](010-01-tutoriel-d-installation-v2.md)) faite à froid ([R12](001-07-strategie-de-bascule-et-communication.md)), sur une machine Debian 13 neuve : Parties 1 à 8 suivies telles quelles, recette de la Partie 8 verte (redémarrage de la machine compris), sauvegarde hors de la maison et restauration de la Partie 9 jouées, balayage des ports depuis l'extérieur conforme à [D4](001-01-decisions-architecture.md), durée notée, écarts corrigés.
 - [ ] `docs/mailpit/` n'existe plus. `docs/mailpit.md` n'est qu'un renvoi de quelques lignes, si cette option est retenue en 10.1.
 - [ ] `git ls-files '*.php' '**/composer.json' '**/composer.lock'` ne renvoie rien. `v2/` n'existe plus. `git grep -n 'v2/' -- . ':!roadmap'` ne renvoie que la liste d'exceptions de [10.4](010-04-retrait-du-code-v1.md).
 - [ ] `git grep -niw mailpit -- . ':!roadmap'` ne renvoie que des lignes autorisées : annexes « Pour les habitués de la V1 » des README, section « Ce qui a changé depuis la V1 » et annexe « Résultats de la V1 » du tutoriel, registre, corpus et rapports figés, renvoi `docs/mailpit.md`, document historique, URL du dépôt GitHub `4uruanna/mailpit` (nom gardé, [10.5](010-05-bilan-et-suites.md)).

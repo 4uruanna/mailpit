@@ -81,7 +81,7 @@ Trois contraintes tiennent tout le jalon :
 - [D22](001-01-decisions-architecture.md) : sessions côté serveur, gardées par le déploiement (vérifié en [11.3](011-03-verification-et-mise-en-production.md)) ;
 - [D8](001-01-decisions-architecture.md) : aucun mail envoyé, donc aucune notification par mail ;
 - [D28](001-01-decisions-architecture.md) : séances et recette sur la préproduction de la machine ;
-- règles R1, R2, R3, R6, R7, R10 et R11 de [1.7](001-07-strategie-de-bascule-et-communication.md). Pas de fenêtre d'observation : R4 n'en prévoit qu'aux jalons 6 et 9.
+- règles R1, R2, R3, R6, R7, R10, R11 et R12 de [1.7](001-07-strategie-de-bascule-et-communication.md). Pas de fenêtre d'observation : R4 n'en prévoit qu'aux jalons 6 et 9.
 
 **Prises dans ce jalon** :
 - aucun outil d'analyse ni traceur ; comptages agrégés tirés des journaux existants, sans nouvelle collecte ([11.1](011-01-audit-des-parcours.md)) ;

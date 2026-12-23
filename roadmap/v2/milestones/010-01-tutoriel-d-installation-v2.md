@@ -4,7 +4,7 @@
 
 ## Objectif
 
-`docs/installation.md` et ses Parties remplacent [`docs/mailpit.md`](../../../docs/mailpit.md) et `docs/mailpit/`. Elles décrivent l'installation et l'exploitation de toute la chaîne V2 sur une seule machine Debian 13, à la maison derrière une box ([D4](001-01-decisions-architecture.md)) : machine et accès SSH, box, zone DNS et résolution locale, certificats, PostgreSQL, API et nginx, Postfix, relais, recette, puis maintenance, sauvegardes hors de la maison, supervision et coupures. Le tutoriel guide et renvoie aux README de référence (`server/`, `api/`, `postfix/`, `relay/`) pour le détail, sans le recopier. La preuve : une personne qui n'a pas écrit le tutoriel installe la chaîne sur une machine Debian 13 neuve en le suivant seul, et la recette passe.
+`docs/installation.md` et ses Parties remplacent [`docs/mailpit.md`](../../../docs/mailpit.md) et `docs/mailpit/`. Elles décrivent l'installation et l'exploitation de toute la chaîne V2 sur une seule machine Debian 13, à la maison derrière une box ([D4](001-01-decisions-architecture.md)) : machine et accès SSH, box, zone DNS et résolution locale, certificats, PostgreSQL, API et nginx, Postfix, relais, recette, puis maintenance, sauvegardes hors de la maison, supervision et coupures. Le tutoriel guide et renvoie aux README de référence (`server/`, `api/`, `postfix/`, `relay/`) pour le détail, sans le recopier. La preuve : la chaîne est installée sur une machine Debian 13 neuve en suivant seulement le tutoriel, à froid ([R12](001-07-strategie-de-bascule-et-communication.md)), et la recette passe.
 
 ## Existant V1
 
@@ -129,8 +129,8 @@ Aucun écart de contrat `/v1` : rien à inscrire au registre de [1.3](001-03-spe
   - aucun jeton (`mpt_[0-9a-f]{48}`), aucune IPv4 hors des plages de bouclage, privées (RFC 1918, dont les réseaux Podman `10.88.x.x` et `10.89.x.x`) et de documentation (RFC 5737 : `192.0.2.x`, `198.51.100.x`, `203.0.113.x`), aucune adresse personnelle ;
   - `bash -n` sur les blocs `bash` extraits (les blocs à valeurs à remplacer sont exclus par une marque, à vérifier sur le premier passage).
 - **Installation à blanc**, manuelle et consignée au journal de [1.7](001-07-strategie-de-bascule-et-communication.md) :
-  - machine Debian 13 neuve (physique ou virtuelle), derrière une box qui n'est pas celle de la production (chez la personne qui fait l'essai, ou une seconde ligne), avec un sous-domaine d'essai dédié et des jetons à part. À défaut d'une box avec IP fixe et port 25 entrant : machine louée le temps de l'essai, et Partie 2 relue contre la vraie box sans y toucher. Le choix est écrit dans la PR ;
-  - menée par une personne qui n'a pas écrit le tutoriel ;
+  - machine Debian 13 neuve (physique ou virtuelle), derrière une box qui n'est pas celle de la production (une autre ligne), avec un sous-domaine d'essai dédié et des jetons à part. À défaut d'une box avec IP fixe et port 25 entrant : machine louée le temps de l'essai, et Partie 2 relue contre la vraie box sans y toucher. Le choix est écrit dans la PR ;
+  - menée au moins 7 jours après l'écriture du tutoriel, en suivant seulement son texte ([R12](001-07-strategie-de-bascule-et-communication.md)) ;
   - Parties 1 à 8 suivies telles quelles ; recette de la Partie 8 verte, dont vrai mail depuis Internet, `wait`, relais arrêté puis relancé, PostgreSQL arrêté puis relancé, redémarrage de la machine ; `nmap -Pn` depuis l'extérieur ne montre que 25 et 443 ;
   - sauvegarde hors de la maison puis restauration de la Partie 9 jouées une fois ;
   - durée totale notée ; chaque écart corrigé avant la fusion ;
@@ -145,7 +145,7 @@ Aucun écart de contrat `/v1` : rien à inscrire au registre de [1.3](001-03-spe
 - [ ] Box, résolution locale, accès SSH depuis le réseau local et absence d'accès hors de la maison documentés.
 - [ ] Calendrier de maintenance complet, qui cite la mise à jour des images épinglées ; sauvegarde hors de la maison, restauration complète et conduite en coupure décrites.
 - [ ] Contrôles CI verts : liens, extraits, `mailpit`, secrets et IP.
-- [ ] Installation à blanc réussie par une autre personne, recette verte, durée notée, écarts corrigés ; machine et accès d'essai détruits.
+- [ ] Installation à blanc réussie en suivant seulement le tutoriel, à froid ([R12](001-07-strategie-de-bascule-et-communication.md)), recette verte, durée notée, écarts corrigés ; machine et accès d'essai détruits.
 
 ## Points d'attention
 

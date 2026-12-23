@@ -24,7 +24,7 @@ Postfix ne se place jamais devant Mailpit ([D1](001-01-decisions-architecture.md
 - le relais de préproduction du [jalon 7](007-relais-elixir.md) reçoit `preprod.test.mondomaine.fr` ([D28](001-01-decisions-architecture.md), [8.6](008-06-chaine-de-preproduction.md)) ;
 - le relais de production est installé mais reste arrêté jusqu'à la recette de [9.1](009-01-recette-de-bout-en-bout.md) ([7.1](007-01-application-configuration-et-deploiement.md)).
 
-Le jalon commence après le [jalon 2](002-machine-a-la-maison.md) (machine, box, PostgreSQL, préproduction V1) et avance en parallèle des jalons 3 à 7. [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md) attend la vue de [4.10](004-10-vue-des-domaines-acceptes.md) ; 8.3, 8.6 et 8.7 attendent le relais de préproduction. Pendant tout le jalon, la production reste en V1 : Mailpit → relais PHP → API (PHP jusqu'à [6.5](006-05-bascule-de-production.md), Phoenix ensuite). Les règles R1 à R11 de [1.7](001-07-strategie-de-bascule-et-communication.md) s'appliquent dès qu'une étape touche la machine.
+Le jalon commence après le [jalon 2](002-machine-a-la-maison.md) (machine, box, PostgreSQL, préproduction V1) et avance en parallèle des jalons 3 à 7. [8.2](008-02-domaines-acceptes-lus-dans-postgresql.md) attend la vue de [4.10](004-10-vue-des-domaines-acceptes.md) ; 8.3, 8.6 et 8.7 attendent le relais de préproduction. Pendant tout le jalon, la production reste en V1 : Mailpit → relais PHP → API (PHP jusqu'à [6.5](006-05-bascule-de-production.md), Phoenix ensuite). Les règles R1 à R12 de [1.7](001-07-strategie-de-bascule-et-communication.md) s'appliquent dès qu'une étape touche la machine.
 
 ## Périmètre
 

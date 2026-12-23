@@ -62,6 +62,13 @@ Fichiers dans `v2/server/backup/` ; procédures dans la section « Sauvegardes �
    8. box : bail fixe pour la nouvelle machine avec la même `IP_LOCALE`, redirections ([2.3](002-03-box-dns-et-resolution-locale.md)) ;
    9. contrôles du jalon : services actifs, mail réel, page Statut, sondes.
 9. **Répétition** sur une machine virtuelle Debian 13 neuve, deux fois : la première pour écrire la procédure, la seconde d'après le seul README ; durée notée. Rejouée avant [6.5](006-05-bascule-de-production.md) et avant [9.3](009-03-bascule-de-production.md). `restore-machine --rehearsal` désactive sur la copie les relais, les minuteries de sauvegarde et de Certbot, et les alertes : une copie ne doit ni relayer, ni écrire chez la destination, ni être derrière la box.
+10. **Machine volée** (section du README). Le disque n'est pas chiffré ([D4](001-01-decisions-architecture.md)) : tout secret de la machine est tenu pour lu. Dans l'ordre, depuis l'ordinateur de l'exploitant :
+    1. jeton OVH révoqué (`DELETE /me/api/credential/{id}`) : il permet de détourner la zone DNS et d'obtenir des certificats ;
+    2. accès de la machine à la destination des sauvegardes révoqué ;
+    3. certificats révoqués (`certbot revoke --reason keycompromise`, avec le certificat et la clé tirés de l'archive de secrets ; à vérifier) ;
+    4. jeton de notification ([2.7](002-07-supervision-et-coupures.md)) révoqué ;
+    5. restauration du point 8, redirections de la box coupées tant que chaque secret de l'inventaire n'est pas renouvelé : jeton OVH, certificats, `SECRET_KEY_BASE`, mots de passe des bases, jetons des relais ;
+    6. utilisateurs prévenus : les mails encore gardés ont pu être lus, et les mots de passe du Dashboard sont à changer. Les jetons `mpt_` restent valides, car la base n'en garde que l'empreinte ([D3](001-01-decisions-architecture.md)).
 
 ## Comportements à préserver
 
@@ -88,6 +95,7 @@ Aucun écart au registre de [1.3](001-03-specification-du-contrat-v1.md) : rien 
 - [ ] Les identifiants de la machine ne peuvent pas effacer une archive, ou le risque est écrit.
 - [ ] La restauration complète a été jouée deux fois sur un Debian 13 neuf, la seconde d'après le seul README ; durée notée.
 - [ ] L'inventaire des secrets est écrit ; l'exploitant a vérifié qu'il détient la clé privée, la clé de secours et l'accès à la destination.
+- [ ] La section « Machine volée » est au README, dans l'ordre du point 10.
 - [ ] Le job `v2-server` couvre le mode local et les cas d'erreur.
 
 ## Points d'attention

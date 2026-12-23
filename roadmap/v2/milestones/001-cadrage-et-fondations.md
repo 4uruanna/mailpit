@@ -54,7 +54,7 @@ Ce jalon fixe ce dont les suivants dépendent. Le [jalon 2](002-machine-a-la-mai
 | [1.4 — Suite de contrat exécutable](001-04-suite-de-contrat-executable.md) | `v2/contract/suite/` (TypeScript, Vitest), adaptateur PHP, tests du SDK branchés, job `contract-v1` vert | 1.3 ; 1.6 pour le job CI |
 | [1.5 — Corpus MIME de référence](001-05-corpus-mime-de-reference.md) | `v2/contract/corpus/` : au moins 60 cas et leur sortie V1, Mailpit épinglé ([D27](001-01-decisions-architecture.md)) | 1.1 |
 | [1.6 — Socle Elixir et CI](001-06-socle-elixir-et-ci.md) | `v2/.tool-versions`, arborescence avec `v2/server`, squelettes `v2/api` et `v2/relay`, workflow `Tests V2` avec services PostgreSQL, images Debian 13 | 1.1 |
-| [1.7 — Stratégie de bascule et communication](001-07-strategie-de-bascule-et-communication.md) | règles R1 à R11, go/no-go chiffrés des jalons 6 et 9, matrice V1/V2 par jalon, plan de communication | 1.1 ; 1.3 (registre) pour le contrôle final de cohérence |
+| [1.7 — Stratégie de bascule et communication](001-07-strategie-de-bascule-et-communication.md) | règles R1 à R12, go/no-go chiffrés des jalons 6 et 9, matrice V1/V2 par jalon, plan de communication | 1.1 ; 1.3 (registre) pour le contrôle final de cohérence |
 
 Ordre conseillé : 1.1 ; puis 1.2 (sauf E4), 1.3, 1.5, 1.6 et 1.7 en parallèle ; enfin E4, dès le lot de 20 cas de 1.5, et 1.4, dès que 1.3 et 1.6 sont faits.
 
@@ -76,7 +76,7 @@ Ordre conseillé : 1.1 ; puis 1.2 (sauf E4), 1.3, 1.5, 1.6 et 1.7 en parallèle 
 |---|---|
 | Un essai invalide une décision tardivement (LMTP de `gen_smtp`, collation ICU, `$2y$`, mail de 50 Mo en `bytea`, `proxy:pgsql:` dans Postfix) | Essais avant tout code applicatif (1.2) ; repli écrit pour chaque essai (morceaux de 1 Mio pour E3, `pgsql:` sans `proxy:` pour E8) |
 | La machine à la maison ne convient pas : IP publique non fixe, port 25 entrant bloqué par le fournisseur d'accès (à vérifier) | Question notée dès 1.1, tranchée en [2.3](002-03-box-dns-et-resolution-locale.md) avant tout déploiement ; sinon D4 revue avec l'utilisateur |
-| Spécification fausse parce que recopiée du README | Textes tirés du code ; script de contrôle de `errors.json` ; relecture croisée |
+| Spécification fausse parce que recopiée du README | Textes tirés du code ; script de contrôle de `errors.json` ; lecture à froid ([R12](001-07-strategie-de-bascule-et-communication.md)) |
 | Suite verte contre PHP mais dépendante de détails PHP (ordre des clés, `php -S`) | JSON décodé comparé ; cas « V1 seulement » marqués ; cas `apache` exclus de `php -S` |
 | Mise à jour automatique de Mailpit pendant la capture du corpus | Image épinglée dès 1.5 ([D27](001-01-decisions-architecture.md)) |
 | Données personnelles dans le corpus ou dans les essais | Mails synthétiques ou anonymisés par un script relu ; compte d'essai temporaire pour E5 |

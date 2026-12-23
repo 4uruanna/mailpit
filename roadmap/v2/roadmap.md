@@ -10,6 +10,8 @@ La V2 remplace les trois briques de la chaîne de réception, sans changer ce qu
 | [API PHP / Slim / MySQL](../../api/README.md) sur OVH Perso, et son Dashboard | **API Elixir + Phoenix** et **PostgreSQL**, sur la machine à la maison | [Jalon 6](milestones/006-bascule-de-l-api.md) |
 | [Relais PHP](../../relay/README.md) (Mailpit → API) | **Relais Elixir** (Postfix → LMTP → file PostgreSQL → API) | [Jalon 9](milestones/009-bascule-de-la-reception.md) |
 
+La V2 ne remplace pas la refonte décrite dans `docs/refonte/` (branche `claude/peaceful-ramanujan-y54mmy`) : ce sont deux parcours distincts. Les choix de la refonte (API PHP et MySQL gardées, envoi de mails par l'API, Rspamd, service public) ne s'appliquent pas ici, et ceux de la V2 ne la modifient pas.
+
 ## Principe : deux bascules, réversibles jusqu'à leur point de non-retour
 
 Le contrat HTTP `/v1` de la V1 est **gelé** : celui entre le relais et l'API, et celui des routes développeurs qu'utilise le SDK. C'est la couture qui permet de changer l'API sans toucher à la réception, puis la réception sans toucher à l'API. Chaque bascule a sa préproduction, ses critères chiffrés et un retour arrière répété avant d'être utilisé.
@@ -227,7 +229,7 @@ La revue de l'interface et du parcours utilisateur ([jalon 11](milestones/011-re
 
 ## Ce qui attend une décision
 
-L'utilisateur a tranché l'ordre des bascules ([D1](milestones/001-01-decisions-architecture.md)), l'hébergement sur une machine à la maison ([D4](milestones/001-01-decisions-architecture.md)) et le rôle de PostgreSQL, qui garde les mails, les pièces jointes et les domaines ([D5](milestones/001-01-decisions-architecture.md), [D7](milestones/001-01-decisions-architecture.md), [D20](milestones/001-01-decisions-architecture.md), [D24](milestones/001-01-decisions-architecture.md)). Restent ouverts :
+L'utilisateur a tranché l'ordre des bascules ([D1](milestones/001-01-decisions-architecture.md)), l'hébergement sur une machine à la maison ([D4](milestones/001-01-decisions-architecture.md)) et le rôle de PostgreSQL, qui garde les mails, les pièces jointes et les domaines ([D5](milestones/001-01-decisions-architecture.md), [D7](milestones/001-01-decisions-architecture.md), [D20](milestones/001-01-decisions-architecture.md), [D24](milestones/001-01-decisions-architecture.md)). Il a aussi choisi de ne pas chiffrer le disque de la machine (D4). Il mène le projet seul ([R12](milestones/001-07-strategie-de-bascule-et-communication.md)) et fait les contrôles des fenêtres d'observation le soir, chez lui ([R4](milestones/001-07-strategie-de-bascule-et-communication.md)). Restent ouverts :
 
 - **Décisions suspendues à un essai** (D5, D6, D7, D8, D12, D14, D17, D20, D21, D24) : leurs modalités sont confirmées ou amendées par les essais E1 à E8 sur Debian 13 ([1.2](milestones/001-02-essais-de-faisabilite.md)).
 - **Faits de la machine**, relevés au début du jalon 2, avant tout déploiement : où tournent Mailpit et le relais PHP aujourd'hui ([2.1](milestones/002-01-etat-des-lieux-et-socle-du-serveur.md), déménagement éventuel en [2.2](milestones/002-02-reception-v1-sur-la-machine.md)), IP publique fixe et port 25 entrant ouvert chez le fournisseur d'accès ([2.3](milestones/002-03-box-dns-et-resolution-locale.md)), place disque pour PostgreSQL ([2.4](milestones/002-04-serveur-postgresql.md)), destination des sauvegardes hors de la maison ([2.5](milestones/002-05-sauvegardes-hors-de-la-maison.md)).

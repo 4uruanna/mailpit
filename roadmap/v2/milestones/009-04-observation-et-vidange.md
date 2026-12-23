@@ -17,7 +17,7 @@ Pendant les 7 jours qui suivent le J0 de [9.3](009-03-bascule-de-production.md) 
 
 ## Travail à réaliser
 
-1. **Fenêtre de 7 jours** (R4). Aucun autre changement de production, sauf un correctif de sécurité. Un tel correctif est noté au journal, et la fenêtre repart de zéro s'il touche Postfix, le relais ou l'API. Contrôles faits chaque jour et notés au journal de bascule (`postfix@-` : nom d'unité vérifié en [8.1](008-01-installation-et-socle-sans-envoi.md)) :
+1. **Fenêtre de 7 jours** (R4). Aucun autre changement de production, sauf un correctif de sécurité. Un tel correctif est noté au journal, et la fenêtre repart de zéro s'il touche Postfix, le relais ou l'API. Contrôles faits chaque soir et notés au journal de bascule (`postfix@-` : nom d'unité vérifié en [8.1](008-01-installation-et-socle-sans-envoi.md)) :
 
    | Contrôle | Mesure | Seuil |
    |---|---|---|

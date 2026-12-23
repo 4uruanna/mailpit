@@ -24,7 +24,7 @@ OVH Perso n'héberge plus rien ([D4](001-01-decisions-architecture.md)) : ni fic
    - retrait annoncé depuis au moins 7 jours (message J0 de 6.5) ; aucune autre fenêtre ouverte ;
    - PR de 6.6 fusionnée ;
    - journaux d'accès OVH des 48 dernières heures : seulement des `503` de clients déjà prévenus ;
-   - décision « go retrait » prise par le décideur nommé.
+   - décision « go retrait » prise par l'exploitant.
 2. **Archive finale** :
    - **contenu** : les tables de configuration de l'export de clôture ([6.5](006-05-bascule-de-production.md)), avec leur `manifest.json` (`mailpit_users`, `_organizations`, `_organization_domains`, `_organization_members`, `_teams`, `_team_members`, `_lists`, `_list_addresses`, `_list_subscribers`, `_tokens`, `_login_blocks`) ; `schema.sql` et la liste des migrations appliquées ; le rapport de reprise de [6.2](006-02-reprise-des-donnees.md) et le journal de bascule ;
    - **exclus** : mails, pièces, destinataires, dossier des pièces, pings, tentatives, `token_refill`, journaux, `config.php`. Les mails ont dépassé la rétention, et les secrets sont révoqués plus bas ;

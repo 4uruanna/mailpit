@@ -108,7 +108,7 @@ Les README de référence décrivent la V2 dans son état final, sans état de t
     - liens et ancres de tous les README (dont `v2/server/README.md`) et de `docs/` ;
     - `grep -niw mailpit` sur les README V2 : seules répondent les annexes « habitués de la V1 », la ligne historique du README racine, les blocs de transition et les URL du dépôt GitHub (`github.com/4uruanna/mailpit`), dont le nom ne change pas ([10.5](010-05-bilan-et-suites.md)) ;
     - marques `v1:début` et `v1:fin` appariées.
-12. **Lecture à froid** : une personne qui ne connaît pas le dépôt part du futur README racine. Elle doit trouver comment installer, exploiter l'API, lever un bannissement, retrouver un mail, restaurer la machine et lancer les tests. Chaque manque est corrigé avant la fusion.
+12. **Lecture à froid** ([R12](001-07-strategie-de-bascule-et-communication.md)) : au moins 7 jours après l'écriture, sur un clone neuf, l'exploitant part du futur README racine. Il doit y trouver, sans autre source, comment installer, exploiter l'API, lever un bannissement, retrouver un mail, restaurer la machine et lancer les tests. Chaque manque est corrigé avant la fusion.
 
 ## Comportements à préserver
 

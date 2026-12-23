@@ -102,7 +102,7 @@ Sur la machine et depuis l'extérieur, notés au README, au créneau de [R10](00
 ## Points d'attention
 
 - Le service de sonde et celui de notification sont deux dépendances extérieures : leur panne ne coupe rien, mais rend aveugle. La sonde extérieure doit aussi signaler son propre silence (alerte « pas de nouvelles » si le service l'offre, à vérifier).
-- Hors de la maison, l'exploitant n'a pas d'accès SSH ([2.1](002-01-etat-des-lieux-et-socle-du-serveur.md)) : une panne vue de loin attend son retour, ce que la durée acceptable doit refléter.
+- Hors de la maison, l'exploitant n'a pas d'accès SSH ([2.1](002-01-etat-des-lieux-et-socle-du-serveur.md)) : une panne vue de loin attend son retour, ce que la durée acceptable doit refléter. Pendant une fenêtre d'observation, il est chez lui chaque soir ([R4](001-07-strategie-de-bascule-et-communication.md)).
 - La sonde de bout en bout suggérée par [1.7](001-07-strategie-de-bascule-et-communication.md) (mail envoyé de l'extérieur puis lu par le SDK) n'est pas faite ici : la machine tierce de la sonde pourrait l'envoyer si son port 25 sortant est ouvert (à vérifier).
 - Une mise à jour de PostgreSQL ou un redémarrage voulu déclenchent la sonde extérieure s'ils dépassent 10 minutes : prévenir le service de sonde (pause) avant une intervention longue.
 - Après une coupure de la box, vérifier que le bail fixe et les redirections ont survécu ([2.3](002-03-box-dns-et-resolution-locale.md)) ; la sonde le montre pour 25 et 443.

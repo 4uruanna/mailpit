@@ -25,7 +25,7 @@ Plus rien de Mailpit ni du relais PHP ne reste sur la machine, en production com
 1. **Préalables**, notés au journal (R11) :
    - la fenêtre de [9.4](009-04-observation-et-vidange.md) est close, `v2-jalon-9` posé ; la vidange est constatée ; `systemctl status mailpit-relay mailpit-relay-preprod` répond « unité introuvable » ;
    - les critères de sortie du jalon 9 sont cochés, sauf ceux que cette étape et la partie 2 de [9.6](009-06-documentation-de-la-reception.md) remplissent ;
-   - le retrait a été annoncé à J-7 (R9) et aucune fenêtre n'est ouverte ; la PR de la partie 2 de 9.6 est relue ; le décideur nommé a pris la décision « go retrait » ;
+   - le retrait a été annoncé à J-7 (R9) et aucune fenêtre n'est ouverte ; la PR de la partie 2 de 9.6 est relue ; l'exploitant a pris la décision « go retrait » ;
    - `sudo grep MP_WEBHOOK_URL /etc/mailpit/mailpit.env /etc/mailpit/mailpit-preprod.env` noté au journal : seules `http://mailpit-relay:8080/hook` et `http://mailpit-relay-preprod:8080/hook` sont attendues. Toute autre URL (application tierce, WH-01) est signalée et reprise dans le message de fin de V2 ([10.3](010-03-sdk-et-utilisateurs.md), [10.1](010-01-tutoriel-d-installation-v2.md)).
 2. **Ce qui reste dans Mailpit** : relever le `total` de `curl -s -u admin 'http://127.0.0.1:8025/api/v1/messages?limit=1'` (même appel sur le port 8026). `curl` demande alors le mot de passe : il n'apparaît ni dans l'historique ni dans la liste des processus. Après 7 jours sans livraison, la purge `MP_MAX_AGE` doit l'avoir vidé (sa fréquence est à vérifier).
    - **`total` à 0** : attendu, noté au journal.

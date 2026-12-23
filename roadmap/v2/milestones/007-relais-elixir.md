@@ -26,7 +26,7 @@ Le développement commence dès que [1.2](001-02-essais-de-faisabilite.md) à [1
 
 Le jalon ne se clôt pourtant qu'après [3.9](003-09-release-proxy-tls-et-preproduction.md), [4.11](004-11-compatibilite-sdk-et-parite.md), [5.9](005-09-utilisateurs-et-page-statut.md) et [8.7](008-07-corpus-a-travers-postfix.md). Ses critères de sortie demandent un mail relayé à l'API de préproduction, le job `v2-relay-api` de [7.10](007-10-tests-et-ci.md), la page Statut par relais et la parité sur `expected/postfix/`. Le jalon 8 a besoin, lui, de l'instance de préproduction de [7.1](007-01-application-configuration-et-deploiement.md) pour [8.3](008-03-transport-lmtp-et-file.md), [8.6](008-06-chaine-de-preproduction.md) et [8.7](008-07-corpus-a-travers-postfix.md) : les deux jalons se recouvrent.
 
-Pendant tout le jalon, la production ne change pas : Mailpit reçoit sur le port 25, le relais PHP relaie vers l'API de production. Mailpit reste le filet jusqu'à [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md). Ce jalon n'a aucun moment de bascule au sens des règles R1 à R11 de [1.7](001-07-strategie-de-bascule-et-communication.md) : la bascule de la réception est le jalon 9.
+Pendant tout le jalon, la production ne change pas : Mailpit reçoit sur le port 25, le relais PHP relaie vers l'API de production. Mailpit reste le filet jusqu'à [9.5](009-05-retrait-de-mailpit-et-du-relais-php.md). Ce jalon n'a aucun moment de bascule au sens des règles R1 à R12 de [1.7](001-07-strategie-de-bascule-et-communication.md) : la bascule de la réception est le jalon 9.
 
 ## Périmètre
 

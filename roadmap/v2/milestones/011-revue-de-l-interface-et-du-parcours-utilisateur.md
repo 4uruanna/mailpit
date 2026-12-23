@@ -90,7 +90,7 @@ Trois contraintes tiennent tout le jalon :
 - journal des changements d'interface, source de l'annonce et des notes de `v2.1.0` ([11.2](011-02-ameliorations-du-parcours.md)) ;
 - seule l'API est redéployée ; retour arrière par la release précédente ([11.3](011-03-verification-et-mise-en-production.md)).
 
-**Écartées** : retoucher l'interface avant `v2.0.0` ; LiveView ([D13](001-01-decisions-architecture.md)) ; outil d'analyse d'audience, enregistrement de sessions ou test A/B (promesse « amnesic », trop peu d'utilisateurs pour un test A/B).
+**Écartées** : retoucher l'interface avant `v2.0.0` ; LiveView ([D13](001-01-decisions-architecture.md)) ; outil d'analyse d'audience, enregistrement de sessions ou test A/B (promesse « amnesic », quelques centaines d'utilisateurs ne suffisent pas à un test A/B concluant).
 
 **Encore ouvertes** :
 - correspondance avec le RGAA, référentiel français fondé sur une version antérieure des WCAG (à vérifier) ([11.1](011-01-audit-des-parcours.md)) ;

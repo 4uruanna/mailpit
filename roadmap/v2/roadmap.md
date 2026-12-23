@@ -2,7 +2,7 @@
 
 > **Statut** : à faire · Ce document est le sommaire de la V2. Chaque jalon a son fichier dans [`milestones/`](milestones/), et chaque étape le sien (`NNN-SS-….md`).
 
-La V2 remplace les trois briques de la chaîne de réception, sans changer ce que voient les utilisateurs du Dashboard et du SDK [`amnesic-mail-sdk`](../../sdk/README.md). Tout tourne sur une seule machine, à la maison :
+La V2 remplace les trois briques de la chaîne de réception, sans changer ce que voient les utilisateurs du Dashboard et du SDK [`amnesic-mail-sdk`](../../sdk/README.md). Une fois publiée, elle servira plusieurs centaines d'utilisateurs. Tout tourne sur une seule machine, à la maison :
 
 | Brique V1 | Remplacée par | Achevé au |
 |---|---|---|
